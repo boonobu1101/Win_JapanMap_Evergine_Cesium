@@ -39,10 +39,7 @@ internal static class DesktopApp
                 var target=Path.Combine(Root,file);
                 if(!File.Exists(target) && File.Exists(original)) File.Copy(original,target);
             }
-            if(File.Exists(MapFile)) Map=File.ReadAllText(MapFile).Trim();
-            else Map=Win_AirMap.Services.AppSettingsStore.Load(SettingsPath).BackgroundImagery switch{
-                CesiumMapSettings.EsriWorldImageryProvider=>"Esri",
-                CesiumMapSettings.BingImagery=>"Bing",_=>"航空写真"};
+            // Always start with GSI imagery. Esri remains available in the map selector.`r`n            Map="航空写真";
             var resolution=ResolutionPath;
             if(File.Exists(resolution)){
                 using var json=System.Text.Json.JsonDocument.Parse(File.ReadAllText(resolution));
