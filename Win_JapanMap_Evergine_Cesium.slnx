@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Desktop/Desktop.csproj" />
+  <Project Path="CommonGeoRenderer.Abstractions/CommonGeoRenderer.Abstractions.csproj" />
+  <Project Path="CommonGeoRenderer.Evergine/CommonGeoRenderer.Evergine.csproj" />
+  <Project Path="CommonGeoRenderer.Wpf/CommonGeoRenderer.Wpf.csproj" />
+  <Project Path="Win_AirMap.Fr24Relay/Win_AirMap.Fr24Relay.csproj" />
+</Solution>

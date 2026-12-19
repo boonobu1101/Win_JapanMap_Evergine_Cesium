@@ -20,7 +20,7 @@ internal sealed partial class TerrainPass
     private void AddLabel(string key, AircraftDecoration info, Vector4 start, Vector4 end, float rate, Vector4 clip)
     {
         if (Rasterize == null || clip.W <= 0 || string.IsNullOrWhiteSpace(info.Label)) return;
-        float x = (clip.X/clip.W+1)*size/2, y = (1-clip.Y/clip.W)*size/2;
+        float x = (clip.X/clip.W+1)*size/2, y = (1-clip.Y/clip.W)*height/2;
         float font = Math.Clamp(Style.Font,8,40);
         var rows = info.Label.Split('\n',StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (rows.Length == 0) return;
@@ -45,7 +45,7 @@ internal sealed partial class TerrainPass
                 4 => (17f,-h-17), 5 => (-w-17,-h-17), 6 => (17f,17f), _ => (-w-17,17f)
             };
             var box=new Vector4(x+dx-2,y+dy-2,x+dx+w+2,y+dy+h+2);
-            if (box.X<0 || box.Y<0 || box.Z>size || box.W>size) continue;
+            if (box.X<0 || box.Y<0 || box.Z>size || box.W>height) continue;
             bool collision=false;
             foreach (var other in occupied)
                 if (box.X<other.Z && box.Z>other.X && box.Y<other.W && box.W>other.Y) { collision=true; break; }

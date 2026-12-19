@@ -13,6 +13,15 @@ public sealed record AircraftDecoration(string Label, Vector4 Colour, ITrail? Hi
 public readonly record struct GlyphBitmap(byte[] Alpha, float Advance);
 public sealed record FlightStyle
 {
+    public float AircraftSize {get;init;}=1;
+    public float GroundSize {get;init;}=1;
+    public float FarPixels {get;init;}=19;
+    public bool AltitudeLines {get;init;}
+    public float AltitudeScale {get;init;}=1;
+    public float TerrainScale {get;init;}=1;
+    public bool Imagery {get;init;}=true;
+    public float Temperature {get;init;}
+    public float Tint {get;init;}
     public bool Labels { get; init; }
     public bool StableLabels { get; init; } = true;
     public bool Trails { get; init; }
@@ -70,6 +79,9 @@ public static class FlightLighting
     }
 
     public static double Elevation(DateTimeOffset instant, double lat, double lon)
+        =>Sun(instant,lat,lon).Elevation;
+
+    public static (double Elevation,Vector2 Direction) Sun(DateTimeOffset instant,double lat,double lon)
     {
         var utc = instant.UtcDateTime;
         double hours = utc.TimeOfDay.TotalHours;
@@ -81,7 +93,9 @@ public static class FlightLighting
             - .002697*Math.Cos(3*g) + .00148*Math.Sin(3*g);
         double angle = (hours*15 + eq/4 + lon - 180) * Math.PI / 180;
         double p = lat * Math.PI / 180;
-        return Math.Asin(Math.Clamp(Math.Sin(p)*Math.Sin(dec)+Math.Cos(p)*Math.Cos(dec)*Math.Cos(angle),-1,1))*180/Math.PI;
+        var direction=new Vector2((float)(-Math.Cos(dec)*Math.Sin(angle)),
+            (float)(Math.Cos(p)*Math.Sin(dec)-Math.Sin(p)*Math.Cos(dec)*Math.Cos(angle)));
+        return (Math.Asin(Math.Clamp(Math.Sin(p)*Math.Sin(dec)+Math.Cos(p)*Math.Cos(dec)*Math.Cos(angle),-1,1))*180/Math.PI,direction);
     }
 
     public static float Smooth(double value)

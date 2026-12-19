@@ -1,0 +1,230 @@
+using System.IO;
+using System.Text.Json;
+using Win_AirMap.Infrastructure;
+using Win_AirMap.Models;
+
+namespace Win_JapanMap.Settings;
+
+public sealed class AirportTourSettings : ObservableObject
+{
+    internal const double AirportOrbitSpeedLimit = 3;
+    internal const double AircraftOrbitSpeedLimit = 90 * Math.PI / 80;
+
+    private string _airportCodes = "";
+    public string AirportCodes
+    {
+        get => _airportCodes;
+        set => SetProperty(ref _airportCodes, value?.Trim() ?? "");
+    }
+
+    private bool _enableBit;
+    private bool _fixedAirportEnableBit = true;
+    private bool _airportOrbitEnableBit;
+    private bool _aircraftOrbitEnableBit;
+    private double _airportOrbitSpeedDegPerSecond = AirportOrbitSpeedLimit;
+    private double _aircraftOrbitSpeedDegPerSecond = AircraftOrbitSpeedLimit;
+    private bool _prioritizeTraffic = true;
+    private bool _majorAirportPriorityEnableBit;
+    private int _majorAirportPriorityRegionalInterval = 7;
+    private double _staySeconds = 30;
+    private double _minimumPitchDeg = 25;
+    private double _maximumPitchDeg = 35;
+    private double _minimumCameraDistanceMeters = 5000;
+    private double _maximumCameraDistanceMeters = 7000;
+    private double _majorAirportZoomMinimumPitchDeg = 15;
+    private double _majorAirportZoomMaximumPitchDeg = 24;
+    private double _majorAirportZoomMinimumCameraDistanceMeters = 500;
+    private double _majorAirportZoomMaximumCameraDistanceMeters = 10000;
+    private double _majorAirportOverviewHeightMeters = 15000;
+    private double _majorAirportOverviewDistanceMeters = 25000;
+    private bool _majorAirportOverviewEnableBit = true;
+    private bool _majorAirportZoomEnableBit;
+    private bool _majorAirportStandardViewEnableBit;
+    private double _fadeSeconds = 1;
+    private bool _preloadEnableBit;
+    private bool _fadeOutBeforeCameraChangeEnableBit;
+    private string _intermissionViewpoint1 = "";
+    private string _intermissionViewpoint2 = "";
+    private string _intermissionViewpoint3 = "";
+    private string _intermissionViewpoint4 = "";
+    private string _intermissionViewpoint5 = "";
+
+    public bool EnableBit { get => _enableBit; set => SetProperty(ref _enableBit, value); }
+    public bool FixedAirportEnableBit { get => _fixedAirportEnableBit; set => SetProperty(ref _fixedAirportEnableBit, value); }
+    public bool AirportOrbitEnableBit { get => _airportOrbitEnableBit; set => SetProperty(ref _airportOrbitEnableBit, value); }
+    public bool AircraftOrbitEnableBit { get => _aircraftOrbitEnableBit; set => SetProperty(ref _aircraftOrbitEnableBit, value); }
+    public double AirportOrbitSpeedDegPerSecond
+    {
+        get => _airportOrbitSpeedDegPerSecond;
+        set => SetProperty(ref _airportOrbitSpeedDegPerSecond,
+            double.IsFinite(value) ? Math.Clamp(value, 0.5, AirportOrbitSpeedLimit) : AirportOrbitSpeedLimit);
+    }
+    public double AircraftOrbitSpeedDegPerSecond
+    {
+        get => _aircraftOrbitSpeedDegPerSecond;
+        set => SetProperty(ref _aircraftOrbitSpeedDegPerSecond,
+            double.IsFinite(value) ? Math.Clamp(value, 0.5, AircraftOrbitSpeedLimit) : AircraftOrbitSpeedLimit);
+    }
+    public bool PreloadEnableBit { get => _preloadEnableBit; set => SetProperty(ref _preloadEnableBit, value); }
+    public bool FadeOutBeforeCameraChangeEnableBit
+    {
+        get => _fadeOutBeforeCameraChangeEnableBit;
+        set => SetProperty(ref _fadeOutBeforeCameraChangeEnableBit, value);
+    }
+    public bool PrioritizeTraffic { get => _prioritizeTraffic; set => SetProperty(ref _prioritizeTraffic, value); }
+    public bool MajorAirportPriorityEnableBit
+    {
+        get => _majorAirportPriorityEnableBit;
+        set => SetProperty(ref _majorAirportPriorityEnableBit, value);
+    }
+    public int MajorAirportPriorityRegionalInterval
+    {
+        get => _majorAirportPriorityRegionalInterval;
+        set => SetProperty(ref _majorAirportPriorityRegionalInterval, Math.Clamp(value, 1, 100));
+    }
+    public double StaySeconds
+    {
+        get => _staySeconds;
+        set => SetProperty(ref _staySeconds, double.IsFinite(value) ? Math.Clamp(value, 1, 3600) : 30);
+    }
+    public double MinimumPitchDeg
+    {
+        get => _minimumPitchDeg;
+        set => SetProperty(ref _minimumPitchDeg, double.IsFinite(value) ? Math.Clamp(value, 1, 80) : 25);
+    }
+    public double MaximumPitchDeg
+    {
+        get => _maximumPitchDeg;
+        set => SetProperty(ref _maximumPitchDeg, double.IsFinite(value) ? Math.Clamp(value, 1, 80) : 35);
+    }
+    public double MinimumCameraDistanceMeters
+    {
+        get => _minimumCameraDistanceMeters;
+        set => SetProperty(ref _minimumCameraDistanceMeters,
+            double.IsFinite(value) ? Math.Clamp(value, 100, 100000) : 5000);
+    }
+    public double MaximumCameraDistanceMeters
+    {
+        get => _maximumCameraDistanceMeters;
+        set => SetProperty(ref _maximumCameraDistanceMeters,
+            double.IsFinite(value) ? Math.Clamp(value, 100, 100000) : 7000);
+    }
+    public double MajorAirportZoomMinimumPitchDeg
+    {
+        get => _majorAirportZoomMinimumPitchDeg;
+        set => SetProperty(ref _majorAirportZoomMinimumPitchDeg, double.IsFinite(value) ? Math.Clamp(value, 1, 80) : 15);
+    }
+    public double MajorAirportZoomMaximumPitchDeg
+    {
+        get => _majorAirportZoomMaximumPitchDeg;
+        set => SetProperty(ref _majorAirportZoomMaximumPitchDeg, double.IsFinite(value) ? Math.Clamp(value, 1, 80) : 24);
+    }
+    public double MajorAirportZoomMinimumCameraDistanceMeters
+    {
+        get => _majorAirportZoomMinimumCameraDistanceMeters;
+        set => SetProperty(ref _majorAirportZoomMinimumCameraDistanceMeters,
+            double.IsFinite(value) ? Math.Clamp(value, 100, 100000) : 500);
+    }
+    public double MajorAirportZoomMaximumCameraDistanceMeters
+    {
+        get => _majorAirportZoomMaximumCameraDistanceMeters;
+        set => SetProperty(ref _majorAirportZoomMaximumCameraDistanceMeters,
+            double.IsFinite(value) ? Math.Clamp(value, 100, 100000) : 10000);
+    }
+    public double MajorAirportOverviewHeightMeters
+    {
+        get => _majorAirportOverviewHeightMeters;
+        set => SetProperty(ref _majorAirportOverviewHeightMeters,
+            double.IsFinite(value) ? Math.Clamp(value, 1000, 50000) : 15000);
+    }
+    public double MajorAirportOverviewDistanceMeters
+    {
+        get => _majorAirportOverviewDistanceMeters;
+        set => SetProperty(ref _majorAirportOverviewDistanceMeters,
+            double.IsFinite(value) ? Math.Clamp(value, 1000, 100000) : 25000);
+    }
+    public bool MajorAirportOverviewEnableBit
+    {
+        get => _majorAirportOverviewEnableBit;
+        set => SetProperty(ref _majorAirportOverviewEnableBit, value);
+    }
+    public bool MajorAirportStandardViewEnableBit
+    {
+        get => _majorAirportStandardViewEnableBit;
+        set => SetProperty(ref _majorAirportStandardViewEnableBit, value);
+    }
+    public bool MajorAirportZoomEnableBit
+    {
+        get => _majorAirportZoomEnableBit;
+        set => SetProperty(ref _majorAirportZoomEnableBit, value);
+    }
+    public double FadeSeconds
+    {
+        get => _fadeSeconds;
+        set => SetProperty(ref _fadeSeconds, double.IsFinite(value) ? Math.Clamp(value, 0.2, 4) : 1);
+    }
+    public string IntermissionViewpoint1
+    {
+        get => _intermissionViewpoint1;
+        set => SetProperty(ref _intermissionViewpoint1, NormalizeViewpoint(value));
+    }
+    public string IntermissionViewpoint2
+    {
+        get => _intermissionViewpoint2;
+        set => SetProperty(ref _intermissionViewpoint2, NormalizeViewpoint(value));
+    }
+    public string IntermissionViewpoint3
+    {
+        get => _intermissionViewpoint3;
+        set => SetProperty(ref _intermissionViewpoint3, NormalizeViewpoint(value));
+    }
+    public string IntermissionViewpoint4
+    {
+        get => _intermissionViewpoint4;
+        set => SetProperty(ref _intermissionViewpoint4, NormalizeViewpoint(value));
+    }
+    public string IntermissionViewpoint5
+    {
+        get => _intermissionViewpoint5;
+        set => SetProperty(ref _intermissionViewpoint5, NormalizeViewpoint(value));
+    }
+
+    internal IReadOnlyList<string> IntermissionViewpoints =>
+    [
+        IntermissionViewpoint1, IntermissionViewpoint2, IntermissionViewpoint3,
+        IntermissionViewpoint4, IntermissionViewpoint5
+    ];
+
+    private static string NormalizeViewpoint(string? value)
+    {
+        var index = ViewpointGrid.ParseLabel(value);
+        return ViewpointGrid.IsValidIndex(index) ? ViewpointGrid.GetLabel(index) : "";
+    }
+
+    public static AirportTourSettings Load(string path)
+    {
+        if (!File.Exists(path)) return new();
+        var json = File.ReadAllText(path);
+        var result = JsonSerializer.Deserialize<AirportTourSettings>(json) ?? new();
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind == JsonValueKind.Object
+            && !document.RootElement.TryGetProperty(nameof(StaySeconds), out _)
+            && document.RootElement.TryGetProperty("IntervalSeconds", out var oldInterval)
+            && oldInterval.ValueKind == JsonValueKind.Number
+            && oldInterval.TryGetDouble(out var seconds) && double.IsFinite(seconds))
+        {
+            // The previous interval included both fades and a 150 ms black frame.
+            // Preserve the viewing time when opening an existing profile.
+            result.StaySeconds = Math.Clamp(seconds, 10, 3600) - 2 * result.FadeSeconds - 0.15;
+        }
+        return result;
+    }
+
+    public void Save(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        var temporary = path + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(temporary, path, overwrite: true);
+    }
+}

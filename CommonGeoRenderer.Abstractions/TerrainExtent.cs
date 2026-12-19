@@ -4,7 +4,7 @@ public static class TerrainExtent
 {
     public const int Margin = 128;
     public const int Width = TerrainView.Size + 2 * Margin;
-    public static int ParentLevel(int level) => Math.Max(2, level - 3);
+    public static int ParentLevel(int level) => Math.Max(2,level-(level>=11?5:3));
 
     // Pixel centres stay at native resolution across the central 768 samples.
     public static int Sample(int index, int level)
@@ -13,7 +13,13 @@ public static class TerrainExtent
         if (inner >= 0 && inner < TerrainView.Size) return inner;
         int k = inner < 0 ? -inner : inner - TerrainView.Size + 1;
         int radius = 360 << (level - ParentLevel(level));
-        int offset = k + (radius - TerrainView.Size / 2 - Margin) * k * k / (Margin * Margin);
+        // Preserve a fine transition next to the central map and spend only the
+        // outermost rings on the horizon. Use long for the quartic term.
+        long squared=k*k,den=Margin*Margin;
+        int excess=radius-TerrainView.Size/2-Margin;
+        int offset=k+(int)(level>=11
+            ? (excess/5*squared/den + (excess-excess/5)*squared*squared/(den*den))
+            : excess*squared/den);
         return inner < 0 ? -offset : TerrainView.Size - 1 + offset;
     }
 

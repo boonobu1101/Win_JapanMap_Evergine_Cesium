@@ -1,0 +1,54 @@
+using System.Numerics;
+
+namespace Win_AirMap.Models;
+
+public sealed class RenderedAircraft
+{
+    public string Key { get; init; } = "";
+    public string ICAO { get; init; } = "";
+    public string Flight { get; init; } = "";
+    public string OriginAirportCode { get; init; } = "";
+    public string DestinationAirportCode { get; init; } = "";
+    public string DivertedToAirportCode { get; init; } = "";
+    public string Reg { get; init; } = "";
+    public string TypeCode { get; init; } = "";
+    public string LabelMetadataSource { get; init; } = "";
+    public string Category { get; init; } = "";
+    public bool? IsMilitary { get; init; }
+    public string CompanyText { get; init; } = "";
+    public AirlineType AirlineType { get; init; } = AirlineType.Generic;
+    public AircraftVisualProfile VisualProfile { get; init; } = new("#f4f6f7", "#d6dde1", "#7b8790", "#b6c2c9", "#ffffff");
+    public string AircraftModelKey { get; init; } = "Generic";
+    public bool IsForceShown { get; init; }
+    public AircraftDisplayState DisplayState { get; init; } = AircraftDisplayState.UnknownAirborne;
+    public string DisplayStateText { get; init; } = "";
+    public string DisplayColor { get; init; } = "#38d6ff";
+    public double DisplayOpacity { get; init; } = 1;
+    public bool IsScheduleMatched { get; init; }
+    public string ScheduleFlightNumber { get; init; } = "";
+    public string ScheduleRouteText { get; init; } = "";
+    public string ScheduleTimeText { get; init; } = "";
+    public double Lat { get; init; }
+    public double Lon { get; init; }
+    public Vector3 Position { get; init; }
+    public double? AltitudeFt { get; init; }
+    public double? RunwaySurfaceAltitudeFt { get; init; }
+    public double? GroundSpeedKt { get; init; }
+    public double? GroundSpeedChangeKt { get; init; }
+    public double? TrackDeg { get; init; }
+    public double? VRateFtMin { get; init; }
+    public bool IsGround { get; init; }
+    public string Label { get; init; } = "";
+    public string DetailsText { get; init; } = "";
+    public string SourceText { get; init; } = "";
+    public double AgeSeconds { get; init; }
+    public double? DistanceNm { get; init; }
+    public IReadOnlyList<Vector3> TrackPoints { get; init; } = [];
+    public IReadOnlyList<RenderedTrackPoint> GeoTrackPoints { get; init; } = [];
+    public IReadOnlyList<RenderedTrackPoint> PatternGeoTrackPoints { get; init; } = [];
+    public string PatternKind { get; init; } = "";
+
+    public string AltitudeText => IsGround ? "" : AltitudeFt is null ? "" : $"{AltitudeFt.Value:0}";
+    public string SpeedText => GroundSpeedKt is null ? "" : $"{GroundSpeedKt.Value:0.0}";
+    public string TrackText => TrackDeg is null ? "" : $"{TrackDeg.Value:0.0}";
+}

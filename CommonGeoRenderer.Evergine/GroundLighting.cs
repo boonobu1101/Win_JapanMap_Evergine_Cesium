@@ -1,0 +1,127 @@
+using System.Numerics;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
+using Vortice.D3DCompiler;
+
+namespace CommonGeoRenderer.Native;
+
+public sealed partial class TileRenderer
+{
+    public int GroundLightCount=>terrain?.GroundCount??0;
+    public bool ApproachActive=>terrain?.ApproachActive??false;
+}
+
+internal sealed partial class TerrainPass
+{
+    internal int GroundCount {get;private set;}
+    private bool hasApproach;
+    internal bool ApproachActive=>hasApproach && constants[5].W>0 && Style.Airport>0;
+    private ID3D11ShaderResourceView? lampView,lampGroundView;
+    private ID3D11VertexShader? lampVs;
+    private ID3D11PixelShader lampPs=null!;
+    // NL01 colour and diameter, distance scale and half-speed sequence from JapanMap/night-lighting.js.
+    private const string GroundShader="""
+        cbuffer Camera:register(b0){
+            row_major float4x4 vp; float4 settings,sky,tone,night,effects,eye,detail,layers;
+        }
+        Texture2D<uint4> lights:register(t7);
+        Texture2D<float> ground:register(t17);
+        Texture2D<float4> protection:register(t15);
+        static const uint palette[23]={0xd9ad68,0xcdb67c,0xddd8ce,0xd2bb85,0xddd8ce,0x6eaec8,0xed718f,
+            0xfff8ee,0x69ff9d,0xff5347,0x4678ff,0x38ef93,0xffdf9c,0xfff9ef,0x6eaec8,0xed718f,0xcdb67c,
+            0xf0d5a3,0xfff8ee,0xfff8ee,0xffce86,0xfff6e3,0xcee5ff};
+        static const float diameter[23]={4500,17,17,12,12,22,22,15,18,18,16,14,27,60,22,22,32,22,16,17,5,8,6};
+        static const float limit[23]={700,130,125,95,95,100,100,140,100,100,70,70,165,155,100,100,650,550,145,150,12,18,13};
+        struct V {float4 pos:SV_Position;float2 uv:TEXCOORD;float4 color:COLOR; float2 falloff:TEXCOORD1;};
+        V VS(uint id:SV_VertexID,uint instance:SV_InstanceID){
+            uint4 data=lights.Load(int3(instance%1024,instance/1024,0));
+            float3 world=asfloat(data.xyz);
+            world.z+=(settings.y-1)*ground.Load(int3(instance%1024,instance/1024,0));
+            float4 p=mul(float4(world,1),vp);
+            V v=(V)0;
+            if(p.w<=0 || any(abs(p.xy)>p.w*1.06))return v;
+            uint k=data.w&255, phase=data.w>>16, rgb=palette[k];
+            bool city=k<7 || (k>=14 && k<=17);
+            float3 color=float3(rgb>>16,(rgb>>8)&255,rgb&255)/255.;
+            float mpp=max(.01,p.w*1.15470054/effects.w);
+            float gain=sky.w*(city?night.y:night.z)*float((data.w>>8)&255)/255.;
+            gain*=(1-smoothstep(.45,1,mpp/limit[k]))*(1-night.w*smoothstep(0,.45,mpp/limit[k]));
+            if(k==13) gain*=1-smoothstep(22,65,fmod(eye.w+500-(phase%500),500));
+            if(((k==8||k==9)&&phase>0&&phase<=3600)||k==19){
+                float bearing=radians(k==19?float(phase&511):(float(phase)-1)*.1);
+                float3 dir=normalize(eye.xyz-world);
+                float side=dot(dir.xy,float2(sin(bearing),cos(bearing)));
+                if(k==19){
+                    float angle=degrees(asin(clamp(dir.z,-1,1)));
+                    float threshold=(phase>>9)/16.;
+                    color=lerp(float3(1,.08,.04),color,smoothstep(-.025,.025,angle-threshold));
+                    gain*=smoothstep(.9397,.9848,-side/max(.01,length(dir.xy)))*smoothstep(-.3,.3,angle);
+                }else gain*=smoothstep(-.08,.08,k==8?-side:side);
+            }
+            if(gain<.003)return v;
+            bool white=k==7||k==18;
+            float size=clamp(diameter[k]/mpp,white?2.25:2.8,white?5.5:(k==13?11:7))*(city?effects.x:effects.y);
+            float2 uv=float2(id==1||id==4||id==5,id==2||id==3||id==5)*2-1;
+            float haloSize=city?min(52.,80*effects.x/mpp):size;
+            float halo=city && haloSize>size?.45*(1-smoothstep(6,24,mpp)):0;
+            if(halo>0 && layers.y>0){
+                float2 gps=layers.zw+world.xy/float2(111320*cos(radians(layers.w)),111320);
+                float2 uvProtect=(gps-float2(121,22))/float2(27,26);
+                halo*=1-protection.Load(int3(float2(uvProtect.x,1-uvProtect.y)*4096,0)).b;
+            }
+            float extent=k==13?2.25:(halo>0?haloSize/max(.01,size):1);
+            v.falloff=float2(extent*extent,k==13?.65:halo);
+            p.xy+=uv*size*float2(1/effects.w,-1/abs(settings.z))*p.w*extent;
+            p.z-=p.w*.000001;
+            v.pos=p; v.uv=uv; v.color=float4(color,gain);
+            return v;
+        }
+        float4 PS(V v):SV_Target{
+            float r=dot(v.uv,v.uv);
+            float radius=r*v.falloff.x;
+            float core=exp(-15*radius);
+            float halo=exp(-4.8*radius)*(1-smoothstep(.72,1,radius));
+            float intensity=saturate(v.color.a*(.72*halo+.28*core));
+            intensity+=(1-intensity)*saturate(v.color.a*v.falloff.y*exp(-2.8*r)*(1-smoothstep(.45,1,r)));
+            return float4(lerp(v.color.rgb,1,.24*core)*intensity,intensity);
+        }
+        """;
+
+    private void UploadGround(Vector4[] points,float[] elevations)
+    {
+        GroundCount=points.Length;
+        hasApproach=Array.Exists(points,p=>(BitConverter.SingleToUInt32Bits(p.W)&255)==13);
+        lampGroundView?.Dispose();
+        lampGroundView=null;
+        dc.VSSetShaderResource(17,null!);
+        lampView?.Dispose();
+        lampView=null;
+        dc.VSSetShaderResource(7,null!);
+        if(GroundCount==0)return;
+        if(lampVs==null){
+            lampVs=Keep(device.CreateVertexShader(Compiler.Compile(GroundShader,"VS","NL01","vs_5_0").Span));
+            lampPs=Keep(device.CreatePixelShader(Compiler.Compile(GroundShader,"PS","NL01","ps_5_0").Span));
+            UploadOverlays();
+        }
+        Array.Resize(ref points,((points.Length+1023)/1024)*1024);
+        using var tex=device.CreateTexture2D<Vector4>(points,Format.R32G32B32A32_UInt,1024,(uint)(points.Length/1024),1,1);
+        lampView=device.CreateShaderResourceView(tex);
+        Array.Resize(ref elevations,points.Length);
+        using var ground=device.CreateTexture2D<float>(elevations,Format.R32_Float,1024,(uint)(points.Length/1024),1,1);
+        lampGroundView=device.CreateShaderResourceView(ground);
+        dc.VSSetShaderResource(17,lampGroundView);
+    }
+
+    private void DrawGround()
+    {
+        if(lampView==null)return;
+        dc.OMSetBlendState(alpha);
+        dc.OMSetDepthStencilState(readDepth,0);
+        dc.VSSetShader(lampVs!);
+        dc.PSSetShader(lampPs);
+        dc.VSSetShaderResource(7,lampView);
+        dc.DrawInstanced(6,(uint)GroundCount,0,0);
+        dc.OMSetBlendState(null!);
+        dc.OMSetDepthStencilState(null!,0);
+    }
+}

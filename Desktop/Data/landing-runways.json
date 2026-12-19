@@ -1,0 +1,3606 @@
+{
+  "RJTT": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 35.55624167,
+        "Longitude": 139.77171944,
+        "Designator": "16R",
+        "ElevationFt": 16.4,
+        "CrossingHeightFt": 53,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "RONIE",
+            "Latitude": 35.68581667,
+            "Longitude": 139.67950833
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 35.5366,
+        "Longitude": 139.78566944,
+        "Designator": "34L",
+        "ElevationFt": 18.2,
+        "CrossingHeightFt": 54,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "APOLO",
+            "Latitude": 35.32203333,
+            "Longitude": 139.93743889
+          }
+        ]
+      }
+    },
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 35.54901944,
+        "Longitude": 139.76127778,
+        "Designator": "04",
+        "ElevationFt": 19
+      },
+      "Second": {
+        "Latitude": 35.56746667,
+        "Longitude": 139.77711389,
+        "Designator": "22",
+        "ElevationFt": 35,
+        "GlideSlopeDeg": 3
+      }
+    },
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 35.56285278,
+        "Longitude": 139.78870556,
+        "Designator": "16L",
+        "ElevationFt": 19.2,
+        "CrossingHeightFt": 53,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "LYCOS",
+            "Latitude": 35.735175,
+            "Longitude": 139.66608611
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 35.54250556,
+        "Longitude": 139.80315,
+        "Designator": "34R",
+        "ElevationFt": 19.7,
+        "CrossingHeightFt": 54,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "CACAO",
+            "Latitude": 35.370225,
+            "Longitude": 139.92503889
+          }
+        ]
+      }
+    },
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 35.52400278,
+        "Longitude": 139.80346389,
+        "Designator": "05",
+        "ElevationFt": 45.5
+      },
+      "Second": {
+        "Latitude": 35.54059722,
+        "Longitude": 139.82211389,
+        "Designator": "23",
+        "ElevationFt": 54.7,
+        "CrossingHeightFt": 55,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "SAROB",
+            "Latitude": 35.68140278,
+            "Longitude": 139.99165278
+          }
+        ]
+      }
+    }
+  ],
+  "RJAA": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 35.77438889,
+        "Longitude": 140.36829167,
+        "Designator": "16R",
+        "ElevationFt": 129.6,
+        "CrossingHeightFt": 59,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "GOKOR",
+            "Latitude": 35.94115,
+            "Longitude": 140.24743889
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 35.74332222,
+        "Longitude": 140.39073889,
+        "Designator": "34L",
+        "ElevationFt": 139.4,
+        "CrossingHeightFt": 58,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "COSMO",
+            "Latitude": 35.57678056,
+            "Longitude": 140.51071944
+          }
+        ]
+      }
+    },
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 35.8052,
+        "Longitude": 140.37810833,
+        "Designator": "16L",
+        "ElevationFt": 134.5,
+        "CrossingHeightFt": 54,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "CYGNY",
+            "Latitude": 35.92921389,
+            "Longitude": 140.28826667
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 35.78578333,
+        "Longitude": 140.39214444,
+        "Designator": "34R",
+        "ElevationFt": 141.1,
+        "CrossingHeightFt": 55,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "LAPIS",
+            "Latitude": 35.57701944,
+            "Longitude": 140.54254444
+          }
+        ]
+      }
+    }
+  ],
+  "RJGG": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 34.87389167,
+        "Longitude": 136.801675,
+        "Designator": "18",
+        "ElevationFt": 15.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "ORVIL",
+            "Latitude": 35.04516944,
+            "Longitude": 136.761125
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 34.84294167,
+        "Longitude": 136.80911389,
+        "Designator": "36",
+        "ElevationFt": 15.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "WILBA",
+            "Latitude": 34.67144167,
+            "Longitude": 136.85024167
+          }
+        ]
+      }
+    }
+  ],
+  "RJBB": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 34.42857222,
+        "Longitude": 135.20620278,
+        "Designator": "06L",
+        "ElevationFt": 9.2,
+        "CrossingHeightFt": 54,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "MIBIB",
+            "Latitude": 34.33122222,
+            "Longitude": 135.06152778
+          },
+          {
+            "Name": "OGABA",
+            "Latitude": 34.38815,
+            "Longitude": 135.14605833
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 34.45127222,
+        "Longitude": 135.24002222,
+        "Designator": "24R",
+        "ElevationFt": 15.6,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OPARU",
+            "Latitude": 34.53375833,
+            "Longitude": 135.36318611
+          },
+          {
+            "Name": "BEGES",
+            "Latitude": 34.50174167,
+            "Longitude": 135.31533056
+          }
+        ]
+      }
+    },
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 34.41737778,
+        "Longitude": 135.22927778,
+        "Designator": "06R",
+        "ElevationFt": 5,
+        "CrossingHeightFt": 54,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "OTBON",
+            "Latitude": 34.34422222,
+            "Longitude": 135.12047222
+          },
+          {
+            "Name": "NOLOP",
+            "Latitude": 34.37682778,
+            "Longitude": 135.16892778
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 34.43723333,
+        "Longitude": 135.25886667,
+        "Designator": "24L",
+        "ElevationFt": 12.3,
+        "CrossingHeightFt": 55.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "AMBER",
+            "Latitude": 34.49505556,
+            "Longitude": 135.34519444
+          },
+          {
+            "Name": "AMEZY",
+            "Latitude": 34.47424722,
+            "Longitude": 135.31409167
+          }
+        ]
+      }
+    }
+  ],
+  "RJOO": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 34.79526944,
+        "Longitude": 135.42868611,
+        "Designator": "14L",
+        "ElevationFt": 50
+      },
+      "Second": {
+        "Latitude": 34.78361667,
+        "Longitude": 135.44280833,
+        "Designator": "32R",
+        "ElevationFt": 34,
+        "CrossingHeightFt": 50,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "TENMA",
+            "Latitude": 34.72456667,
+            "Longitude": 135.51429167
+          },
+          {
+            "Name": "O2R53",
+            "Latitude": 34.74817778,
+            "Longitude": 135.485725
+          }
+        ]
+      }
+    },
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 34.791325,
+        "Longitude": 135.42870556,
+        "Designator": "14R",
+        "ElevationFt": 46
+      },
+      "Second": {
+        "Latitude": 34.7722,
+        "Longitude": 135.45187778,
+        "Designator": "32L",
+        "ElevationFt": 31.2,
+        "CrossingHeightFt": 54,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "MIDOH",
+            "Latitude": 34.64937222,
+            "Longitude": 135.60023889
+          }
+        ]
+      }
+    }
+  ],
+  "RJCC": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 42.76163889,
+        "Longitude": 141.692825,
+        "Designator": "01L",
+        "ElevationFt": 62.0,
+        "CrossingHeightFt": 55.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "TENSI",
+            "Latitude": 42.66590556,
+            "Longitude": 141.70970556
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 42.78843333,
+        "Longitude": 141.68810556,
+        "Designator": "19R",
+        "ElevationFt": 82.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "LOVER",
+            "Latitude": 42.88325278,
+            "Longitude": 141.6706
+          }
+        ]
+      }
+    },
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 42.76198611,
+        "Longitude": 141.69645833,
+        "Designator": "01R",
+        "ElevationFt": 57.4,
+        "CrossingHeightFt": 55.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "YOSEI",
+            "Latitude": 42.665925,
+            "Longitude": 141.71340833
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 42.78876667,
+        "Longitude": 141.69174444,
+        "Designator": "19L",
+        "ElevationFt": 77.1,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "PUNCH",
+            "Latitude": 42.96713889,
+            "Longitude": 141.66016667
+          },
+          {
+            "Name": "NESIC",
+            "Latitude": 42.88431111,
+            "Longitude": 141.67489444
+          }
+        ]
+      }
+    }
+  ],
+  "RJCW": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 45.40087222,
+        "Longitude": 141.78900833,
+        "Designator": "08",
+        "ElevationFt": 23.5,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "CW852",
+            "Latitude": 45.391625,
+            "Longitude": 141.75500556
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 45.40799167,
+        "Longitude": 141.81521667,
+        "Designator": "26",
+        "ElevationFt": 31.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "CW652",
+            "Latitude": 45.42442222,
+            "Longitude": 141.87581667
+          }
+        ]
+      }
+    }
+  ],
+  "RJCK": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 43.05147222,
+        "Longitude": 144.18747778,
+        "Designator": "17",
+        "ElevationFt": 322.5,
+        "CrossingHeightFt": 55.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "CK751",
+            "Latitude": 43.077075,
+            "Longitude": 144.17403889
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 43.03046667,
+        "Longitude": 144.19849444,
+        "Designator": "35",
+        "ElevationFt": 290.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "NOKKA",
+            "Latitude": 42.87696111,
+            "Longitude": 144.27875
+          },
+          {
+            "Name": "NONNO",
+            "Latitude": 42.9542,
+            "Longitude": 144.238425
+          }
+        ]
+      }
+    }
+  ],
+  "RJCH": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 41.77433889,
+        "Longitude": 140.80489167,
+        "Designator": "12",
+        "ElevationFt": 92.2,
+        "CrossingHeightFt": 51.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "CH272",
+            "Latitude": 41.79502778,
+            "Longitude": 140.71980833
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 41.76598333,
+        "Longitude": 140.83916667,
+        "Designator": "30",
+        "ElevationFt": 151.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "CH055",
+            "Latitude": 41.756675,
+            "Longitude": 140.87729444
+          }
+        ]
+      }
+    }
+  ],
+  "RJSS": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 38.13877222,
+        "Longitude": 140.89872222,
+        "Designator": "09",
+        "ElevationFt": 11.5,
+        "CrossingHeightFt": 50.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "TILES",
+            "Latitude": 38.10068611,
+            "Longitude": 140.68486111
+          },
+          {
+            "Name": "SUGOH",
+            "Latitude": 38.12758333,
+            "Longitude": 140.79090833
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 38.14227222,
+        "Longitude": 140.93265556,
+        "Designator": "27",
+        "ElevationFt": 15.1,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SS772",
+            "Latitude": 38.14559444,
+            "Longitude": 140.96496389
+          }
+        ]
+      }
+    },
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 38.13945833,
+        "Longitude": 140.91474722,
+        "Designator": "12",
+        "ElevationFt": 6.0
+      },
+      "Second": {
+        "Latitude": 38.13443333,
+        "Longitude": 140.92686667,
+        "Designator": "30",
+        "ElevationFt": 5.0,
+        "GlideSlopeDeg": 3.1,
+        "FinalApproachFixes": [
+          {
+            "Name": "BNCHO",
+            "Latitude": 38.09345556,
+            "Longitude": 141.01035278
+          }
+        ]
+      }
+    }
+  ],
+  "RJSN": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 37.94825833,
+        "Longitude": 139.11467222,
+        "Designator": "04",
+        "ElevationFt": 22.7
+      },
+      "Second": {
+        "Latitude": 37.95832222,
+        "Longitude": 139.12258611,
+        "Designator": "22",
+        "ElevationFt": 5.9
+      }
+    },
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 37.95686389,
+        "Longitude": 139.09493889,
+        "Designator": "10",
+        "ElevationFt": 27.1,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SN051",
+            "Latitude": 37.95794444,
+            "Longitude": 139.06561389
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 37.95580833,
+        "Longitude": 139.12335833,
+        "Designator": "28",
+        "ElevationFt": 10.1,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "RAISU",
+            "Latitude": 37.95179444,
+            "Longitude": 139.22998889
+          }
+        ]
+      }
+    }
+  ],
+  "RJOA": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 34.436025,
+        "Longitude": 132.903125,
+        "Designator": "10",
+        "ElevationFt": 1071.7,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OA052",
+            "Latitude": 34.43600833,
+            "Longitude": 132.85578889
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 34.436025,
+        "Longitude": 132.93576389,
+        "Designator": "28",
+        "ElevationFt": 1067.2,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "VISTA",
+            "Latitude": 34.43582778,
+            "Longitude": 133.139025
+          },
+          {
+            "Name": "OA851",
+            "Latitude": 34.43599444,
+            "Longitude": 133.00830278
+          }
+        ]
+      }
+    }
+  ],
+  "RJOT": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 34.21073889,
+        "Longitude": 134.00280833,
+        "Designator": "08",
+        "ElevationFt": 583.0
+      },
+      "Second": {
+        "Latitude": 34.21736667,
+        "Longitude": 134.02873611,
+        "Designator": "26",
+        "ElevationFt": 586.2,
+        "CrossingHeightFt": 53.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SANPO",
+            "Latitude": 34.26176667,
+            "Longitude": 134.20308611
+          }
+        ]
+      }
+    }
+  ],
+  "RJOM": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 33.83458333,
+        "Longitude": 132.68936944,
+        "Designator": "14",
+        "ElevationFt": 25.0,
+        "CrossingHeightFt": 55.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OM482",
+            "Latitude": 33.86665556,
+            "Longitude": 132.64423889
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 33.81993056,
+        "Longitude": 132.70989167,
+        "Designator": "32",
+        "ElevationFt": 17.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OM274",
+            "Latitude": 33.79735,
+            "Longitude": 132.74149444
+          }
+        ]
+      }
+    }
+  ],
+  "RJOK": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 33.55334444,
+        "Longitude": 133.65916111,
+        "Designator": "14",
+        "ElevationFt": 42.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OK477",
+            "Latitude": 33.57937778,
+            "Longitude": 133.62273611
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 33.53870278,
+        "Longitude": 133.67963056,
+        "Designator": "32",
+        "ElevationFt": 17.8,
+        "CrossingHeightFt": 51.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "NALKO",
+            "Latitude": 33.49054444,
+            "Longitude": 133.74683056
+          }
+        ]
+      }
+    }
+  ],
+  "RJFF": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 33.59691944,
+        "Longitude": 130.44318611,
+        "Designator": "16L",
+        "ElevationFt": 15,
+        "CrossingHeightFt": 58,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "AKTIB",
+            "Latitude": 33.75577778,
+            "Longitude": 130.33498333
+          },
+          {
+            "Name": "ADMUB",
+            "Latitude": 33.68320556,
+            "Longitude": 130.38414444
+          },
+          {
+            "Name": "F6L51",
+            "Latitude": 33.63605833,
+            "Longitude": 130.41642222
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 33.57496667,
+        "Longitude": 130.45818611,
+        "Designator": "34R",
+        "ElevationFt": 32.2,
+        "CrossingHeightFt": 54,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "ADPAR",
+            "Latitude": 33.32999722,
+            "Longitude": 130.62499167
+          },
+          {
+            "Name": "AKROP",
+            "Latitude": 33.40241111,
+            "Longitude": 130.57579167
+          },
+          {
+            "Name": "F4R51",
+            "Latitude": 33.52511944,
+            "Longitude": 130.49221389
+          }
+        ]
+      }
+    },
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 33.59596944,
+        "Longitude": 130.44121944,
+        "Designator": "16R",
+        "ElevationFt": 15.1,
+        "CrossingHeightFt": 50,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "BIXAB",
+            "Latitude": 33.75461944,
+            "Longitude": 130.33256111
+          },
+          {
+            "Name": "BIVUK",
+            "Latitude": 33.68226111,
+            "Longitude": 130.382175
+          },
+          {
+            "Name": "F6R51",
+            "Latitude": 33.63511389,
+            "Longitude": 130.41445
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 33.57640278,
+        "Longitude": 130.45458889,
+        "Designator": "34L",
+        "ElevationFt": 32.5,
+        "CrossingHeightFt": 50,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "BUBTI",
+            "Latitude": 33.32895833,
+            "Longitude": 130.62307778
+          },
+          {
+            "Name": "BEGNI",
+            "Latitude": 33.40146667,
+            "Longitude": 130.57381667
+          },
+          {
+            "Name": "F4L51",
+            "Latitude": 33.524175,
+            "Longitude": 130.49024167
+          }
+        ]
+      }
+    }
+  ],
+  "RJFR": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 33.85664444,
+        "Longitude": 131.03273056,
+        "Designator": "18",
+        "ElevationFt": 22.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "FR852",
+            "Latitude": 33.88215556,
+            "Longitude": 131.02750833
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 33.83446667,
+        "Longitude": 131.03726944,
+        "Designator": "36",
+        "ElevationFt": 23.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "FR692",
+            "Latitude": 33.80846111,
+            "Longitude": 131.04258889
+          }
+        ]
+      }
+    }
+  ],
+  "RJFU": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 32.92702222,
+        "Longitude": 129.90271389,
+        "Designator": "14",
+        "ElevationFt": 14.0,
+        "CrossingHeightFt": 50.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "TENBO",
+            "Latitude": 33.04148611,
+            "Longitude": 129.78029167
+          },
+          {
+            "Name": "NODEP",
+            "Latitude": 32.98299167,
+            "Longitude": 129.84288333
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 32.90691944,
+        "Longitude": 129.92417778,
+        "Designator": "32",
+        "ElevationFt": 15.0,
+        "CrossingHeightFt": 53.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "CHARA",
+            "Latitude": 32.81033889,
+            "Longitude": 130.02711111
+          }
+        ]
+      }
+    }
+  ],
+  "RJFT": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 32.83151389,
+        "Longitude": 130.84058056,
+        "Designator": "07",
+        "ElevationFt": 601.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "POPEV",
+            "Latitude": 32.78767778,
+            "Longitude": 130.73150556
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 32.84312222,
+        "Longitude": 130.86952222,
+        "Designator": "25",
+        "ElevationFt": 642.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.1,
+        "FinalApproachFixes": [
+          {
+            "Name": "FT553",
+            "Latitude": 32.86850278,
+            "Longitude": 130.93288611
+          }
+        ]
+      }
+    }
+  ],
+  "RJFO": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 33.46598056,
+        "Longitude": 131.73700556,
+        "Designator": "01",
+        "ElevationFt": 19.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "FO152",
+            "Latitude": 33.43990833,
+            "Longitude": 131.736775
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 33.493025,
+        "Longitude": 131.73724444,
+        "Designator": "19",
+        "ElevationFt": 17.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "FO953",
+            "Latitude": 33.51988333,
+            "Longitude": 131.73748333
+          }
+        ]
+      }
+    }
+  ],
+  "RJFM": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 31.87618333,
+        "Longitude": 131.43528333,
+        "Designator": "09",
+        "ElevationFt": 15.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "FM952",
+            "Latitude": 31.87345556,
+            "Longitude": 131.39738056
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 31.87807222,
+        "Longitude": 131.46161111,
+        "Designator": "27",
+        "ElevationFt": 20.7,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "FM752",
+            "Latitude": 31.88409167,
+            "Longitude": 131.54603333
+          }
+        ]
+      }
+    }
+  ],
+  "RJFK": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 31.81511389,
+        "Longitude": 130.71148333,
+        "Designator": "16",
+        "ElevationFt": 906.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "FK650",
+            "Latitude": 31.93081667,
+            "Longitude": 130.63313889
+          },
+          {
+            "Name": "FK651",
+            "Latitude": 31.86429167,
+            "Longitude": 130.67820833
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 31.79168611,
+        "Longitude": 130.72732778,
+        "Designator": "34",
+        "ElevationFt": 858.8,
+        "CrossingHeightFt": 57.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "RYUMO",
+            "Latitude": 31.72066944,
+            "Longitude": 130.7753
+          }
+        ]
+      }
+    }
+  ],
+  "ROAH": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 26.20934167,
+        "Longitude": 127.64523333,
+        "Designator": "18L",
+        "ElevationFt": 10.9,
+        "CrossingHeightFt": 50,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "RYCOM",
+            "Latitude": 26.34297222,
+            "Longitude": 127.63895
+          },
+          {
+            "Name": "KAMJI",
+            "Latitude": 26.26912222,
+            "Longitude": 127.642425
+          },
+          {
+            "Name": "H8L50",
+            "Latitude": 26.21900833,
+            "Longitude": 127.64478056
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 26.18228889,
+        "Longitude": 127.64650278,
+        "Designator": "36R",
+        "ElevationFt": 9,
+        "CrossingHeightFt": 57,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "NATON",
+            "Latitude": 26.11827778,
+            "Longitude": 127.65018056
+          }
+        ]
+      }
+    },
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 26.20305556,
+        "Longitude": 127.6324,
+        "Designator": "18R",
+        "ElevationFt": 16.3,
+        "CrossingHeightFt": 52,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "SALSA",
+            "Latitude": 26.34238889,
+            "Longitude": 127.62363889
+          },
+          {
+            "Name": "PARTY",
+            "Latitude": 26.26181944,
+            "Longitude": 127.62878333
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 26.17870556,
+        "Longitude": 127.63354722,
+        "Designator": "36L",
+        "ElevationFt": 14,
+        "CrossingHeightFt": 55,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "BOOST",
+            "Latitude": 26.11476389,
+            "Longitude": 127.63655278
+          }
+        ]
+      }
+    }
+  ],
+  "RJEC": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 43.68084444,
+        "Longitude": 142.44082222,
+        "Designator": "16",
+        "ElevationFt": 660.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "EC654",
+            "Latitude": 43.70396944,
+            "Longitude": 142.42538889
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 43.66058889,
+        "Longitude": 142.45433056,
+        "Designator": "34",
+        "ElevationFt": 721.0
+      }
+    }
+  ],
+  "RJCB": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 42.74412778,
+        "Longitude": 143.21203056,
+        "Designator": "17",
+        "ElevationFt": 470.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "CB752",
+            "Latitude": 42.76865556,
+            "Longitude": 143.19944722
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 42.723075,
+        "Longitude": 143.22282222,
+        "Designator": "35",
+        "ElevationFt": 505.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "AIKOK",
+            "Latitude": 42.64387778,
+            "Longitude": 143.26334722
+          }
+        ]
+      }
+    }
+  ],
+  "RJSK": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 39.61693889,
+        "Longitude": 140.20420556,
+        "Designator": "10",
+        "ElevationFt": 288.5,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SK051",
+            "Latitude": 39.62070833,
+            "Longitude": 140.16196389
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 39.61435,
+        "Longitude": 140.233125,
+        "Designator": "28",
+        "ElevationFt": 313.6,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SK851",
+            "Latitude": 39.61094167,
+            "Longitude": 140.27107778
+          }
+        ]
+      }
+    }
+  ],
+  "RJSC": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 38.40294722,
+        "Longitude": 140.37001667,
+        "Designator": "01",
+        "ElevationFt": 346.9,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "KAJYO",
+            "Latitude": 38.17251667,
+            "Longitude": 140.33630278
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 38.42084444,
+        "Longitude": 140.37264444,
+        "Designator": "19",
+        "ElevationFt": 353.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0
+      }
+    }
+  ],
+  "RJDC": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 33.92466944,
+        "Longitude": 131.26679722,
+        "Designator": "07",
+        "ElevationFt": 23.3,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "DC753",
+            "Latitude": 33.91178889,
+            "Longitude": 131.23741667
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 33.93515556,
+        "Longitude": 131.29073333,
+        "Designator": "25",
+        "ElevationFt": 21.7,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "DC553",
+            "Latitude": 33.94943889,
+            "Longitude": 131.32336111
+          }
+        ]
+      }
+    }
+  ],
+  "RJER": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 45.23759722,
+        "Longitude": 141.17799167,
+        "Designator": "07",
+        "ElevationFt": 98.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "ER773",
+            "Latitude": 45.16447222,
+            "Longitude": 141.01892222
+          },
+          {
+            "Name": "ER774",
+            "Latitude": 45.19903333,
+            "Longitude": 141.09399167
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 45.24641111,
+        "Longitude": 141.197225,
+        "Designator": "25",
+        "ElevationFt": 112.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "ER551",
+            "Latitude": 45.32170833,
+            "Longitude": 141.36207222
+          },
+          {
+            "Name": "ER552",
+            "Latitude": 45.2845,
+            "Longitude": 141.28049167
+          }
+        ]
+      }
+    }
+  ],
+  "RJEO": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 42.07496944,
+        "Longitude": 139.42519722,
+        "Designator": "13",
+        "ElevationFt": 180.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "LEDOP",
+            "Latitude": 42.12725278,
+            "Longitude": 139.30417222
+          },
+          {
+            "Name": "SABOX",
+            "Latitude": 42.10049167,
+            "Longitude": 139.36618056
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 42.06818333,
+        "Longitude": 139.44086944,
+        "Designator": "31",
+        "ElevationFt": 141.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "WOONY",
+            "Latitude": 42.01040833,
+            "Longitude": 139.57395833
+          },
+          {
+            "Name": "MARUU",
+            "Latitude": 42.03896111,
+            "Longitude": 139.50826111
+          }
+        ]
+      }
+    }
+  ],
+  "RJCN": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 43.5745,
+        "Longitude": 144.94808333,
+        "Designator": "08",
+        "ElevationFt": 233.4,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "DATZU",
+            "Latitude": 43.52921944,
+            "Longitude": 144.76770278
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 43.58035278,
+        "Longitude": 144.9715,
+        "Designator": "26",
+        "ElevationFt": 212.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "CN650",
+            "Latitude": 43.58925,
+            "Longitude": 145.00714167
+          }
+        ]
+      }
+    }
+  ],
+  "RJEB": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 44.309925,
+        "Longitude": 143.39470278,
+        "Designator": "14",
+        "ElevationFt": 80.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "EB455",
+            "Latitude": 44.33708333,
+            "Longitude": 143.35254167
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 44.2979,
+        "Longitude": 143.41335,
+        "Designator": "32",
+        "ElevationFt": 71.85,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "EB254",
+            "Latitude": 44.27060833,
+            "Longitude": 143.45562778
+          }
+        ]
+      }
+    }
+  ],
+  "RJCM": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 43.89180833,
+        "Longitude": 144.16260556,
+        "Designator": "18",
+        "ElevationFt": 102.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "CM851",
+            "Latitude": 43.91881944,
+            "Longitude": 144.15911389
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 43.86940278,
+        "Longitude": 144.1655,
+        "Designator": "36",
+        "ElevationFt": 135.2,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "TSUKA",
+            "Latitude": 43.78545833,
+            "Longitude": 144.176325
+          }
+        ]
+      }
+    }
+  ],
+  "RJSA": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 40.72493611,
+        "Longitude": 140.67461389,
+        "Designator": "06",
+        "ElevationFt": 647.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SA674",
+            "Latitude": 40.705025,
+            "Longitude": 140.64125556
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 40.74160833,
+        "Longitude": 140.702575,
+        "Designator": "24",
+        "ElevationFt": 664.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SA454",
+            "Latitude": 40.76103889,
+            "Longitude": 140.73519722
+          }
+        ]
+      }
+    }
+  ],
+  "RJSI": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 39.41766111,
+        "Longitude": 141.13267222,
+        "Designator": "02",
+        "ElevationFt": 283.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SI253",
+            "Latitude": 39.39110278,
+            "Longitude": 141.12617778
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 39.43978889,
+        "Longitude": 141.13808611,
+        "Designator": "20",
+        "ElevationFt": 297.5,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SI051",
+            "Latitude": 39.46563889,
+            "Longitude": 141.14441389
+          }
+        ]
+      }
+    }
+  ],
+  "RJSR": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 40.19343611,
+        "Longitude": 140.35986389,
+        "Designator": "11",
+        "ElevationFt": 259.2,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SAGOM",
+            "Latitude": 40.21374722,
+            "Longitude": 140.20890556
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 40.19030556,
+        "Longitude": 140.38299444,
+        "Designator": "29",
+        "ElevationFt": 292.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SR963",
+            "Latitude": 40.18402222,
+            "Longitude": 140.42931667
+          }
+        ]
+      }
+    }
+  ],
+  "RJSY": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 38.81071667,
+        "Longitude": 139.77586667,
+        "Designator": "09",
+        "ElevationFt": 59.0,
+        "CrossingHeightFt": 55.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SY957",
+            "Latitude": 38.80538056,
+            "Longitude": 139.73933611
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 38.81401667,
+        "Longitude": 139.79850278,
+        "Designator": "27",
+        "ElevationFt": 86.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SY757",
+            "Latitude": 38.82458889,
+            "Longitude": 139.87124722
+          }
+        ]
+      }
+    }
+  ],
+  "RJSF": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 37.216175,
+        "Longitude": 140.42743333,
+        "Designator": "01",
+        "ElevationFt": 1200.0,
+        "CrossingHeightFt": 56.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "ABKMA",
+            "Latitude": 37.09594722,
+            "Longitude": 140.42166667
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 37.23868333,
+        "Longitude": 140.42851389,
+        "Designator": "19",
+        "ElevationFt": 1209.0,
+        "CrossingHeightFt": 50.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "MATUN",
+            "Latitude": 37.37161944,
+            "Longitude": 140.43490833
+          },
+          {
+            "Name": "KAZMI",
+            "Latitude": 37.29321944,
+            "Longitude": 140.43113611
+          }
+        ]
+      }
+    }
+  ],
+  "RJTO": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 34.77444444,
+        "Longitude": 139.35690833,
+        "Designator": "03",
+        "ElevationFt": 138.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "GOMIM",
+            "Latitude": 34.65386111,
+            "Longitude": 139.30338889
+          },
+          {
+            "Name": "NONIV",
+            "Latitude": 34.71103333,
+            "Longitude": 139.32874444
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 34.78967778,
+        "Longitude": 139.36368056,
+        "Designator": "21",
+        "ElevationFt": 117.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "MUGEL",
+            "Latitude": 34.89072778,
+            "Longitude": 139.40867222
+          },
+          {
+            "Name": "TO152",
+            "Latitude": 34.840575,
+            "Longitude": 139.38633056
+          }
+        ]
+      }
+    }
+  ],
+  "RJAN": [
+    {
+      "WidthMeters": 25,
+      "First": {
+        "Designator": "11",
+        "Latitude": 34.37030833,
+        "Longitude": 139.26428889,
+        "ElevationFt": 89.0,
+        "GlideSlopeDeg": 3.0
+      },
+      "Second": {
+        "Designator": "29",
+        "Latitude": 34.36876944,
+        "Longitude": 139.27278889,
+        "ElevationFt": 92.0,
+        "GlideSlopeDeg": 3.0
+      }
+    }
+  ],
+  "RJAZ": [
+    {
+      "WidthMeters": 25,
+      "First": {
+        "Designator": "11",
+        "Latitude": 34.19038056,
+        "Longitude": 139.1293,
+        "ElevationFt": 437.0
+      },
+      "Second": {
+        "Designator": "29",
+        "Latitude": 34.18850278,
+        "Longitude": 139.13768056,
+        "ElevationFt": 471.0
+      }
+    }
+  ],
+  "RJTQ": [
+    {
+      "WidthMeters": 30,
+      "First": {
+        "Latitude": 34.06693333,
+        "Longitude": 139.55794722,
+        "Designator": "02",
+        "ElevationFt": 67.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "TQ253",
+            "Latitude": 33.90141944,
+            "Longitude": 139.49772222
+          },
+          {
+            "Name": "TQ254",
+            "Latitude": 33.95735833,
+            "Longitude": 139.51805
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 34.07728611,
+        "Longitude": 139.56172222,
+        "Designator": "20",
+        "ElevationFt": 61.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "TQ050",
+            "Latitude": 34.30214444,
+            "Longitude": 139.64395
+          },
+          {
+            "Name": "TQ051",
+            "Latitude": 34.22226111,
+            "Longitude": 139.61468611
+          }
+        ]
+      }
+    }
+  ],
+  "RJTH": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 33.11195278,
+        "Longitude": 139.77585278,
+        "Designator": "08",
+        "ElevationFt": 282.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "TH854",
+            "Latitude": 33.09348611,
+            "Longitude": 139.71709722
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 33.11825556,
+        "Longitude": 139.79593333,
+        "Designator": "26",
+        "ElevationFt": 284.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "TH654",
+            "Latitude": 33.13053889,
+            "Longitude": 139.83510278
+          }
+        ]
+      }
+    }
+  ],
+  "RJSD": [
+    {
+      "WidthMeters": 25,
+      "First": {
+        "Latitude": 38.06093333,
+        "Longitude": 138.41005833,
+        "Designator": "10",
+        "ElevationFt": 97.0
+      },
+      "Second": {
+        "Latitude": 38.05991944,
+        "Longitude": 138.42011944,
+        "Designator": "28",
+        "ElevationFt": 53.0
+      }
+    }
+  ],
+  "RJNT": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 36.63966389,
+        "Longitude": 137.18478611,
+        "Designator": "02",
+        "ElevationFt": 95.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "NT251",
+            "Latitude": 36.61018056,
+            "Longitude": 137.17595278
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 36.65718333,
+        "Longitude": 137.19003889,
+        "Designator": "20",
+        "ElevationFt": 63.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "TULIP",
+            "Latitude": 36.73803611,
+            "Longitude": 137.21431667
+          }
+        ]
+      }
+    }
+  ],
+  "RJNW": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 37.2897,
+        "Longitude": 136.95177222,
+        "Designator": "07",
+        "ElevationFt": 710.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "NW751",
+            "Latitude": 37.27883333,
+            "Longitude": 136.920125
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 37.29681111,
+        "Longitude": 136.9725,
+        "Designator": "25",
+        "ElevationFt": 702.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "NW550",
+            "Latitude": 37.33693611,
+            "Longitude": 137.08973056
+          }
+        ]
+      }
+    }
+  ],
+  "RJNF": [
+    {
+      "WidthMeters": 30,
+      "First": {
+        "Latitude": 36.14824167,
+        "Longitude": 136.22344722,
+        "Designator": "18",
+        "ElevationFt": 17.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "KAGAR",
+            "Latitude": 36.30643611,
+            "Longitude": 136.20944722
+          },
+          {
+            "Name": "NF181",
+            "Latitude": 36.22317778,
+            "Longitude": 136.21682222
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 36.13745556,
+        "Longitude": 136.2244,
+        "Designator": "36",
+        "ElevationFt": 19.0
+      }
+    }
+  ],
+  "RJAF": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 36.17565833,
+        "Longitude": 137.92093611,
+        "Designator": "18",
+        "ElevationFt": 2132.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "AF856",
+            "Latitude": 36.20253056,
+            "Longitude": 137.9157
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 36.15785833,
+        "Longitude": 137.92440278,
+        "Designator": "36",
+        "ElevationFt": 2182.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.5,
+        "FinalApproachFixes": [
+          {
+            "Name": "AF653",
+            "Latitude": 36.13098611,
+            "Longitude": 137.92963333
+          }
+        ]
+      }
+    }
+  ],
+  "RJNS": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Designator": "12",
+        "Latitude": 34.80020278,
+        "Longitude": 138.17681111,
+        "ElevationFt": 454.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "NS252",
+            "Latitude": 34.81183611,
+            "Longitude": 138.141875
+          }
+        ]
+      },
+      "Second": {
+        "Designator": "30",
+        "Latitude": 34.79176111,
+        "Longitude": 138.20213889,
+        "ElevationFt": 412.7,
+        "CrossingHeightFt": 54.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "KAMRU",
+            "Latitude": 34.74301111,
+            "Longitude": 138.34796944
+          }
+        ]
+      }
+    }
+  ],
+  "RJBE": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 34.63164167,
+        "Longitude": 135.21031111,
+        "Designator": "09",
+        "ElevationFt": 21.2,
+        "CrossingHeightFt": 59,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "AKPUN",
+            "Latitude": 34.61810833,
+            "Longitude": 135.03859722
+          },
+          {
+            "Name": "BE950",
+            "Latitude": 34.624075,
+            "Longitude": 135.113925
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 34.63375833,
+        "Longitude": 135.23745556,
+        "Designator": "27",
+        "ElevationFt": 20.8
+      }
+    }
+  ],
+  "RJBD": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 33.66931667,
+        "Longitude": 135.35773611,
+        "Designator": "15",
+        "ElevationFt": 298.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "BD556",
+            "Latitude": 33.69033889,
+            "Longitude": 135.33734444
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 33.65530833,
+        "Longitude": 135.37131667,
+        "Designator": "33",
+        "ElevationFt": 274.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "BD358",
+            "Latitude": 33.63684722,
+            "Longitude": 135.38920556
+          }
+        ]
+      }
+    }
+  ],
+  "RJOR": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 35.53064444,
+        "Longitude": 134.15404722,
+        "Designator": "10",
+        "ElevationFt": 28.9,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OR053",
+            "Latitude": 35.53240556,
+            "Longitude": 134.12138333
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 35.52945278,
+        "Longitude": 134.17605278,
+        "Designator": "28",
+        "ElevationFt": 64.6,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OR864",
+            "Latitude": 35.52775,
+            "Longitude": 134.20736944
+          }
+        ]
+      }
+    }
+  ],
+  "RJNO": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 36.17501111,
+        "Longitude": 133.31324167,
+        "Designator": "08",
+        "ElevationFt": 253.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "TAKHI",
+            "Latitude": 36.11136944,
+            "Longitude": 133.12076944
+          },
+          {
+            "Name": "YUICK",
+            "Latitude": 36.14342778,
+            "Longitude": 133.21756944
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 36.18179722,
+        "Longitude": 133.33383889,
+        "Designator": "26",
+        "ElevationFt": 272.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "JOUDO",
+            "Latitude": 36.23102778,
+            "Longitude": 133.48368333
+          },
+          {
+            "Name": "DIMAN",
+            "Latitude": 36.20878611,
+            "Longitude": 133.41589722
+          }
+        ]
+      }
+    }
+  ],
+  "RJOC": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 35.40911944,
+        "Longitude": 132.8805,
+        "Designator": "07",
+        "ElevationFt": 6.0,
+        "CrossingHeightFt": 50.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SUBIE",
+            "Latitude": 35.31737778,
+            "Longitude": 132.69121389
+          },
+          {
+            "Name": "OC751",
+            "Latitude": 35.38195,
+            "Longitude": 132.82433889
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 35.41828333,
+        "Longitude": 132.89946389,
+        "Designator": "25",
+        "ElevationFt": 15.0,
+        "CrossingHeightFt": 50.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OC551",
+            "Latitude": 35.50535,
+            "Longitude": 133.08015556
+          },
+          {
+            "Name": "FUMAI",
+            "Latitude": 35.46980278,
+            "Longitude": 133.00627222
+          }
+        ]
+      }
+    }
+  ],
+  "RJOW": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 34.67868889,
+        "Longitude": 131.77975278,
+        "Designator": "11",
+        "ElevationFt": 183.7,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OW152",
+            "Latitude": 34.68535,
+            "Longitude": 131.74916389
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 34.67408889,
+        "Longitude": 131.80085278,
+        "Designator": "29",
+        "ElevationFt": 170.6,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.1,
+        "FinalApproachFixes": [
+          {
+            "Name": "OW952",
+            "Latitude": 34.66747222,
+            "Longitude": 131.83116944
+          }
+        ]
+      }
+    }
+  ],
+  "RJOB": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 34.75001944,
+        "Longitude": 133.84135833,
+        "Designator": "07",
+        "ElevationFt": 806.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OB752",
+            "Latitude": 34.73263333,
+            "Longitude": 133.80601111
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 34.76385556,
+        "Longitude": 133.86951111,
+        "Designator": "25",
+        "ElevationFt": 804.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OB560",
+            "Latitude": 34.82136111,
+            "Longitude": 133.98676389
+          }
+        ]
+      }
+    }
+  ],
+  "RJFS": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 33.15116667,
+        "Longitude": 130.29164167,
+        "Designator": "11",
+        "ElevationFt": 6.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "FS156",
+            "Latitude": 33.15533611,
+            "Longitude": 130.26115278
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 33.14826944,
+        "Longitude": 130.3128,
+        "Designator": "29",
+        "ElevationFt": 6.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "FS958",
+            "Latitude": 33.14413056,
+            "Longitude": 130.34297778
+          }
+        ]
+      }
+    }
+  ],
+  "RJDT": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 34.29105278,
+        "Longitude": 129.32338611,
+        "Designator": "14",
+        "ElevationFt": 205.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SARUI",
+            "Latitude": 34.38599167,
+            "Longitude": 129.21283889
+          },
+          {
+            "Name": "ITTOK",
+            "Latitude": 34.33050278,
+            "Longitude": 129.27749444
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 34.278725,
+        "Longitude": 129.33771389,
+        "Designator": "32",
+        "ElevationFt": 182.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "HAZEL",
+            "Latitude": 34.23511667,
+            "Longitude": 129.38941667
+          }
+        ]
+      }
+    }
+  ],
+  "RJDO": [
+    {
+      "WidthMeters": 25,
+      "First": {
+        "Designator": "03",
+        "Latitude": 33.18746667,
+        "Longitude": 129.08886944,
+        "ElevationFt": 39.0
+      },
+      "Second": {
+        "Designator": "21",
+        "Latitude": 33.19423056,
+        "Longitude": 129.09185,
+        "ElevationFt": 13.0
+      }
+    }
+  ],
+  "RJFE": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 32.65815,
+        "Longitude": 128.82817778,
+        "Designator": "03",
+        "ElevationFt": 223.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "FE351",
+            "Latitude": 32.53653056,
+            "Longitude": 128.75889167
+          },
+          {
+            "Name": "NENCH",
+            "Latitude": 32.59070278,
+            "Longitude": 128.78974722
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 32.67439167,
+        "Longitude": 128.83744167,
+        "Designator": "21",
+        "ElevationFt": 273.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "FE151",
+            "Latitude": 32.79965,
+            "Longitude": 128.90901389
+          },
+          {
+            "Name": "TATAR",
+            "Latitude": 32.73946389,
+            "Longitude": 128.87459444
+          }
+        ]
+      }
+    }
+  ],
+  "RJDK": [
+    {
+      "WidthMeters": 25,
+      "First": {
+        "Designator": "17",
+        "Latitude": 33.01712222,
+        "Longitude": 129.19148611,
+        "ElevationFt": 251.0
+      },
+      "Second": {
+        "Designator": "35",
+        "Latitude": 33.01007222,
+        "Longitude": 129.19329167,
+        "ElevationFt": 277.0
+      }
+    }
+  ],
+  "RJDB": [
+    {
+      "WidthMeters": 30,
+      "First": {
+        "Latitude": 33.74369722,
+        "Longitude": 129.78463889,
+        "Designator": "02",
+        "ElevationFt": 23.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "MAPNI",
+            "Latitude": 33.61214722,
+            "Longitude": 129.75870278
+          },
+          {
+            "Name": "OLGAM",
+            "Latitude": 33.66980278,
+            "Longitude": 129.77006111
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 33.75437222,
+        "Longitude": 129.78674722,
+        "Designator": "20",
+        "ElevationFt": 52.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "ASESU",
+            "Latitude": 33.88441389,
+            "Longitude": 129.812475
+          },
+          {
+            "Name": "OSTUK",
+            "Latitude": 33.82676111,
+            "Longitude": 129.80105833
+          }
+        ]
+      }
+    }
+  ],
+  "RJFG": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 30.60998056,
+        "Longitude": 130.98282778,
+        "Designator": "13",
+        "ElevationFt": 778.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "ASERO",
+            "Latitude": 30.68808333,
+            "Longitude": 130.84301389
+          },
+          {
+            "Name": "SEMDA",
+            "Latitude": 30.64338889,
+            "Longitude": 130.92308333
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 30.60018056,
+        "Longitude": 131.00034167,
+        "Designator": "31",
+        "ElevationFt": 758.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "IPNEX",
+            "Latitude": 30.56386389,
+            "Longitude": 131.06516111
+          }
+        ]
+      }
+    }
+  ],
+  "RJFC": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 30.39026111,
+        "Longitude": 130.653575,
+        "Designator": "14",
+        "ElevationFt": 112.0,
+        "CrossingHeightFt": 50.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "PANRI",
+            "Latitude": 30.50760556,
+            "Longitude": 130.51236667
+          },
+          {
+            "Name": "OKEMI",
+            "Latitude": 30.44979722,
+            "Longitude": 130.58199444
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 30.38088889,
+        "Longitude": 130.66483333,
+        "Designator": "32",
+        "ElevationFt": 124.0,
+        "CrossingHeightFt": 50.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "NOLIM",
+            "Latitude": 30.28169444,
+            "Longitude": 130.78376944
+          },
+          {
+            "Name": "MALOM",
+            "Latitude": 30.33265833,
+            "Longitude": 130.72270556
+          }
+        ]
+      }
+    }
+  ],
+  "RJKA": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 28.42255,
+        "Longitude": 129.70808611,
+        "Designator": "03",
+        "ElevationFt": 27.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "KA358",
+            "Latitude": 28.40022778,
+            "Longitude": 129.69580833
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 28.43878056,
+        "Longitude": 129.71701667,
+        "Designator": "21",
+        "ElevationFt": 14.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OLTIB",
+            "Latitude": 28.51603889,
+            "Longitude": 129.75956667
+          }
+        ]
+      }
+    }
+  ],
+  "RJKI": [
+    {
+      "WidthMeters": 30,
+      "First": {
+        "Latitude": 28.31839942932129,
+        "Longitude": 129.92100524902344,
+        "Designator": "07",
+        "ElevationFt": 21.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "KI770",
+            "Latitude": 28.26804722,
+            "Longitude": 129.79355833
+          },
+          {
+            "Name": "MELUL",
+            "Latitude": 28.29503611,
+            "Longitude": 129.86120278
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 28.323299407958984,
+        "Longitude": 129.93299865722656,
+        "Designator": "25",
+        "ElevationFt": 18.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "KI551",
+            "Latitude": 28.34483611,
+            "Longitude": 129.96843056
+          }
+        ]
+      }
+    }
+  ],
+  "RJKN": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 27.82740020751953,
+        "Longitude": 128.8800048828125,
+        "Designator": "01",
+        "ElevationFt": 17.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "KN154",
+            "Latitude": 27.78381389,
+            "Longitude": 128.87599167
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 27.845399856567383,
+        "Longitude": 128.8820037841797,
+        "Designator": "19",
+        "ElevationFt": 14.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "MSIRO",
+            "Latitude": 27.91543056,
+            "Longitude": 128.88609167
+          }
+        ]
+      }
+    }
+  ],
+  "RJKB": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 27.42658333,
+        "Longitude": 128.7017,
+        "Designator": "04",
+        "ElevationFt": 99.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "ADPAB",
+            "Latitude": 27.35425,
+            "Longitude": 128.66716111
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 27.43666111,
+        "Longitude": 128.70937222,
+        "Designator": "22",
+        "ElevationFt": 79.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "EMIKO",
+            "Latitude": 27.47953889,
+            "Longitude": 128.75255833
+          }
+        ]
+      }
+    }
+  ],
+  "RORY": [
+    {
+      "WidthMeters": 30,
+      "First": {
+        "Latitude": 27.04791111,
+        "Longitude": 128.39762222,
+        "Designator": "14",
+        "ElevationFt": 35.4,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "VEMBU",
+            "Latitude": 27.14075278,
+            "Longitude": 128.30428333
+          },
+          {
+            "Name": "GUMRI",
+            "Latitude": 27.09143889,
+            "Longitude": 128.35388889
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 27.03985833,
+        "Longitude": 128.40570833,
+        "Designator": "32",
+        "ElevationFt": 52.2,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "KAGIM",
+            "Latitude": 26.95154722,
+            "Longitude": 128.494275
+          },
+          {
+            "Name": "SUBDO",
+            "Latitude": 27.000875,
+            "Longitude": 128.44483056
+          }
+        ]
+      }
+    }
+  ],
+  "RORA": [
+    {
+      "WidthMeters": 25,
+      "First": {
+        "Designator": "01",
+        "Latitude": 26.58916944,
+        "Longitude": 127.24000556,
+        "ElevationFt": 44.0
+      },
+      "Second": {
+        "Designator": "19",
+        "Latitude": 26.59636389,
+        "Longitude": 127.24068889,
+        "ElevationFt": 26.0
+      }
+    }
+  ],
+  "ROKJ": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 26.35508889,
+        "Longitude": 126.71018611,
+        "Designator": "03",
+        "ElevationFt": 21.7,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "KJ350",
+            "Latitude": 26.24193333,
+            "Longitude": 126.66158333
+          },
+          {
+            "Name": "KJ351",
+            "Latitude": 26.29492222,
+            "Longitude": 126.68433056
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 26.37192222,
+        "Longitude": 126.717425,
+        "Designator": "21",
+        "ElevationFt": 18.7,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "KJ152",
+            "Latitude": 26.39363056,
+            "Longitude": 126.72676389
+          }
+        ]
+      }
+    }
+  ],
+  "ROKR": [
+    {
+      "WidthMeters": 25,
+      "First": {
+        "Designator": "02",
+        "Latitude": 26.16486667,
+        "Longitude": 127.29236111,
+        "ElevationFt": 151.6
+      },
+      "Second": {
+        "Designator": "20",
+        "Latitude": 26.17181667,
+        "Longitude": 127.29453056,
+        "ElevationFt": 160.0
+      }
+    }
+  ],
+  "ROMD": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 25.83998333,
+        "Longitude": 131.26146111,
+        "Designator": "02",
+        "ElevationFt": 167.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "MD254",
+            "Latitude": 25.81739167,
+            "Longitude": 131.25446389
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 25.85301944,
+        "Longitude": 131.2655,
+        "Designator": "20",
+        "ElevationFt": 149.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "MD054",
+            "Latitude": 25.87561111,
+            "Longitude": 131.27250278
+          }
+        ]
+      }
+    }
+  ],
+  "RORK": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 25.93857222,
+        "Longitude": 131.323525,
+        "Designator": "03",
+        "ElevationFt": 74.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "EZAKI",
+            "Latitude": 25.830425,
+            "Longitude": 131.26655278
+          },
+          {
+            "Name": "AKIBA",
+            "Latitude": 25.89228611,
+            "Longitude": 131.29912778
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 25.95079167,
+        "Longitude": 131.32996944,
+        "Designator": "21",
+        "ElevationFt": 80.0
+      }
+    }
+  ],
+  "RORE": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 26.71727778,
+        "Longitude": 127.78205556,
+        "Designator": "04",
+        "ElevationFt": 213.0
+      },
+      "Second": {
+        "Latitude": 26.72777778,
+        "Longitude": 127.79152778,
+        "Designator": "22",
+        "ElevationFt": 246.0
+      }
+    }
+  ],
+  "ROMY": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 24.77573611,
+        "Longitude": 125.28900278,
+        "Designator": "04",
+        "ElevationFt": 124,
+        "CrossingHeightFt": 50,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "KURIM",
+            "Latitude": 24.65134722,
+            "Longitude": 125.18150833
+          },
+          {
+            "Name": "PAINA",
+            "Latitude": 24.71696111,
+            "Longitude": 125.23817222
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 24.78990556,
+        "Longitude": 125.30126667,
+        "Designator": "22",
+        "ElevationFt": 149.9,
+        "CrossingHeightFt": 54,
+        "GlideSlopeDeg": 3,
+        "FinalApproachFixes": [
+          {
+            "Name": "UTIMA",
+            "Latitude": 24.84670278,
+            "Longitude": 125.35046389
+          }
+        ]
+      }
+    }
+  ],
+  "RORS": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 24.84004444,
+        "Longitude": 125.14135278,
+        "Designator": "17",
+        "ElevationFt": 15.1,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "AYAGU",
+            "Latitude": 24.917,
+            "Longitude": 125.12029444
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 24.81376389,
+        "Longitude": 125.14853889,
+        "Designator": "35",
+        "ElevationFt": 54.4,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "CHIMI",
+            "Latitude": 24.65766389,
+            "Longitude": 125.19116667
+          },
+          {
+            "Name": "PINZA",
+            "Latitude": 24.73876111,
+            "Longitude": 125.16903333
+          }
+        ]
+      }
+    }
+  ],
+  "RORT": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 24.660525,
+        "Longitude": 124.67453889,
+        "Designator": "18",
+        "ElevationFt": 34.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "MINNA",
+            "Latitude": 24.77152222,
+            "Longitude": 124.65914722
+          },
+          {
+            "Name": "RT851",
+            "Latitude": 24.71346667,
+            "Longitude": 124.6672
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 24.64709167,
+        "Longitude": 124.6764,
+        "Designator": "36",
+        "ElevationFt": 36.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "YUGAP",
+            "Latitude": 24.53619444,
+            "Longitude": 124.69175
+          },
+          {
+            "Name": "RT650",
+            "Latitude": 24.59425278,
+            "Longitude": 124.68371667
+          }
+        ]
+      }
+    }
+  ],
+  "ROIG": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Designator": "04",
+        "Latitude": 24.38914167,
+        "Longitude": 124.23934444,
+        "ElevationFt": 126.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "IG200",
+            "Latitude": 24.355025,
+            "Longitude": 124.21241667
+          }
+        ]
+      },
+      "Second": {
+        "Designator": "22",
+        "Latitude": 24.403775,
+        "Longitude": 124.2509,
+        "ElevationFt": 110.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "URIZN",
+            "Latitude": 24.49059444,
+            "Longitude": 124.319525
+          }
+        ]
+      }
+    }
+  ],
+  "RORH": [
+    {
+      "WidthMeters": 25,
+      "First": {
+        "Designator": "03",
+        "Latitude": 24.05637,
+        "Longitude": 123.804232,
+        "ElevationFt": 45.0
+      },
+      "Second": {
+        "Designator": "21",
+        "Latitude": 24.063132,
+        "Longitude": 123.806928,
+        "ElevationFt": 29.0
+      }
+    }
+  ],
+  "ROYN": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 24.46510278,
+        "Longitude": 122.97023889,
+        "Designator": "08",
+        "ElevationFt": 71.9,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "YN852",
+            "Latitude": 24.45336667,
+            "Longitude": 122.92150556
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 24.46969167,
+        "Longitude": 122.98931667,
+        "Designator": "26",
+        "ElevationFt": 41.6,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "YN654",
+            "Latitude": 24.47743611,
+            "Longitude": 123.02153611
+          }
+        ]
+      }
+    }
+  ],
+  "RJTF": [
+    {
+      "WidthMeters": 30,
+      "First": {
+        "Designator": "17",
+        "Latitude": 35.67499444,
+        "Longitude": 139.52665,
+        "ElevationFt": 140.0
+      },
+      "Second": {
+        "Designator": "35",
+        "Latitude": 35.66809167,
+        "Longitude": 139.52920278,
+        "ElevationFt": 137.0,
+        "GlideSlopeDeg": 3.0
+      }
+    }
+  ],
+  "RJNA": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 35.26643333,
+        "Longitude": 136.91741389,
+        "Designator": "16",
+        "ElevationFt": 52.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0
+      },
+      "Second": {
+        "Latitude": 35.24454444,
+        "Longitude": 136.93135,
+        "Designator": "34",
+        "ElevationFt": 50.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "EMITT",
+            "Latitude": 35.17242778,
+            "Longitude": 136.98336667
+          }
+        ]
+      }
+    }
+  ],
+  "RJBT": [
+    {
+      "WidthMeters": 30,
+      "First": {
+        "Latitude": 35.50745278,
+        "Longitude": 134.78665,
+        "Designator": "01",
+        "ElevationFt": 583.5,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "BT151",
+            "Latitude": 35.27915833,
+            "Longitude": 134.77207222
+          },
+          {
+            "Name": "BT152",
+            "Latitude": 35.43407778,
+            "Longitude": 134.78195556
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 35.51825278,
+        "Longitude": 134.78734167,
+        "Designator": "19",
+        "ElevationFt": 572.7,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "BT952",
+            "Latitude": 35.69590833,
+            "Longitude": 134.79874444
+          },
+          {
+            "Name": "AMARB",
+            "Latitude": 35.63754444,
+            "Longitude": 134.79499444
+          }
+        ]
+      }
+    }
+  ],
+  "RJBK": [
+    {
+      "WidthMeters": 30,
+      "First": {
+        "Latitude": 34.59046111,
+        "Longitude": 133.92678889,
+        "Designator": "09",
+        "ElevationFt": -1.0
+      },
+      "Second": {
+        "Latitude": 34.59121667,
+        "Longitude": 133.93983889,
+        "Designator": "27",
+        "ElevationFt": 2.0
+      }
+    }
+  ],
+  "RJDA": [
+    {
+      "WidthMeters": 30,
+      "First": {
+        "Latitude": 32.48505833,
+        "Longitude": 130.15448611,
+        "Designator": "13",
+        "ElevationFt": 330.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SAKIZ",
+            "Latitude": 32.55879722,
+            "Longitude": 130.02789167
+          },
+          {
+            "Name": "MIZKA",
+            "Latitude": 32.52758056,
+            "Longitude": 130.08153333
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 32.47994444,
+        "Longitude": 130.16325,
+        "Designator": "31",
+        "ElevationFt": 330.0,
+        "CrossingHeightFt": 40.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "DATEK",
+            "Latitude": 32.38223333,
+            "Longitude": 130.33031389
+          },
+          {
+            "Name": "DZ150",
+            "Latitude": 32.44810833,
+            "Longitude": 130.21776111
+          }
+        ]
+      }
+    }
+  ],
+  "JP-0007": [
+    {
+      "WidthMeters": 25,
+      "First": {
+        "Designator": "11",
+        "Latitude": 33.02727491,
+        "Longitude": 131.50136903,
+        "ElevationFt": 790.1
+      },
+      "Second": {
+        "Designator": "29",
+        "Latitude": 33.02530557,
+        "Longitude": 131.5096225,
+        "ElevationFt": 752.6
+      }
+    }
+  ],
+  "RJOY": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 34.59560556,
+        "Longitude": 135.589375,
+        "Designator": "09",
+        "ElevationFt": 36.0
+      },
+      "Second": {
+        "Latitude": 34.59638889,
+        "Longitude": 135.60559444,
+        "Designator": "27",
+        "ElevationFt": 38.0
+      }
+    },
+    {
+      "WidthMeters": 30,
+      "First": {
+        "Latitude": 34.59966667,
+        "Longitude": 135.59747222,
+        "Designator": "13",
+        "ElevationFt": 34.0
+      },
+      "Second": {
+        "Latitude": 34.59444444,
+        "Longitude": 135.60575,
+        "Designator": "31",
+        "ElevationFt": 39.0
+      }
+    }
+  ],
+  "RJCO": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 43.12218611,
+        "Longitude": 141.37475278,
+        "Designator": "14",
+        "ElevationFt": 20.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OLSUT",
+            "Latitude": 43.28841944,
+            "Longitude": 141.14567222
+          },
+          {
+            "Name": "CO451",
+            "Latitude": 43.15275556,
+            "Longitude": 141.33276389
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 43.11266111,
+        "Longitude": 141.38782222,
+        "Designator": "32",
+        "ElevationFt": 27.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0
+      }
+    }
+  ],
+  "RJSM": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 40.70444194,
+        "Longitude": 141.35037806,
+        "Designator": "10",
+        "ElevationFt": 114.0
+      },
+      "Second": {
+        "Latitude": 40.70199833,
+        "Longitude": 141.38634722,
+        "Designator": "28",
+        "ElevationFt": 94.0
+      }
+    }
+  ],
+  "RJAH": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 36.16971389,
+        "Longitude": 140.41045556,
+        "Designator": "03R",
+        "ElevationFt": 106.9,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 2.75
+      },
+      "Second": {
+        "Latitude": 36.19260833,
+        "Longitude": 140.42065833,
+        "Designator": "21L",
+        "ElevationFt": 106.8
+      }
+    },
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Designator": "03L",
+        "Latitude": 36.17035833,
+        "Longitude": 140.40825833,
+        "ElevationFt": 107.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "SUMIG",
+            "Latitude": 36.06355833,
+            "Longitude": 140.36074167
+          },
+          {
+            "Name": "WAZKI",
+            "Latitude": 36.12323889,
+            "Longitude": 140.38727778
+          }
+        ]
+      },
+      "Second": {
+        "Designator": "21R",
+        "Latitude": 36.19324444,
+        "Longitude": 140.41845833,
+        "ElevationFt": 107.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "MAGRY",
+            "Latitude": 36.31098333,
+            "Longitude": 140.47103333
+          },
+          {
+            "Name": "OMITT",
+            "Latitude": 36.25603333,
+            "Longitude": 140.446475
+          }
+        ]
+      }
+    }
+  ],
+  "RJNK": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 36.386925,
+        "Longitude": 136.39514722,
+        "Designator": "06",
+        "ElevationFt": 38.1,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "AMAGO",
+            "Latitude": 36.33059167,
+            "Longitude": 136.29539444
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 36.40085278,
+        "Longitude": 136.41985556,
+        "Designator": "24",
+        "ElevationFt": 18.4,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "NK451",
+            "Latitude": 36.48029167,
+            "Longitude": 136.56098611
+          },
+          {
+            "Name": "NK452",
+            "Latitude": 36.42947778,
+            "Longitude": 136.47069444
+          }
+        ]
+      }
+    }
+  ],
+  "RJOH": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 35.488425,
+        "Longitude": 133.226825,
+        "Designator": "07",
+        "ElevationFt": 9.3,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OH755",
+            "Latitude": 35.47701667,
+            "Longitude": 133.19825833
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 35.49836997,
+        "Longitude": 133.25159084,
+        "Designator": "25",
+        "ElevationFt": 20.4,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "YUMII",
+            "Latitude": 35.54174444,
+            "Longitude": 133.36068056
+          }
+        ]
+      }
+    }
+  ],
+  "RJOI": [
+    {
+      "WidthMeters": 60,
+      "First": {
+        "Latitude": 34.13406,
+        "Longitude": 132.24486778,
+        "Designator": "02",
+        "ElevationFt": 10.4
+      },
+      "Second": {
+        "Latitude": 34.15577722,
+        "Longitude": 132.2490825,
+        "Designator": "20",
+        "ElevationFt": 10.2
+      }
+    }
+  ],
+  "RJOS": [
+    {
+      "WidthMeters": 45,
+      "First": {
+        "Latitude": 34.13471667,
+        "Longitude": 134.59603889,
+        "Designator": "11",
+        "ElevationFt": 6.0,
+        "CrossingHeightFt": 50.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OS151",
+            "Latitude": 34.14160833,
+            "Longitude": 134.55871944
+          }
+        ]
+      },
+      "Second": {
+        "Latitude": 34.12982222,
+        "Longitude": 134.62249167,
+        "Designator": "29",
+        "ElevationFt": 26.0,
+        "CrossingHeightFt": 54.0,
+        "GlideSlopeDeg": 3.0,
+        "FinalApproachFixes": [
+          {
+            "Name": "OS954",
+            "Latitude": 34.1239,
+            "Longitude": 134.65445
+          }
+        ]
+      }
+    }
+  ]
+}

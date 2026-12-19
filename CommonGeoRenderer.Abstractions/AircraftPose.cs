@@ -8,6 +8,7 @@ public sealed record AircraftGeometry(Vector4[] Triangles, float Length, float B
 public readonly record struct AircraftPose(string Key, double Longitude, double Latitude,
     double HeightMetres, double TrackDegrees, bool Ground, AircraftGeometry Model, Vector4[] Palette)
 {
+    public double? RunwayMetres {get;init;}
     public AircraftDecoration? Decoration { get; init; }
     public Vector2 Forward
     {

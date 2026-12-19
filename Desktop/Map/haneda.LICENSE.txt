@@ -1,0 +1,48 @@
+羽田空港専用モデル
+国土地理院「最適化ベクトルタイル」建築物（BldA、ズーム14）と
+「全国最新写真（シームレス）」を加工して配置・外形を作成。
+https://github.com/gsi-cyberjapan/optimal_bvmap
+https://maps.gsi.go.jp/#16/35.549/139.781/&base=seamlessphoto
+新管制塔の高さ：国土交通省 https://www.mlit.go.jp/common/000056472.pdf
+スカイアーチ橋長：東京航空局 https://www.cab.mlit.go.jp/tcab/files/bf3cd6009ddc1123ee2b8fc734107ea702ea876a.pdf
+外装・階高・付帯設備・搭乗橋・照明は画像からの推定と演出を含む。
+再生成：python tools/build-haneda.py
+大田区・城南島
+国土交通省 Project PLATEAU 大田区 建築物 LOD1 を配信元から読み込み外装を加工。
+https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/13111-bldg-lod1-latest/tileset.json
+区域データ ota-areas.js は国土交通省「国土数値情報（行政区域データ）」をもとにNIIが加工したデータを簡略化・分割。CC BY-SA 4.0
+https://geoshape.ex.nii.ac.jp/city/geojson/20230101/13/13111A1968.geojson
+https://creativecommons.org/licenses/by-sa/4.0/
+城南島専用モデル haneda-jonan.glb
+国土交通省「3D都市モデル（Project PLATEAU）東京都大田区（2025年度）」建築物LOD1を加工。
+https://assets.cms.plateau.reearth.io/assets/d6/7a1d59-04c2-462f-8bc4-0aacdb0a3cab/13111_ota-ku_pref_2025_citygml_1_op_bldg_3dtiles_13111_ota-ku_lod1/tileset.json
+tools/jonan-buildings.json は建物の高さと外形を抽出・簡略化したもの。屋上設備・窓・搬入口・照明は推定。
+再生成：python tools/build-jonan.py（numpy、shapely 2.1以上、mapbox-earcut）
+東京23区 高精細3D
+国土交通省 Project PLATEAU 各区の建築物LOD1を読み込み、外装・夜間照明を独自生成。
+https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/{区コード}-bldg-lod1-latest/tileset.json
+ota-wards.js は国土交通省「国土数値情報（行政区域データ）」をもとにNIIが加工した行政区域を簡略化。CC BY-SA 4.0
+https://geoshape.ex.nii.ac.jp/city/geojson/20230101/13/{区コード}A1968.geojson
+区コード 13101～13123。13111は ota-areas.js を使用。
+https://creativecommons.org/licenses/by-sa/4.0/
+川崎市 高精細3D
+国土交通省 Project PLATEAU 川崎市（2022年度）建築物LOD1を区別に読み込み、外装と照明を推定生成。
+https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/{区コード}-bldg-lod1-latest/tileset.json
+ota-wards.js の川崎市境界は国土交通省「国土数値情報（行政区域データ）」をもとにNIIが加工した行政区域を簡略化。CC BY-SA 4.0
+https://geoshape.ex.nii.ac.jp/city/geojson/20230101/14/{区コード}A1972.geojson （14131～14135）
+https://geoshape.ex.nii.ac.jp/city/geojson/20230101/14/{区コード}A1982.geojson （14136、14137）
+https://creativecommons.org/licenses/by-sa/4.0/
+
+木更津市・東京湾アクアライン
+木更津市本土の建物は国土交通省 Project PLATEAU（確認時2024年度、LOD1）を使用し、外装と照明を推定生成。
+https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/12206-bldg-lod1-latest/tileset.json
+ota-kisarazu.js は国土交通省「国土数値情報（行政区域データ）」をもとにNIIが加工した行政区域から本土の外周を簡略化。CC BY-SA 4.0
+https://geoshape.ex.nii.ac.jp/city/geojson/20230101/12/12206A1968.geojson
+https://creativecommons.org/licenses/by-sa/4.0/
+国土地理院「地理院地図Vector（提供実験）」の道路・海岸線・建築物を加工。
+https://maps.gsi.go.jp/development/vt.html
+https://cyberjapandata.gsi.go.jp/xyz/experimental_bvmap/{z}/{x}/{y}.pbf
+tools/boso-buildings.json は袖ケ浦・君津周辺の臨海部の建物輪郭を簡略化し、重複や小規模な建物を除外。
+ズーム14を基本とし、一部の大型建物をズーム16で補完。原点は haneda-scenery.js の各地区の経緯度。単位は東・北方向のメートル。
+橋の参考寸法は橋梁調査会「東京湾アクアブリッジ」https://www.jbec.or.jp/photoarchives/12_toukyouwanakuaburitsuji/
+tools/build-aqualine.py で5モデルと街灯座標を生成。高さ・橋脚配置・外装・照明・風の塔等は景観再現用の推定。

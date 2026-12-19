@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+<OutputType>WinExe</OutputType>
+<AssemblyName>Win_JapanMap_Evergine_Cesium</AssemblyName>
+<RootNamespace>Win_JapanMap</RootNamespace>
+<TargetFramework>net10.0-windows10.0.17763</TargetFramework>
+<Nullable>enable</Nullable>
+<ImplicitUsings>enable</ImplicitUsings>
+<UseWPF>true</UseWPF>
+<DefineConstants>$(DefineConstants);GEO_PREVIEW</DefineConstants>
+</PropertyGroup>
+<ItemGroup>
+<ProjectReference Include="../CommonGeoRenderer.Wpf/CommonGeoRenderer.Wpf.csproj"/>
+<ProjectReference Include="../CommonGeoRenderer.Evergine/CommonGeoRenderer.Evergine.csproj"/>
+<ProjectReference Include="../Win_AirMap.Fr24Relay/Win_AirMap.Fr24Relay.csproj"/>
+<PackageReference Include="HelixToolkit.Wpf.SharpDX" Version="3.1.2"/>
+<FrameworkReference Include="Microsoft.AspNetCore.App"/>
+<EmbeddedResource Include="Data/*.json"/>
+<Content Include="Map/night-coverage-*.png;Map/night-lights.*;Map/haneda-facades.bin;Map/*.glb;Map/haneda.LICENSE.txt;Map/airport-models.LICENSE.txt" Link="JapanMap/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+</ItemGroup>
+</Project>

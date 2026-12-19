@@ -1,0 +1,408 @@
+{
+  "JP-0007": {
+    "11": {},
+    "29": {}
+  },
+  "RJAA": {
+    "16L": {"approach": ["PALS", 900], "papi": [3.0, 419.0, "L"], "sflInnerMeters": 30},
+    "16R": {"approach": ["PALS", 900], "papi": [3.0, 431.0, "L"], "sflInnerMeters": 30},
+    "34L": {"approach": ["PALS", 750], "papi": [3.0, 425.0, "L"], "sflInnerMeters": 30},
+    "34R": {"approach": ["PALS", 900], "papi": [3.0, 460.0, "R"], "sflInnerMeters": 30}
+  },
+  "RJAF": {
+    "18": {"approach": ["SALS", 420], "papi": [3.0, 334.7, "L"]},
+    "36": {"papi": [3.0, 438.1, "L"]}
+  },
+  "RJAH": {
+    "03L": {"approach": ["SALS", 420], "papi": [2.75, 413.9, "L"]},
+    "03R": {"approach": ["PALS", 840], "papi": [2.75, 420.9, "L"], "sflInnerMeters": 30},
+    "21L": {"approach": ["PALS", 748], "papi": [2.75, 424.5, "L"], "sflInnerMeters": 30},
+    "21R": {"papi": [2.75, 413.9, "L"]}
+  },
+  "RJAN": {
+    "11": {"papi": [4.0, 104.2, "L"]},
+    "29": {"papi": [4.0, 116.6, "L"]}
+  },
+  "RJAZ": {
+    "11": {"papi": [3.0, 83.0, "L"]},
+    "29": {"papi": [3.0, 145.0, "L"]}
+  },
+  "RJBB": {
+    "06L": {"approach": ["PALS", 900], "papi": [3.0, 383.0, "L"], "sflInnerMeters": 30},
+    "06R": {"approach": ["PALS", 900], "papi": [3.0, 416.0, "L"], "sflInnerMeters": 30},
+    "24L": {"approach": ["PALS", 900], "papi": [3.0, 474.0, "L"], "sflInnerMeters": 30},
+    "24R": {"approach": ["PALS", 900], "papi": [3.0, 421.0, "L"], "sflInnerMeters": 30}
+  },
+  "RJBD": {
+    "15": {"approach": ["SALS", 420], "papi": [3.0, 385.4, "L"]},
+    "33": {"papi": [3.0, 336.8, "L"]}
+  },
+  "RJBE": {
+    "09": {"approach": ["PALS", 900], "papi": [3.0, 431.0, "L"]},
+    "27": {"approach": ["SALS", 420], "papi": [3.0, 491.0, "L"]}
+  },
+  "RJBK": {
+    "09": {"papi": [3.5, 230.0, "L"]},
+    "27": {"papi": [3.5, 247.0, "L"]}
+  },
+  "RJBT": {
+    "01": {"papi": [3.0, 294.0, "L"]},
+    "19": {"papi": [3.0, 263.8, "L"]}
+  },
+  "RJCB": {
+    "17": {"approach": ["SALS", 420], "papi": [3.0, 416.5, "L"]},
+    "35": {"approach": ["PALS", 900], "papi": [3.0, 422.3, "L"], "sflInnerMeters": 30}
+  },
+  "RJCC": {
+    "01L": {"approach": ["PALS", 900], "papi": [3.0, 402.0, "L"], "sflInnerMeters": 30},
+    "01R": {"approach": ["PALS", 900], "papi": [3.0, 401.0, "L"], "sflInnerMeters": 30},
+    "19L": {"approach": ["PALS", 570], "papi": [3.0, 441.0, "L"], "sflInnerMeters": 30},
+    "19R": {"approach": ["PALS", 900], "papi": [3.0, 422.0, "L"], "sflInnerMeters": 30}
+  },
+  "RJCH": {
+    "12": {"approach": ["PALS", 640], "papi": [3.0, 384.0, "L"], "sflInnerMeters": 30},
+    "30": {"approach": ["SALS", 420], "papi": [3.0, 538.0, "L"]}
+  },
+  "RJCK": {
+    "17": {"approach": ["PALS", 900], "papi": [3.0, 400.0, "L"], "sflInnerMeters": 30},
+    "35": {"approach": ["SALS", 420], "papi": [3.0, 425.0, "L"]}
+  },
+  "RJCM": {
+    "18": {"approach": ["PALS", 900], "papi": [3.0, 404.5, "L"], "sflInnerMeters": 30},
+    "36": {"approach": ["PALS", 900], "papi": [3.0, 499.2, "L"], "sflInnerMeters": 30}
+  },
+  "RJCN": {
+    "08": {"approach": ["PALS", 900], "papi": [3.0, 444.0, "L"], "sflInnerMeters": 30},
+    "26": {"approach": ["SALS", 420], "papi": [3.0, 378.0, "L"]}
+  },
+  "RJCO": {
+    "14": {"papi": [3.0, 273.0, "L"]},
+    "32": {"papi": [3.0, 251.0, "L"]}
+  },
+  "RJCW": {
+    "08": {"approach": ["PALS", 900], "papi": [3.0, 380.0, "L"]},
+    "26": {"papi": [3.0, 377.0, "L"]}
+  },
+  "RJDA": {
+    "13": {"papi": [3.0, 133.2, "L"]},
+    "31": {"papi": [3.0, 133.2, "L"]}
+  },
+  "RJDB": {
+    "02": {"papi": [3.0, 224.2, "L"]},
+    "20": {"papi": [3.0, 302.0, "L"]}
+  },
+  "RJDC": {
+    "07": {"approach": ["PALS", 900], "papi": [3.0, 445.1, "L"], "sflInnerMeters": 30},
+    "25": {"approach": ["SALS", 420], "papi": [3.0, 479.8, "L"]}
+  },
+  "RJDK": {
+    "17": {"papi": [3.0, 89.0, "L"]},
+    "35": {"papi": [3.0, 129.0, "L"]}
+  },
+  "RJDO": {
+    "03": {"papi": [3.0, 126.5, "L"]},
+    "21": {"papi": [3.0, 83.9, "L"]}
+  },
+  "RJDT": {
+    "14": {"papi": [3.0, 342.8, "L"]},
+    "32": {"papi": [3.0, 325.8, "L"]}
+  },
+  "RJEB": {
+    "14": {"approach": ["SALS", 420], "papi": [3.0, 445.5, "L"]},
+    "32": {"approach": ["PALS", 900], "papi": [3.0, 391.6, "L"], "sflInnerMeters": 30}
+  },
+  "RJEC": {
+    "16": {"approach": ["SALS", 420], "papi": [3.0, 400.2, "L"]},
+    "34": {"approach": ["PALS", 900], "papi": [3.0, 499.2, "L"], "sflInnerMeters": 30}
+  },
+  "RJEO": {
+    "13": {"papi": [3.0, 310.5, "L"]},
+    "31": {"papi": [3.0, 238.7, "L"]}
+  },
+  "RJER": {
+    "07": {"papi": [3.0, 356.1, "L"]},
+    "25": {"approach": ["SALS", 420], "papi": [3.0, 428.0, "L"]}
+  },
+  "RJFC": {
+    "14": {"papi": [3.0, 253.0, "L"]},
+    "32": {"papi": [3.0, 296.0, "L"]}
+  },
+  "RJFE": {
+    "03": {"approach": ["SALS", 420], "papi": [3.0, 323.0, "L"]},
+    "21": {"approach": ["SALS", 420], "papi": [3.0, 388.0, "L"]}
+  },
+  "RJFF": {
+    "16L": {"approach": ["PALS", 900], "papi": [3.0, 436.0, "L"], "sflInnerMeters": 30},
+    "16R": {"papi": [3.0, 443.5, "L"]},
+    "34L": {"papi": [3.0, 487.7, "L"]},
+    "34R": {"approach": ["PALS", 900], "papi": [3.0, 435.3, "L"], "sflInnerMeters": 30}
+  },
+  "RJFG": {
+    "13": {"approach": ["SALS", 420], "papi": [3.0, 323.0, "L"]},
+    "31": {"approach": ["PALS", 900], "papi": [3.0, 327.0, "L"], "sflInnerMeters": 30}
+  },
+  "RJFK": {
+    "16": {"approach": ["SALS", 421], "papi": [3.0, 481.0, "L"]},
+    "34": {"approach": ["PALS", 900], "papi": [3.0, 378.0, "L"], "sflInnerMeters": 30}
+  },
+  "RJFM": {
+    "09": {"approach": ["SALS", 420], "papi": [3.0, 445.0, "L"]},
+    "27": {"papi": [3.0, 420.0, "L"]}
+  },
+  "RJFO": {
+    "01": {"approach": ["PALS", 900], "papi": [3.0, 413.0, "L"], "sflInnerMeters": 30},
+    "19": {"approach": ["SALS", 420], "papi": [3.0, 457.0, "L"]}
+  },
+  "RJFR": {
+    "18": {"approach": ["PALS", 900], "papi": [3.0, 419.0, "L"], "sflInnerMeters": 30},
+    "36": {"approach": ["SALS", 420], "papi": [3.0, 476.0, "L"]}
+  },
+  "RJFS": {
+    "11": {"approach": ["SALS", 420], "papi": [3.0, 366.2, "L"]},
+    "29": {"approach": ["PALS", 900], "papi": [3.0, 374.6, "L"], "sflInnerMeters": 30}
+  },
+  "RJFT": {
+    "07": {"approach": ["PALS", 900], "papi": [3.0, 349.0, "L"], "sflInnerMeters": 30},
+    "25": {"approach": ["SALS", 420], "papi": [3.0, 464.0, "L"]}
+  },
+  "RJFU": {
+    "14": {"approach": ["SALS", 420], "papi": [3.0, 471.0, "L"]},
+    "32": {"approach": ["PALS", 900], "papi": [3.0, 444.0, "L"], "sflInnerMeters": 30}
+  },
+  "RJGG": {
+    "18": {"approach": ["PALS", 900], "papi": [3.0, 416.0, "L"]},
+    "36": {"approach": ["PALS", 900], "papi": [3.0, 416.0, "L"], "sflInnerMeters": 30}
+  },
+  "RJKA": {
+    "03": {"approach": ["PALS", 900], "papi": [3.0, 415.0, "L"], "sflInnerMeters": 30},
+    "21": {"approach": ["SALS", 360], "papi": [3.0, 374.0, "L"]}
+  },
+  "RJKB": {
+    "04": {"papi": [3.0, 304.0, "L"]},
+    "22": {"papi": [3.0, 253.4, "L"]}
+  },
+  "RJKI": {
+    "07": {"papi": [3.0, 270.0, "L"]},
+    "25": {"papi": [3.0, 282.0, "L"]}
+  },
+  "RJKN": {
+    "01": {"papi": [3.0, 417.0, "L"]},
+    "19": {"approach": ["SALS", 420], "papi": [3.0, 397.0, "L"]}
+  },
+  "RJNA": {
+    "16": {"approach": ["PALS", 480], "papi": [3.0, 437.0, "L"]},
+    "34": {"approach": ["PALS", 450], "papi": [3.0, 419.0, "L"], "sflInnerMeters": 330}
+  },
+  "RJNF": {
+    "18": {"papi": [3.0, 266.0, "L"]},
+    "36": {"papi": [3.0, 266.0, "L"]}
+  },
+  "RJNK": {
+    "06": {"approach": ["PALS", 839], "papi": [3.0, 454.43, "L"]},
+    "24": {"approach": ["PALS", 597], "papi": [3.0, 408.06, "L"]}
+  },
+  "RJNO": {
+    "08": {"papi": [3.0, 355.0, "L"]},
+    "26": {"papi": [3.0, 400.0, "L"]}
+  },
+  "RJNS": {
+    "12": {"approach": ["SALS", 420], "papi": [3.0, 510.0, "L"]},
+    "30": {"approach": ["PALS", 900], "papi": [3.0, 381.0, "L"]}
+  },
+  "RJNT": {
+    "02": {"papi": [3.0, 444.25, "L"]},
+    "20": {"approach": ["SALS", 405], "papi": [3.0, 360.07, "L"]}
+  },
+  "RJNW": {
+    "07": {"approach": ["SALS", 420], "papi": [3.0, 334.8, "L"]},
+    "25": {"approach": ["PALS", 900], "papi": [3.0, 340.3, "L"], "sflInnerMeters": 30}
+  },
+  "RJOA": {
+    "10": {"approach": ["PALS", 900], "papi": [3.0, 397.0, "L"], "sflInnerMeters": 30},
+    "28": {"approach": ["SALS", 420], "papi": [3.0, 416.3, "L"]}
+  },
+  "RJOB": {
+    "07": {"approach": ["PALS", 900], "papi": [3.0, 413.0, "L"]},
+    "25": {"approach": ["SALS", 420], "papi": [3.0, 511.6, "L"]}
+  },
+  "RJOC": {
+    "07": {"papi": [3.0, 369.8, "L"]},
+    "25": {"approach": ["SALS", 420], "papi": [3.0, 422.7, "L"]}
+  },
+  "RJOH": {
+    "07": {"approach": ["SALS", 420], "papi": [3.0, 422.0, "L"]},
+    "25": {"approach": ["PALS", 900], "papi": [3.0, 419.0, "L"]}
+  },
+  "RJOI": {
+    "02": {"approach": ["ALSF-1", 900], "papi": [3.0, 393.0, "L"], "sflInnerMeters": 30},
+    "20": {"papi": [3.0, 372.0, "L"]}
+  },
+  "RJOK": {
+    "14": {"approach": ["SALS", 420], "papi": [3.0, 583.5, "L"]},
+    "32": {"approach": ["PALS", 420], "papi": [3.0, 404.4, "L"], "sflInnerMeters": 30}
+  },
+  "RJOM": {
+    "14": {"papi": [3.0, 415.0, "L"]},
+    "32": {"approach": ["SALS", 420], "papi": [3.0, 461.3, "L"]}
+  },
+  "RJOO": {
+    "14L": {"papi": [3.0, 383.0, "L"]},
+    "14R": {"papi": [3.0, 482.0, "L"]},
+    "32L": {"approach": ["PALS", 450], "papi": [3.0, 422.0, "L"], "sflInnerMeters": 30},
+    "32R": {"approach": ["SALS", 600], "papi": [3.0, 309.0, "L"]}
+  },
+  "RJOR": {
+    "10": {"approach": ["PALS", 899], "papi": [3.0, 336.2, "L"], "sflInnerMeters": 30},
+    "28": {"approach": ["SALS", 418], "papi": [3.0, 416.0, "L"]}
+  },
+  "RJOS": {
+    "11": {"approach": ["SALS", 420], "papi": [3.0, 454.0, "L"]},
+    "29": {"papi": [3.0, 488.0, "L"]}
+  },
+  "RJOT": {
+    "08": {"approach": ["SALS", 420], "papi": [3.0, 403.0, "L"]},
+    "26": {"approach": ["PALS", 900], "papi": [3.0, 363.0, "L"], "sflInnerMeters": 30}
+  },
+  "RJOW": {
+    "11": {"approach": ["PALS", 900], "papi": [3.0, 402.2, "L"], "sflInnerMeters": 30},
+    "29": {"approach": ["SALS", 420], "papi": [3.0, 362.0, "L"]}
+  },
+  "RJOY": {
+    "09": {"papi": [4.0, 169.0, "L"]},
+    "13": {},
+    "27": {"papi": [4.5, 263.0, "L"]},
+    "31": {}
+  },
+  "RJSA": {
+    "06": {"approach": ["SALS", 420], "papi": [3.0, 423.0, "L"]},
+    "24": {"approach": ["PALS", 900], "papi": [3.0, 440.0, "L"], "sflInnerMeters": 30}
+  },
+  "RJSC": {
+    "01": {"approach": ["PALS", 900], "papi": [3.0, 410.0, "L"], "sflInnerMeters": 30},
+    "19": {"approach": ["SALS", 420], "papi": [3.0, 386.7, "L"]}
+  },
+  "RJSD": {
+    "10": {"papi": [4.5, 114.0, "L"]},
+    "28": {"papi": [4.5, 86.0, "L"]}
+  },
+  "RJSF": {
+    "01": {"approach": ["PALS", 900], "papi": [3.0, 362.2, "L"], "sflInnerMeters": 30},
+    "19": {"approach": ["SALS", 420], "papi": [3.0, 429.8, "L"]}
+  },
+  "RJSI": {
+    "02": {"approach": ["SALS", 420], "papi": [3.0, 452.4, "L"]},
+    "20": {"approach": ["PALS", 900], "papi": [3.0, 429.0, "L"], "sflInnerMeters": 30}
+  },
+  "RJSK": {
+    "10": {"approach": ["SALS", 420], "papi": [3.0, 420.0, "L"]},
+    "28": {"approach": ["PALS", 840], "papi": [3.0, 429.0, "L"], "sflInnerMeters": 30}
+  },
+  "RJSM": {
+    "10": {"approach": ["ALSF-1", 900], "papi": [3.0, 288.65, "L"], "sflInnerMeters": 30},
+    "28": {"approach": ["ALSF-1", 900], "papi": [2.5, 339.24, "L"], "sflInnerMeters": 30}
+  },
+  "RJSN": {
+    "04": {},
+    "10": {"approach": ["SALS", 420], "papi": [3.0, 535.0, "L"]},
+    "22": {"papi": [3.0, 361.0, "L"]},
+    "28": {"approach": ["PALS", 660], "papi": [3.0, 455.0, "L"], "sflInnerMeters": 30}
+  },
+  "RJSR": {
+    "11": {"approach": ["PALS", 900], "papi": [3.0, 347.2, "L"], "sflInnerMeters": 30},
+    "29": {"approach": ["SALS", 420], "papi": [3.0, 414.9, "L"]}
+  },
+  "RJSS": {
+    "09": {"approach": ["SALS", 420], "papi": [3.0, 456.0, "L"]},
+    "12": {"papi": [3.0, 306.0, "L"]},
+    "27": {"approach": ["PALS", 900], "papi": [3.0, 439.0, "L"], "sflInnerMeters": 30},
+    "30": {"papi": [3.1, 262.0, "L"]}
+  },
+  "RJSY": {
+    "09": {"approach": ["PALS", 810], "papi": [3.0, 351.0, "L"], "sflInnerMeters": 30},
+    "27": {"approach": ["SALS", 420], "papi": [3.0, 400.0, "L"]}
+  },
+  "RJTF": {
+    "17": {"papi": [4.0, 76.0, "L"]},
+    "35": {"papi": [3.0, 98.0, "L"]}
+  },
+  "RJTH": {
+    "08": {"papi": [3.0, 324.3, "L"]},
+    "26": {"approach": ["SALS", 420], "papi": [3.0, 322.6, "L"]}
+  },
+  "RJTO": {
+    "03": {"approach": ["SALS", 420], "papi": [3.0, 355.8, "L"]},
+    "21": {"papi": [3.0, 276.9, "L"]}
+  },
+  "RJTQ": {
+    "02": {"papi": [3.0, 277.0, "L"]},
+    "20": {"papi": [3.25, 238.0, "L"]}
+  },
+  "RJTT": {
+    "04": {"papi": [3.0, 369.0, "L"]},
+    "05": {},
+    "16L": {"approach": ["PALS", 900], "papi": [3.0, 412.0, "L"], "sflInnerMeters": 30},
+    "16R": {"approach": ["PALS", 900], "papi": [3.0, 434.0, "L"], "sflInnerMeters": 30},
+    "22": {"approach": ["PALS", 900], "papi": [3.0, 438.0, "L"], "sflInnerMeters": 30},
+    "23": {"approach": ["PALS", 870], "papi": [3.0, 452.0, "L"], "sflInnerMeters": 30},
+    "34L": {"approach": ["PALS", 900], "papi": [3.0, 449.0, "L"], "sflInnerMeters": 30},
+    "34R": {"approach": ["PALS", 900], "papi": [3.0, 416.0, "R"], "sflInnerMeters": 30}
+  },
+  "ROAH": {
+    "18L": {"approach": ["PALS", 480], "papi": [3.0, 453.0, "L"], "sflInnerMeters": 30},
+    "18R": {"approach": ["PALS", 900], "papi": [3.0, 461.0, "L"], "sflInnerMeters": 30},
+    "36L": {"approach": ["PALS", 900], "papi": [3.0, 436.0, "L"], "sflInnerMeters": 30},
+    "36R": {"approach": ["PALS", 900], "papi": [3.0, 447.0, "L"], "sflInnerMeters": 30}
+  },
+  "ROIG": {
+    "04": {"approach": ["PALS", 900], "papi": [3.0, 453.0, "L"], "sflInnerMeters": 30},
+    "22": {"approach": ["SALS", 420], "papi": [3.0, 439.8, "L"]}
+  },
+  "ROKJ": {
+    "03": {"papi": [3.0, 403.8, "L"]},
+    "21": {"papi": [3.0, 380.0, "L"]}
+  },
+  "ROKR": {
+    "02": {"papi": [3.0, 155.9, "L"]},
+    "20": {"papi": [3.0, 176.8, "L"]}
+  },
+  "ROMD": {
+    "02": {"papi": [3.0, 299.5, "L"]},
+    "20": {"papi": [3.0, 257.5, "L"]}
+  },
+  "ROMY": {
+    "04": {"approach": ["SALS", 420], "papi": [3.0, 373.4, "L"]},
+    "22": {"approach": ["PALS", 900], "papi": [3.0, 385.8, "L"], "sflInnerMeters": 30}
+  },
+  "RORA": {
+    "01": {"papi": [3.0, 183.7, "L"]},
+    "19": {"papi": [3.0, 142.7, "L"]}
+  },
+  "RORE": {
+    "04": {},
+    "22": {}
+  },
+  "RORH": {
+    "03": {"papi": [3.0, 93.3, "L"]},
+    "21": {"papi": [3.0, 80.4, "L"]}
+  },
+  "RORK": {
+    "03": {"papi": [3.0, 288.8, "L"]},
+    "21": {"papi": [3.0, 302.5, "L"]}
+  },
+  "RORS": {
+    "17": {"approach": ["PALS", 900], "papi": [3.0, 422.6, "L"], "sflInnerMeters": 30},
+    "35": {"approach": ["PALS", 900], "papi": [3.0, 533.8, "L"]}
+  },
+  "RORT": {
+    "18": {"papi": [3.0, 293.0, "L"]},
+    "36": {"papi": [3.0, 307.4, "L"]}
+  },
+  "RORY": {
+    "14": {"papi": [3.0, 237.0, "L"]},
+    "32": {"papi": [3.0, 286.0, "L"]}
+  },
+  "ROYN": {
+    "08": {"papi": [3.0, 356.1, "L"]},
+    "26": {"approach": ["SALS", 420], "papi": [3.0, 276.6, "L"]}
+  }
+}

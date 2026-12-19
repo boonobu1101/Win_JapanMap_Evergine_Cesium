@@ -21,10 +21,12 @@ internal sealed partial class TerrainPass
     private ID3D11Texture2D? emission;
     private DateTimeOffset lastSolar = DateTimeOffset.MinValue;
     private double elevation;
+    private Vector2 sunDirection;
     private TerrainView lastView;
 
     private void UpdateEmission(TerrainMesh mesh)
     {
+        UploadGround(mesh.Lamps,mesh.LampGround);
         if (mesh.Emission == null) return;
         if (emission == null)
         {
@@ -38,6 +40,9 @@ internal sealed partial class TerrainPass
     {
         if (Style != style)
         {
+            float warm=style.Temperature*.0022f,magenta=style.Tint*.0018f;
+            constants[13]=new(MathF.Exp(warm+magenta*.5f),MathF.Exp(-magenta),
+                MathF.Exp(-warm+magenta*.5f),style.Imagery?1:0);
             Style = style;
             dirtyAircraft = true;
         }
@@ -46,7 +51,8 @@ internal sealed partial class TerrainPass
         {
             lastSolar = time;
             lastView = v;
-            elevation = FlightLighting.Elevation(time,v.Latitude,v.Longitude);
+            (elevation,sunDirection)=FlightLighting.Sun(time,v.Latitude,v.Longitude);
+            shadowDirty=true;
         }
         bool force = style.Night && style.ForceNight;
         float sun = force ? 0 : FlightLighting.Smooth((elevation+6)/26);

@@ -1,0 +1,13 @@
+成田国際空港・関西国際空港 専用モデル
+建物外形・成田搭乗橋 © OpenStreetMap contributors（ODbL 1.0）
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+抽出データ tools/airport-footprints.json は ODbL 1.0 で提供。経度、緯度の順。
+OSM API 0.6 map bbox（RJAA.osm）140.369,35.750,140.401,35.783
+OSM API 0.6 map bbox（RJBB.osm）135.1972,34.40838,135.26787,34.46027
+成田管制塔中心は way 191207087、関西管制塔の概略位置は FlightGear RJBB の配置を参考にした。
+https://github.com/mherweg/RJBB-fg-CustomScenery
+塔高参考：空港レビュー「管制塔」1998年104号、関西空港公式 https://www.kansai-airport.or.jp/kix_tips
+高さ・外装・屋根・照明・設備・搭乗橋形状は推定を含む独自作成。航法用ではありません。
+再生成：python tools/build-airport-models.py（羽田の生成環境 + pyproj）
+OSM更新と中心線検査：同コマンドに両OSMを置いたディレクトリを指定。

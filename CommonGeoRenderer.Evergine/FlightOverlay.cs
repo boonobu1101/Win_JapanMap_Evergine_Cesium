@@ -21,11 +21,17 @@ internal sealed partial class TerrainPass
             float2 corner = float2(id==1 || id==4 || id==5, id==2 || id==3 || id==5);
             float3 point3 = lerp(a.xyz,b.xyz,t);
             float4 p = mul(float4(point3,1),vp);
-            float2 pixel = float2(2,-2)/effects.w;
+            float2 pixel = float2(2,-2)/float2(effects.w,abs(settings.z));
             Out o;
             o.kind = a.w;
             o.uv = corner;
-            if (a.w==0 || a.w==3) {
+            if (a.w<0) {
+                float airport = -a.w-1;
+                float spread=lerp(effects.x,effects.y,airport);
+                p.xy += (corner-.5)*pixel*p.w*spread*d.w;
+                p.z -= p.w*.00003;
+                c.a *= sky.w*lerp(night.y,night.z,airport)*saturate(1-night.w*p.w/150000);
+            } else if (a.w==0 || a.w==3) {
                 float4 q = a.w==0 ? mul(float4(e.xyz,1),vp) : p;
                 if(a.w==3) q.xy += d.xy*pixel*q.w;
                 float2 delta = (q.xy/q.w-p.xy/p.w)/pixel;
@@ -59,11 +65,15 @@ internal sealed partial class TerrainPass
                     max(atlas.SampleLevel(linearClamp,i.uv+float2(0,d.y),0),atlas.SampleLevel(linearClamp,i.uv-float2(0,d.y),0)));
                 c.rgb = lerp(float3(.015,.025,.045),c.rgb,ink);
                 c.a *= saturate(ink+outline*1.7);
+            } else if(i.kind<0) {
+                float r=length(i.uv-.5)*2;
+                c.a=saturate(c.a*(exp(-22*r*r)+.20*exp(-4*r*r)))*(1-smoothstep(.85,1,r));
             } else if(i.kind==2 || i.kind>=4) {
                 float r = 2*length(i.uv-.5);
-                float halo = 1-smoothstep(.42,1,r);
-                c.a *= halo;
-                if(i.kind==2) c.rgb = lerp(c.rgb,1,smoothstep(.5,.85,r)*.55);
+                float core=exp2(-r*r*28);
+                float halo=exp2(-r*r*5)*(1-smoothstep(.75,1,r));
+                c.a*=saturate(core*1.4+halo*(i.kind==2?.38:.62));
+                c.rgb=lerp(c.rgb,1,core*(i.kind==2?.3:.55));
             }
             return float4(c.rgb*c.a,c.a);
         }
@@ -78,6 +88,7 @@ internal sealed partial class TerrainPass
             Data.Add(a); Data.Add(b); Data.Add(color); Data.Add(info); Data.Add(extra);
         }
     }
+
     private readonly OverlayList tracks = new(), lamps = new(), text = new();
     private ID3D11VertexShader? overlayVs;
     private ID3D11PixelShader overlayPs = null!;
@@ -106,7 +117,7 @@ internal sealed partial class TerrainPass
 
     private void UploadOverlays()
     {
-        if (text.Data.Count + lamps.Data.Count + tracks.Data.Count == 0) return;
+        if (text.Data.Count + lamps.Data.Count + tracks.Data.Count + GroundCount == 0) return;
         if (overlayVs == null)
         {
             overlayVs = Keep(device.CreateVertexShader(Compiler.Compile(OverlayShader,"VS","FlightOverlay","vs_5_0").Span));

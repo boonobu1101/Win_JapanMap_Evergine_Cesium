@@ -1,0 +1,857 @@
+[
+  {
+    "Code": "RJAA",
+    "Name": "成田国際空港",
+    "EnglishName": "Narita International Airport",
+    "IataCode": "NRT",
+    "Latitude": 35.76858,
+    "Longitude": 140.388714,
+    "ElevationMeters": 43.0
+  },
+  {
+    "Code": "RJGG",
+    "Name": "中部国際空港",
+    "EnglishName": "Chubu Centrair International Airport",
+    "IataCode": "NGO",
+    "Latitude": 34.858398,
+    "Longitude": 136.804993,
+    "ElevationMeters": 4.6
+  },
+  {
+    "Code": "RJBB",
+    "Name": "関西国際空港",
+    "EnglishName": "Kansai International Airport",
+    "IataCode": "KIX",
+    "Latitude": 34.427299,
+    "Longitude": 135.244003,
+    "ElevationMeters": 7.9
+  },
+  {
+    "Code": "RJOO",
+    "Name": "大阪国際空港（伊丹）",
+    "EnglishName": "Osaka International Airport (Itami)",
+    "IataCode": "ITM",
+    "Latitude": 34.780853,
+    "Longitude": 135.440829,
+    "ElevationMeters": 15.2
+  },
+  {
+    "Code": "RJTT",
+    "Name": "羽田空港（東京国際空港）",
+    "EnglishName": "Haneda Airport (Tokyo International Airport)",
+    "IataCode": "HND",
+    "Latitude": 35.549678,
+    "Longitude": 139.786958,
+    "ElevationMeters": 10.7
+  },
+  {
+    "Code": "RJCC",
+    "Name": "新千歳空港",
+    "EnglishName": "New Chitose Airport",
+    "IataCode": "CTS",
+    "Latitude": 42.774753,
+    "Longitude": 141.690414,
+    "ElevationMeters": 25.0
+  },
+  {
+    "Code": "RJCW",
+    "Name": "稚内空港",
+    "EnglishName": "Wakkanai Airport",
+    "IataCode": "WKJ",
+    "Latitude": 45.4042015076,
+    "Longitude": 141.800994873,
+    "ElevationMeters": 9.1
+  },
+  {
+    "Code": "RJCK",
+    "Name": "釧路空港",
+    "EnglishName": "Kushiro Airport",
+    "IataCode": "KUH",
+    "Latitude": 43.041,
+    "Longitude": 144.192993,
+    "ElevationMeters": 99.7
+  },
+  {
+    "Code": "RJCH",
+    "Name": "函館空港",
+    "EnglishName": "Hakodate Airport",
+    "IataCode": "HKD",
+    "Latitude": 41.77,
+    "Longitude": 140.822006,
+    "ElevationMeters": 46.0
+  },
+  {
+    "Code": "RJSS",
+    "Name": "仙台空港",
+    "EnglishName": "Sendai Airport",
+    "IataCode": "SDJ",
+    "Latitude": 38.139702,
+    "Longitude": 140.917007,
+    "ElevationMeters": 4.6
+  },
+  {
+    "Code": "RJSN",
+    "Name": "新潟空港",
+    "EnglishName": "Niigata Airport",
+    "IataCode": "KIJ",
+    "Latitude": 37.954166,
+    "Longitude": 139.112189,
+    "ElevationMeters": 8.8
+  },
+  {
+    "Code": "RJOA",
+    "Name": "広島空港",
+    "EnglishName": "Hiroshima Airport",
+    "IataCode": "HIJ",
+    "Latitude": 34.4361,
+    "Longitude": 132.919006,
+    "ElevationMeters": 331.6
+  },
+  {
+    "Code": "RJOT",
+    "Name": "高松空港",
+    "EnglishName": "Takamatsu Airport",
+    "IataCode": "TAK",
+    "Latitude": 34.214963,
+    "Longitude": 134.015454,
+    "ElevationMeters": 185.0
+  },
+  {
+    "Code": "RJOM",
+    "Name": "松山空港",
+    "EnglishName": "Matsuyama Airport",
+    "IataCode": "MYJ",
+    "Latitude": 33.826893,
+    "Longitude": 132.700114,
+    "ElevationMeters": 7.6
+  },
+  {
+    "Code": "RJOK",
+    "Name": "高知空港",
+    "EnglishName": "Kochi Ryoma Airport",
+    "IataCode": "KCZ",
+    "Latitude": 33.545217,
+    "Longitude": 133.670166,
+    "ElevationMeters": 12.8
+  },
+  {
+    "Code": "RJFF",
+    "Name": "福岡空港",
+    "EnglishName": "Fukuoka Airport",
+    "IataCode": "FUK",
+    "Latitude": 33.585899353027344,
+    "Longitude": 130.4510040283203,
+    "ElevationMeters": 9.8
+  },
+  {
+    "Code": "RJFR",
+    "Name": "北九州空港",
+    "EnglishName": "Kitakyushu Airport",
+    "IataCode": "KKJ",
+    "Latitude": 33.845901,
+    "Longitude": 131.035004,
+    "ElevationMeters": 6.4
+  },
+  {
+    "Code": "RJFU",
+    "Name": "長崎空港",
+    "EnglishName": "Nagasaki Airport",
+    "IataCode": "NGS",
+    "Latitude": 32.916901,
+    "Longitude": 129.914001,
+    "ElevationMeters": 4.6
+  },
+  {
+    "Code": "RJFT",
+    "Name": "熊本空港",
+    "EnglishName": "Kumamoto Airport",
+    "IataCode": "KMJ",
+    "Latitude": 32.837299,
+    "Longitude": 130.854996,
+    "ElevationMeters": 195.7
+  },
+  {
+    "Code": "RJFO",
+    "Name": "大分空港",
+    "EnglishName": "Oita Airport",
+    "IataCode": "OIT",
+    "Latitude": 33.479400634799994,
+    "Longitude": 131.736999512,
+    "ElevationMeters": 5.8
+  },
+  {
+    "Code": "RJFM",
+    "Name": "宮崎空港",
+    "EnglishName": "Miyazaki Airport",
+    "IataCode": "KMI",
+    "Latitude": 31.877199,
+    "Longitude": 131.449005,
+    "ElevationMeters": 6.1
+  },
+  {
+    "Code": "RJFK",
+    "Name": "鹿児島空港",
+    "EnglishName": "Kagoshima Airport",
+    "IataCode": "KOJ",
+    "Latitude": 31.8034,
+    "Longitude": 130.718994,
+    "ElevationMeters": 276.1
+  },
+  {
+    "Code": "ROAH",
+    "Name": "那覇空港",
+    "EnglishName": "Naha International Airport",
+    "IataCode": "OKA",
+    "Latitude": 26.192437,
+    "Longitude": 127.639804,
+    "ElevationMeters": 3.7
+  },
+  {
+    "Code": "RJEC",
+    "Name": "旭川空港",
+    "EnglishName": "Asahikawa Airport",
+    "IataCode": "AKJ",
+    "Latitude": 43.670799,
+    "Longitude": 142.447006,
+    "ElevationMeters": 219.8
+  },
+  {
+    "Code": "RJCB",
+    "Name": "帯広空港",
+    "EnglishName": "Tokachi-Obihiro Airport",
+    "IataCode": "OBO",
+    "Latitude": 42.7332992554,
+    "Longitude": 143.216995239,
+    "ElevationMeters": 153.9
+  },
+  {
+    "Code": "RJSK",
+    "Name": "秋田空港",
+    "EnglishName": "Akita Airport",
+    "IataCode": "AXT",
+    "Latitude": 39.615601,
+    "Longitude": 140.218994,
+    "ElevationMeters": 95.4
+  },
+  {
+    "Code": "RJSC",
+    "Name": "山形空港",
+    "EnglishName": "Yamagata Airport",
+    "IataCode": "GAJ",
+    "Latitude": 38.4119,
+    "Longitude": 140.371002,
+    "ElevationMeters": 107.6
+  },
+  {
+    "Code": "RJDC",
+    "Name": "山口宇部空港",
+    "EnglishName": "Yamaguchi Ube Airport",
+    "IataCode": "UBJ",
+    "Latitude": 33.93,
+    "Longitude": 131.279007,
+    "ElevationMeters": 7.0
+  },
+  {
+    "Code": "RJER",
+    "Name": "利尻空港",
+    "EnglishName": "Rishiri Airport",
+    "IataCode": "RIS",
+    "Latitude": 45.2420005798,
+    "Longitude": 141.186004639,
+    "ElevationMeters": 34.1
+  },
+  {
+    "Code": "RJEO",
+    "Name": "奥尻空港",
+    "EnglishName": "Okushiri Airport",
+    "IataCode": "OIR",
+    "Latitude": 42.0717010498,
+    "Longitude": 139.432998657,
+    "ElevationMeters": 49.1
+  },
+  {
+    "Code": "RJCN",
+    "Name": "中標津空港",
+    "EnglishName": "Nakashibetsu Airport",
+    "IataCode": "SHB",
+    "Latitude": 43.5774993896,
+    "Longitude": 144.960006714,
+    "ElevationMeters": 71.3
+  },
+  {
+    "Code": "RJEB",
+    "Name": "紋別空港",
+    "EnglishName": "Monbetsu Airport",
+    "IataCode": "MBE",
+    "Latitude": 44.303901672399995,
+    "Longitude": 143.404006958,
+    "ElevationMeters": 24.4
+  },
+  {
+    "Code": "RJCM",
+    "Name": "女満別空港",
+    "EnglishName": "Memanbetsu Airport",
+    "IataCode": "MMB",
+    "Latitude": 43.8805999756,
+    "Longitude": 144.164001465,
+    "ElevationMeters": 41.1
+  },
+  {
+    "Code": "RJSA",
+    "Name": "青森空港",
+    "EnglishName": "Aomori Airport",
+    "IataCode": "AOJ",
+    "Latitude": 40.733777,
+    "Longitude": 140.689477,
+    "ElevationMeters": 202.4
+  },
+  {
+    "Code": "RJSI",
+    "Name": "花巻空港",
+    "EnglishName": "Iwate Hanamaki Airport",
+    "IataCode": "HNA",
+    "Latitude": 39.4286,
+    "Longitude": 141.134995,
+    "ElevationMeters": 90.5
+  },
+  {
+    "Code": "RJSR",
+    "Name": "大館能代空港",
+    "EnglishName": "Odate Noshiro Airport",
+    "IataCode": "ONJ",
+    "Latitude": 40.191898,
+    "Longitude": 140.371002,
+    "ElevationMeters": 89.0
+  },
+  {
+    "Code": "RJSY",
+    "Name": "庄内空港",
+    "EnglishName": "Shonai Airport",
+    "IataCode": "SYO",
+    "Latitude": 38.812199,
+    "Longitude": 139.787003,
+    "ElevationMeters": 26.2
+  },
+  {
+    "Code": "RJSF",
+    "Name": "福島空港",
+    "EnglishName": "Fukushima Airport",
+    "IataCode": "FKS",
+    "Latitude": 37.22740173339844,
+    "Longitude": 140.43099975585938,
+    "ElevationMeters": 372.2
+  },
+  {
+    "Code": "RJTO",
+    "Name": "大島空港",
+    "EnglishName": "Oshima Airport",
+    "IataCode": "OIM",
+    "Latitude": 34.782001495399996,
+    "Longitude": 139.36000061,
+    "ElevationMeters": 39.6
+  },
+  {
+    "Code": "RJAN",
+    "Name": "新島空港",
+    "EnglishName": "Niijima Airport",
+    "IataCode": "",
+    "Latitude": 34.3694,
+    "Longitude": 139.268997,
+    "ElevationMeters": 28.0
+  },
+  {
+    "Code": "RJAZ",
+    "Name": "神津島空港",
+    "EnglishName": "Kozushima Airport",
+    "IataCode": "",
+    "Latitude": 34.189998626699996,
+    "Longitude": 139.134002686,
+    "ElevationMeters": 137.8
+  },
+  {
+    "Code": "RJTQ",
+    "Name": "三宅島空港",
+    "EnglishName": "Miyakejima Airport",
+    "IataCode": "MYE",
+    "Latitude": 34.073600769,
+    "Longitude": 139.559997559,
+    "ElevationMeters": 20.4
+  },
+  {
+    "Code": "RJTH",
+    "Name": "八丈島空港",
+    "EnglishName": "Hachijojima Airport",
+    "IataCode": "HAC",
+    "Latitude": 33.114843,
+    "Longitude": 139.785645,
+    "ElevationMeters": 92.4
+  },
+  {
+    "Code": "RJSD",
+    "Name": "佐渡空港",
+    "EnglishName": "Sado Airport",
+    "IataCode": "SDS",
+    "Latitude": 38.0601997375,
+    "Longitude": 138.414001465,
+    "ElevationMeters": 26.8
+  },
+  {
+    "Code": "RJNT",
+    "Name": "富山空港",
+    "EnglishName": "Toyama Kitokito Airport",
+    "IataCode": "TOY",
+    "Latitude": 36.648416,
+    "Longitude": 137.187359,
+    "ElevationMeters": 29.0
+  },
+  {
+    "Code": "RJNW",
+    "Name": "能登空港",
+    "EnglishName": "Noto Satoyama Airport",
+    "IataCode": "NTQ",
+    "Latitude": 37.293098,
+    "Longitude": 136.962006,
+    "ElevationMeters": 218.8
+  },
+  {
+    "Code": "RJNF",
+    "Name": "福井空港",
+    "EnglishName": "Fukui Airport",
+    "IataCode": "FKJ",
+    "Latitude": 36.142799,
+    "Longitude": 136.223999,
+    "ElevationMeters": 5.8
+  },
+  {
+    "Code": "RJAF",
+    "Name": "松本空港",
+    "EnglishName": "Shinshu-Matsumoto Airport",
+    "IataCode": "MMJ",
+    "Latitude": 36.166801,
+    "Longitude": 137.923004,
+    "ElevationMeters": 665.1
+  },
+  {
+    "Code": "RJNS",
+    "Name": "静岡空港",
+    "EnglishName": "Mount Fuji Shizuoka Airport",
+    "IataCode": "FSZ",
+    "Latitude": 34.795022,
+    "Longitude": 138.190976,
+    "ElevationMeters": 132.0
+  },
+  {
+    "Code": "RJBE",
+    "Name": "神戸空港",
+    "EnglishName": "Kobe Airport",
+    "IataCode": "UKB",
+    "Latitude": 34.632801,
+    "Longitude": 135.223999,
+    "ElevationMeters": 6.7
+  },
+  {
+    "Code": "RJBD",
+    "Name": "南紀白浜空港",
+    "EnglishName": "Nanki Shirahama Airport",
+    "IataCode": "SHM",
+    "Latitude": 33.6622009277,
+    "Longitude": 135.363998413,
+    "ElevationMeters": 90.8
+  },
+  {
+    "Code": "RJOR",
+    "Name": "鳥取空港",
+    "EnglishName": "Tottori Sand Dunes Conan Airport",
+    "IataCode": "TTJ",
+    "Latitude": 35.530058,
+    "Longitude": 134.165023,
+    "ElevationMeters": 19.8
+  },
+  {
+    "Code": "RJNO",
+    "Name": "隠岐空港",
+    "EnglishName": "Oki Global Geopark Airport",
+    "IataCode": "OKI",
+    "Latitude": 36.178388,
+    "Longitude": 133.323566,
+    "ElevationMeters": 94.8
+  },
+  {
+    "Code": "RJOC",
+    "Name": "出雲空港",
+    "EnglishName": "Izumo Enmusubi Airport",
+    "IataCode": "IZO",
+    "Latitude": 35.413601,
+    "Longitude": 132.889999,
+    "ElevationMeters": 4.6
+  },
+  {
+    "Code": "RJOW",
+    "Name": "石見空港",
+    "EnglishName": "Iwami Airport",
+    "IataCode": "IWJ",
+    "Latitude": 34.676399231,
+    "Longitude": 131.789993286,
+    "ElevationMeters": 56.1
+  },
+  {
+    "Code": "RJOB",
+    "Name": "岡山空港",
+    "EnglishName": "Okayama Momotaro Airport",
+    "IataCode": "OKJ",
+    "Latitude": 34.756901,
+    "Longitude": 133.854996,
+    "ElevationMeters": 245.7
+  },
+  {
+    "Code": "RJFS",
+    "Name": "佐賀空港",
+    "EnglishName": "Kyushu Saga International Airport",
+    "IataCode": "HSG",
+    "Latitude": 33.1497,
+    "Longitude": 130.302002,
+    "ElevationMeters": 1.8
+  },
+  {
+    "Code": "RJDT",
+    "Name": "対馬空港",
+    "EnglishName": "Tsushima Airport",
+    "IataCode": "TSJ",
+    "Latitude": 34.2849006653,
+    "Longitude": 129.330993652,
+    "ElevationMeters": 64.9
+  },
+  {
+    "Code": "RJDO",
+    "Name": "小値賀空港",
+    "EnglishName": "Ojika Airport",
+    "IataCode": "",
+    "Latitude": 33.1907997131,
+    "Longitude": 129.089996338,
+    "ElevationMeters": 9.1
+  },
+  {
+    "Code": "RJFE",
+    "Name": "福江空港",
+    "EnglishName": "Fukue Airport",
+    "IataCode": "FUJ",
+    "Latitude": 32.666302,
+    "Longitude": 128.832993,
+    "ElevationMeters": 83.2
+  },
+  {
+    "Code": "RJDK",
+    "Name": "上五島空港",
+    "EnglishName": "Kamigoto Airport",
+    "IataCode": "",
+    "Latitude": 33.013576,
+    "Longitude": 129.192363,
+    "ElevationMeters": 80.2
+  },
+  {
+    "Code": "RJDB",
+    "Name": "壱岐空港",
+    "EnglishName": "Iki Airport",
+    "IataCode": "IKI",
+    "Latitude": 33.7490005493,
+    "Longitude": 129.785003662,
+    "ElevationMeters": 12.5
+  },
+  {
+    "Code": "RJFG",
+    "Name": "種子島空港",
+    "EnglishName": "New Tanegashima Airport",
+    "IataCode": "TNE",
+    "Latitude": 30.605100631699997,
+    "Longitude": 130.990997314,
+    "ElevationMeters": 234.1
+  },
+  {
+    "Code": "RJFC",
+    "Name": "屋久島空港",
+    "EnglishName": "Yakushima Airport",
+    "IataCode": "KUM",
+    "Latitude": 30.385599,
+    "Longitude": 130.658997,
+    "ElevationMeters": 37.8
+  },
+  {
+    "Code": "RJKA",
+    "Name": "奄美空港",
+    "EnglishName": "Amami Airport",
+    "IataCode": "ASJ",
+    "Latitude": 28.430599212646484,
+    "Longitude": 129.71299743652344,
+    "ElevationMeters": 8.2
+  },
+  {
+    "Code": "RJKI",
+    "Name": "喜界空港",
+    "EnglishName": "Kikai Airport",
+    "IataCode": "KKX",
+    "Latitude": 28.321300506599997,
+    "Longitude": 129.927993774,
+    "ElevationMeters": 6.4
+  },
+  {
+    "Code": "RJKN",
+    "Name": "徳之島空港",
+    "EnglishName": "Tokunoshima Airport",
+    "IataCode": "TKN",
+    "Latitude": 27.836382,
+    "Longitude": 128.881356,
+    "ElevationMeters": 5.2
+  },
+  {
+    "Code": "RJKB",
+    "Name": "沖永良部空港",
+    "EnglishName": "Okinoerabu Airport",
+    "IataCode": "OKE",
+    "Latitude": 27.431604,
+    "Longitude": 128.705564,
+    "ElevationMeters": 30.8
+  },
+  {
+    "Code": "RORY",
+    "Name": "与論空港",
+    "EnglishName": "Yoron Airport",
+    "IataCode": "RNJ",
+    "Latitude": 27.043847,
+    "Longitude": 128.401648,
+    "ElevationMeters": 15.8
+  },
+  {
+    "Code": "RORA",
+    "Name": "粟国空港",
+    "EnglishName": "Aguni Airport",
+    "IataCode": "AGJ",
+    "Latitude": 26.592755,
+    "Longitude": 127.240335,
+    "ElevationMeters": 11.6
+  },
+  {
+    "Code": "ROKJ",
+    "Name": "久米島空港",
+    "EnglishName": "Kumejima Airport",
+    "IataCode": "UEO",
+    "Latitude": 26.363445,
+    "Longitude": 126.71384,
+    "ElevationMeters": 7.0
+  },
+  {
+    "Code": "ROKR",
+    "Name": "慶良間空港",
+    "EnglishName": "Kerama Airport",
+    "IataCode": "KJP",
+    "Latitude": 26.168337,
+    "Longitude": 127.293423,
+    "ElevationMeters": 47.5
+  },
+  {
+    "Code": "ROMD",
+    "Name": "南大東空港",
+    "EnglishName": "Minamidaito Airport",
+    "IataCode": "MMD",
+    "Latitude": 25.8465,
+    "Longitude": 131.263,
+    "ElevationMeters": 50.9
+  },
+  {
+    "Code": "RORK",
+    "Name": "北大東空港",
+    "EnglishName": "Kitadaito Airport",
+    "IataCode": "KTD",
+    "Latitude": 25.9447002411,
+    "Longitude": 131.32699585,
+    "ElevationMeters": 24.4
+  },
+  {
+    "Code": "RORE",
+    "Name": "伊江島空港",
+    "EnglishName": "Iejima Airport",
+    "IataCode": "IEJ",
+    "Latitude": 26.722537,
+    "Longitude": 127.786801,
+    "ElevationMeters": 75.0
+  },
+  {
+    "Code": "ROMY",
+    "Name": "宮古空港",
+    "EnglishName": "Miyako Airport",
+    "IataCode": "MMY",
+    "Latitude": 24.782801,
+    "Longitude": 125.294998,
+    "ElevationMeters": 45.7
+  },
+  {
+    "Code": "RORS",
+    "Name": "下地島空港",
+    "EnglishName": "Shimojishima Airport",
+    "IataCode": "SHI",
+    "Latitude": 24.8267,
+    "Longitude": 125.144997,
+    "ElevationMeters": 16.5
+  },
+  {
+    "Code": "RORT",
+    "Name": "多良間空港",
+    "EnglishName": "Tarama Airport",
+    "IataCode": "TRA",
+    "Latitude": 24.653793,
+    "Longitude": 124.675453,
+    "ElevationMeters": 11.0
+  },
+  {
+    "Code": "ROIG",
+    "Name": "新石垣空港",
+    "EnglishName": "New Ishigaki Airport",
+    "IataCode": "ISG",
+    "Latitude": 24.396389,
+    "Longitude": 124.245,
+    "ElevationMeters": 31.1
+  },
+  {
+    "Code": "RORH",
+    "Name": "波照間空港",
+    "EnglishName": "Hateruma Airport",
+    "IataCode": "HTR",
+    "Latitude": 24.059751,
+    "Longitude": 123.80558,
+    "ElevationMeters": 13.1
+  },
+  {
+    "Code": "ROYN",
+    "Name": "与那国空港",
+    "EnglishName": "Yonaguni Airport",
+    "IataCode": "OGN",
+    "Latitude": 24.467298,
+    "Longitude": 122.979827,
+    "ElevationMeters": 21.3
+  },
+  {
+    "Code": "RJTF",
+    "Name": "調布飛行場",
+    "EnglishName": "Chofu Airport",
+    "IataCode": "",
+    "Latitude": 35.6717,
+    "Longitude": 139.528,
+    "ElevationMeters": 43.0
+  },
+  {
+    "Code": "RJNA",
+    "Name": "名古屋空港",
+    "EnglishName": "Nagoya Airport",
+    "IataCode": "NKM",
+    "Latitude": 35.255759,
+    "Longitude": 136.924095,
+    "ElevationMeters": 15.8
+  },
+  {
+    "Code": "RJBT",
+    "Name": "但馬空港",
+    "EnglishName": "Konotori Tajima Airport",
+    "IataCode": "TJH",
+    "Latitude": 35.512798,
+    "Longitude": 134.787003,
+    "ElevationMeters": 178.0
+  },
+  {
+    "Code": "RJBK",
+    "Name": "岡南飛行場",
+    "EnglishName": "Kohnan Airport",
+    "IataCode": "",
+    "Latitude": 34.590801,
+    "Longitude": 133.932999,
+    "ElevationMeters": 0.9
+  },
+  {
+    "Code": "RJDA",
+    "Name": "天草空港",
+    "EnglishName": "Amakusa Airport",
+    "IataCode": "AXJ",
+    "Latitude": 32.482498,
+    "Longitude": 130.158997,
+    "ElevationMeters": 103.6
+  },
+  {
+    "Code": "JP-0007",
+    "Name": "大分県央空港",
+    "EnglishName": "Oita Prefectural (Oitakenou) Airport",
+    "IataCode": "",
+    "Latitude": 33.026331,
+    "Longitude": 131.505577,
+    "ElevationMeters": 235.0
+  },
+  {
+    "Code": "RJOY",
+    "Name": "八尾空港",
+    "EnglishName": "Yao Airport",
+    "IataCode": "",
+    "Latitude": 34.59629821777344,
+    "Longitude": 135.60299682617188,
+    "ElevationMeters": 11.9
+  },
+  {
+    "Code": "RJCO",
+    "Name": "札幌丘珠空港",
+    "EnglishName": "Sapporo Okadama Airport",
+    "IataCode": "OKD",
+    "Latitude": 43.117447,
+    "Longitude": 141.38134,
+    "ElevationMeters": 7.6
+  },
+  {
+    "Code": "RJSM",
+    "Name": "三沢空港",
+    "EnglishName": "Misawa Airport",
+    "IataCode": "MSJ",
+    "Latitude": 40.703201,
+    "Longitude": 141.367996,
+    "ElevationMeters": 36.3
+  },
+  {
+    "Code": "RJAH",
+    "Name": "茨城空港",
+    "EnglishName": "Ibaraki Airport",
+    "IataCode": "IBR",
+    "Latitude": 36.181456,
+    "Longitude": 140.414434,
+    "ElevationMeters": 32.0
+  },
+  {
+    "Code": "RJNK",
+    "Name": "小松空港",
+    "EnglishName": "Komatsu Airport",
+    "IataCode": "KMQ",
+    "Latitude": 36.393407,
+    "Longitude": 136.406895,
+    "ElevationMeters": 11.0
+  },
+  {
+    "Code": "RJOH",
+    "Name": "米子鬼太郎空港",
+    "EnglishName": "Yonago Kitaro Airport",
+    "IataCode": "YGJ",
+    "Latitude": 35.492199,
+    "Longitude": 133.235992,
+    "ElevationMeters": 6.1
+  },
+  {
+    "Code": "RJOI",
+    "Name": "岩国錦帯橋空港",
+    "EnglishName": "Iwakuni Kintaikyo Airport",
+    "IataCode": "IWK",
+    "Latitude": 34.146333,
+    "Longitude": 132.247238,
+    "ElevationMeters": 2.1
+  },
+  {
+    "Code": "RJOS",
+    "Name": "徳島阿波おどり空港",
+    "EnglishName": "Tokushima Awaodori Airport",
+    "IataCode": "TKS",
+    "Latitude": 34.132559,
+    "Longitude": 134.607816,
+    "ElevationMeters": 7.9
+  }
+]

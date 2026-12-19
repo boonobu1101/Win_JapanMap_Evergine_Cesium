@@ -8,7 +8,8 @@ public sealed partial class TileRenderer : IGeoMapRenderer
 {
     private GraphicsContext? context;
     private SwapChain? chain;
-    private uint side;
+    private uint side, renderHeight;
+    public float Aspect {get;set;} = 1;
 
     public static (double X, double Y, double Z) Ecef(GeoCamera camera, double ellipsoidHeight)
     {
@@ -17,8 +18,11 @@ public sealed partial class TileRenderer : IGeoMapRenderer
         return (p.X, p.Y, p.Z);
     }
 
-    public void Initialize(nint hwnd, uint size)
+    public void Initialize(nint hwnd, uint size) => Initialize(hwnd,size,size);
+    public void Initialize(nint hwnd,uint size,uint height)
     {
+        renderHeight=height;
+        Aspect=(float)size/height;
         if (context != null) throw new InvalidOperationException();
         side = size;
         context = new DX11GraphicsContext();
@@ -26,7 +30,7 @@ public sealed partial class TileRenderer : IGeoMapRenderer
         chain = context.CreateSwapChain(new SwapChainDescription
         {
             SurfaceInfo = new SurfaceInfo(hwnd, SurfaceInfo.SurfaceTypes.Forms),
-            Width = size, Height = size,
+            Width = size, Height = height,
             ColorTargetFormat = PixelFormat.R8G8B8A8_UNorm,
             ColorTargetFlags = TextureFlags.RenderTarget | TextureFlags.ShaderResource,
             DepthStencilTargetFormat = PixelFormat.D32_Float_S8X24_UInt,
@@ -38,7 +42,7 @@ public sealed partial class TileRenderer : IGeoMapRenderer
     public void Present(byte[] rgba)
     {
         if (chain == null || context == null) throw new InvalidOperationException();
-        if (rgba.Length != checked(side * side * 4)) throw new ArgumentException(nameof(rgba));
+        if (rgba.Length != checked(side * renderHeight * 4)) throw new ArgumentException(nameof(rgba));
         chain.InitFrame();
         context.UpdateTextureData<byte>(chain.GetCurrentFramebufferTexture(), rgba, 0);
         chain.Present();

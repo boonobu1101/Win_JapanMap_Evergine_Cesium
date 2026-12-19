@@ -1,0 +1,79 @@
+夜間灯火データの出典とライセンス
+
+night-lights.bin の広域光点は Win_AirMap から移植した NASA Black Marble 2016 由来。
+https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
+
+首都圏の道路・建物と羽田・成田の空港灯火は Win_AirMap の位置データを使用。
+Geofabrik の OpenStreetMap 関東抽出（2026-12-05）と空港図を基に配置を近似。
+https://download.geofabrik.de/asia/japan/kanto.html
+https://www.anaas.ana-g.com/img/business/general_aviation/pdf/hnd-rjtt.pdf
+https://opennav.com/pdf/RJAA/JP-AD-2.24.1-RJAA-en-JP.pdf
+
+那覇・関西・中部・福岡・新千歳の追加灯火は、JapanMap 同梱の
+Data/landing-runways.json に収録された滑走路両端座標、幅、標高を使用。
+誘導路とエプロンは 2026-12-06 に取得した OpenStreetMap の形状を使用。
+対象範囲・元データのSHA-256・抽出後の座標を Data/major-airport-lighting-osm.json に収録。
+https://api.openstreetmap.org/api/0.6/map
+
+関西・中部・福岡・新千歳・那覇では、空港から東西・南北それぞれ18 kmまでの範囲を
+国土地理院の最適化ベクトルタイル（ズーム14）の道路中心線と建築物から補完。
+同じ範囲の光点から night-coverage-airports.png を生成し、光点から離れた地表を暗くする。
+各空港の東西・南北100 kmまではズーム11の道路中心線で広域表示用の光点を補完し、
+同じテクスチャに広域の地表減光データを収録。
+https://github.com/gsi-cyberjapan/optimal_bvmap
+
+地方空港88か所は、各空港の東西・南北100 kmまでの範囲をまとめて処理。
+ズーム11の道路中心線、ズーム14の空港周辺の建築物と、既存の全国商業施設の光点を使用。
+night-coverage-local.png の赤チャンネルは灯火までの距離、緑チャンネルは適用範囲の境界を表す。
+伊丹・長崎・那覇は空港周辺をズーム14の道路と建築物で補完し、細かな減光用データを収録。
+3空港の窓明かりは建物の外周に沿って配置。伊丹・那覇の取得できた街区は国土交通省
+Project PLATEAUのCityGMLを、3空港とも登録されているOpenStreetMapの建物高さ・階数を使用。
+高さ属性のない国土地理院の建物形状は、表示用に3階相当を使用。
+https://docs.plateauview.mlit.go.jp/datasets/citygml/
+
+関西（岸和田・泉佐野）、中部（名古屋・常滑）、福岡（博多・天神）、新千歳（札幌・千歳）も
+同じ外周・高さに基づく方式を使用。取得できたPLATEAUの市街地のCityGMLと、
+OpenStreetMapの高さ・階数を使用し、高さが得られない区画は国土地理院の建物形状を使用。
+
+その他の地方空港では各空港の東西・南北約7 kmを同じ方式で処理。
+取得できたPLATEAUのCityGMLおよびOpenStreetMapの高さ・階数を優先し、
+高さ未収録の建物は外周形状と表示用の3階相当で補完。
+上五島の有川・頭ヶ島は、追加のOpenStreetMap抽出と国土地理院のズーム16建物外周を使用。
+滑走路縁灯、進入端・末端灯、誘導路灯、エプロンの照明を表示用に配置。
+その他の収録空港にも、同じ滑走路データを基に縁灯と進入端・末端灯を配置。
+進入端灯と末端灯の向きには、同梱の滑走路データで照合した進入端から反対側への方位を使用。
+進入灯とPAPIは AIP Japan AD 2.14、AD 2.24 を参照し、型式、長さ、連鎖式閃光灯の有無、
+PAPI の角度・進入端からの距離・左右を Data/airport-approach-lights.json に記録。
+連鎖式閃光灯は滑走路端側に向けて順次点滅。PAPI は進入方向と見上げ角で赤白を切り替える。
+個々の灯具の配置、明るさとアニメーションは表示用の近似。運用状況は収録していない。
+https://aisjapan.mlit.go.jp/
+
+関西・中部・福岡・新千歳・那覇の周辺に、OpenStreetMap の街灯・道路・建物から
+街灯と建物の明かりを表示用に配置。近隣の街区を含む取得範囲と入力ファイルの
+SHA-256 は Data/major-airport-surroundings-osm.json を参照。
+https://api.openstreetmap.org/api/0.6/map
+
+全国のネオン追加分は OpenStreetMap 日本スナップショット（2026-08-31）の
+planet_osm_point.parquet を使用。
+https://huggingface.co/datasets/yuiseki/osm-japan-src-2026-08/tree/9a9b4a77e89e28a66bf15781644a16b63501f622
+商店・飲食店・宿泊施設などの登録座標を約200 m間隔に間引き、既存の首都圏詳細範囲外に追加。
+灯火の色、高さ、明るさは地図表示用の近似。実際の看板や営業時間に基づく点灯情報は含まない。
+
+OpenStreetMap 由来の派生位置データは ODbL 1.0。
+© OpenStreetMap contributors
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+地表標高は国土地理院の標高タイル dem_png（ズーム11）から取得。
+https://maps.gsi.go.jp/development/demtile.html
+
+再生成（Python 3、duckdb、Pillow、mapbox-vector-tile、numpy、scipy）
+進入灯とPAPIのみ更新: python tools/build-japan-night-neon.py --refresh-approach Win_JapanMap/Map/night-lights.bin
+python tools/build-japan-night-neon.py planet_osm_point.parquet <Win_AirMapのnight-lights.bin> <標高タイルのキャッシュ> Win_JapanMap/Map/night-lights.bin --airport-surroundings <周辺のOSM XMLディレクトリ> --gsi-airport-tiles <ズーム14のx-y.pbfタイルディレクトリ> --gsi-airport-wide-tiles <ズーム11のx-y.pbfタイルディレクトリ> --gsi-regional-airport-tiles <11と14のサブディレクトリを持つ地方空港タイルのディレクトリ> --gsi-refined-airport-tiles <伊丹・長崎・那覇のズーム14タイルディレクトリ> --airport-building-heights <空港コードで始まるCityGMLとOSM XMLのディレクトリ> --major-airport-building-heights <主要4空港のCityGMLとOSM XMLおよびtilesサブディレクトリ> --regional-airport-building-heights <地方空港のCityGMLとOSM XMLのディレクトリ>
+
+羽田の建物照明（haneda-building-lights.js）
+国土地理院「全国最新写真（シームレス）」を加工し、建物外周に沿って手動で配置。
+https://maps.gsi.go.jp/#16/35.549/139.781/&base=seamlessphoto
+夜景の参考：国土交通省 東京空港整備事務所「第2ターミナル 夜景」
+https://www.pa.ktr.mlit.go.jp/haneda/haneda/02-press/topics_pdf/r7d_calendar.pdf#page=30
+点灯位置・色・高さ・明るさは演出用の推定値。写真そのものは収録していません。

@@ -149,17 +149,25 @@ internal sealed partial class TerrainPass
             double x = p.X-origin.X, y = p.Y-origin.Y, z = p.Z-origin.Z;
             double radial = cl*x + sl*y;
             var local = new Vector3((float)(cl*y-sl*x), (float)(cp*z-sp*radial), (float)(cp*radial+sp*z));
-            float height = (float)a.HeightMetres;
-            if (a.Ground)
+            // Keep recorded heights unscaled. Apply the display gain once, before
+            // packing the two endpoints for GPU interpolation. Ground follows DEM.
+            float altitude=(float)a.HeightMetres;
+            float height=Math.Clamp(altitude*Style.AltitudeScale,20,400000);
+            float runway=(float)(a.RunwayMetres??double.NaN);
+            float clearance=Math.Max(0,altitude-runway);
+            if (a.Ground || clearance<45)
             {
                 var (e,n) = TerrainExtent.Offset(view, new(a.Longitude, a.Latitude, view.Level));
                 int ix = GridIndex(e), iy = GridIndex(-n);
                 if (ix < 0 || iy < 0) return false;
-                height = Math.Max(height, surface.Points[iy * surface.Width + ix].W) * scale;
+                float ground=scale>0?surface.Points[iy*surface.Width+ix].W*scale+3:8;
+                height=a.Ground ? ground : clearance*Style.AltitudeScale+
+                    float.Lerp(ground,runway*Style.AltitudeScale,FlightLighting.Smooth(clearance/45));
             }
             local.Z += height;
             clip = Vector4.Transform(new Vector4(local, 1), matrix);
-            float factor = Math.Max(40, clip.W * 1.03f * (a.Ground ? 10 : 19) / size) / a.Model.Length;
+            float realSize=58*(a.Ground?Style.GroundSize:Style.AircraftSize);
+            float factor=Math.Max(realSize,clip.W*1.03f*(a.Ground?10*Style.GroundSize:Style.FarPixels)/size)/a.Model.Length;
             if (a.Ground) local.Z += Math.Max(0,-a.Model.Bottom) * factor + .5f;
             state = new(local, factor);
             return true;
@@ -176,7 +184,7 @@ internal sealed partial class TerrainPass
                 var p=trail[i];
                 if (!double.IsFinite(p.Latitude+p.Longitude+p.Metres) || Math.Abs(p.Latitude)>85 || Math.Abs(p.Longitude)>180)
                 { have=false; continue; }
-                var sample=pose with { Longitude=p.Longitude, Latitude=p.Latitude, HeightMetres=p.Metres, Ground=p.Ground };
+                var sample=pose with { Longitude=p.Longitude, Latitude=p.Latitude, HeightMetres=p.Metres, Ground=p.Ground, RunwayMetres=null };
                 if (!Project(sample,out var pos,out var clip) || clip.W<=0) { have=false; continue; }
                 color=p.Colour;
                 color.W*=pose.Decoration!.Opacity;
@@ -216,6 +224,8 @@ internal sealed partial class TerrainPass
                     Trail(info.History,b,start,end,angles.Z,true);
                     Trail(info.Pattern,b,start,end,angles.Z,false);
                 }
+                if(Style.AltitudeLines && !b.Ground && Project(b with{Ground=true,HeightMetres=0},out var foot,out var baseClip) && baseClip.W>0)
+                    tracks.Add(start with{W=0},end with{W=angles.Z},new(.8f,.92f,1,.36f*info.Opacity),new(0,0,1,0),foot);
                 if (Style.Labels) AddLabel(b.Key,info,start,end,angles.Z,clipB);
                 if (info.LabelOnly) continue;
                 if (Style.Lights && Style.Models) AddLights(info,start,end,angles,b.Model.Length);
