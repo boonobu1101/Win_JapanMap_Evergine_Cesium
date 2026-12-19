@@ -1,0 +1,182 @@
+using System.Numerics;
+using Vortice.Direct3D11;
+using Vortice.D3DCompiler;
+using Vortice.DXGI;
+
+namespace CommonGeoRenderer.Native;
+
+internal sealed partial class TerrainPass
+{
+    // Each quad carries both motion endpoints. Camera time is shared with the aircraft shader.
+    private const string OverlayShader = """
+        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; }
+        cbuffer Quads : register(b3) { float4 items[2560]; }
+        Texture2D<float> atlas : register(t4);
+        SamplerState linearClamp : register(s0);
+        struct Out { float4 pos:SV_Position; float2 uv:TEXCOORD0; float4 color:COLOR; nointerpolation float kind:TEXCOORD1; };
+        Out VS(uint id:SV_VertexID, uint index:SV_InstanceID) {
+            uint baseId = index*5;
+            float4 a=items[baseId], b=items[baseId+1], c=items[baseId+2], d=items[baseId+3], e=items[baseId+4];
+            float t = saturate(settings.w * b.w);
+            float2 corner = float2(id==1 || id==4 || id==5, id==2 || id==3 || id==5);
+            float3 point3 = lerp(a.xyz,b.xyz,t);
+            float4 p = mul(float4(point3,1),vp);
+            float2 pixel = float2(2,-2)/effects.w;
+            Out o;
+            o.kind = a.w;
+            o.uv = corner;
+            if (a.w==0 || a.w==3) {
+                float4 q = a.w==0 ? mul(float4(e.xyz,1),vp) : p;
+                if(a.w==3) q.xy += d.xy*pixel*q.w;
+                float2 delta = (q.xy/q.w-p.xy/p.w)/pixel;
+                float2 normal = float2(-delta.y,delta.x)/max(.001,length(delta));
+                p = lerp(p,q,corner.x);
+                p.xy += normal*(corner.y-.5)*d.z*pixel*p.w;
+                p.z -= p.w*.000005;
+            } else if (a.w==1) {
+                p.xy += (d.xy+corner*d.zw)*pixel*p.w;
+                o.uv = e.xy+corner*e.zw;
+            } else {
+                float2 dir;
+                sincos(e.x+e.y*t,dir.x,dir.y);
+                float3 offset = float3(float2(dir.y,-dir.x)*d.x + dir*d.y,d.z);
+                p = mul(float4(point3+offset*lerp(e.z,e.w,t),1),vp);
+                p.xy += (corner-.5)*abs(d.w)*pixel*p.w;
+                p.z -= p.w*.00004;
+                if (a.w >= 4 && ((uint)effects.z & (uint)(a.w-4))==0) c.a=0;
+            }
+            o.pos=p;
+            o.color=c;
+            return o;
+        }
+        float4 PS(Out i):SV_Target {
+            float4 c = i.color;
+            if (i.kind==1) {
+                float ink = atlas.SampleLevel(linearClamp,i.uv,0);
+                float2 d = 1.2/1024.0;
+                float outline = max(max(atlas.SampleLevel(linearClamp,i.uv+float2(d.x,0),0),
+                    atlas.SampleLevel(linearClamp,i.uv-float2(d.x,0),0)),
+                    max(atlas.SampleLevel(linearClamp,i.uv+float2(0,d.y),0),atlas.SampleLevel(linearClamp,i.uv-float2(0,d.y),0)));
+                c.rgb = lerp(float3(.015,.025,.045),c.rgb,ink);
+                c.a *= saturate(ink+outline*1.7);
+            } else if(i.kind==2 || i.kind>=4) {
+                float r = 2*length(i.uv-.5);
+                float halo = 1-smoothstep(.42,1,r);
+                c.a *= halo;
+                if(i.kind==2) c.rgb = lerp(c.rgb,1,smoothstep(.5,.85,r)*.55);
+            }
+            return float4(c.rgb*c.a,c.a);
+        }
+        """;
+
+    private sealed class OverlayList
+    {
+        public readonly List<ID3D11Buffer> Pages = [];
+        public readonly List<Vector4> Data = [];
+        public void Add(Vector4 a, Vector4 b, Vector4 color, Vector4 info, Vector4 extra)
+        {
+            Data.Add(a); Data.Add(b); Data.Add(color); Data.Add(info); Data.Add(extra);
+        }
+    }
+    private readonly OverlayList tracks = new(), lamps = new(), text = new();
+    private ID3D11VertexShader? overlayVs;
+    private ID3D11PixelShader overlayPs = null!;
+    private ID3D11BlendState alpha = null!;
+    private ID3D11DepthStencilState noDepth = null!, readDepth = null!;
+    private ID3D11Texture2D? fontTexture;
+    private readonly Dictionary<char,(int Index,float Advance)> glyphs = new();
+    private byte[]? fontData;
+    private bool fontDirty;
+    private readonly List<Vector4> occupied = [];
+    private readonly Dictionary<string,int> previousSlots = new();
+    public int LabelCount { get; private set; }
+    public int LightCount => lamps.Data.Count/5;
+    public int TrailCount => tracks.Data.Count/5;
+
+    private void ResetOverlays()
+    {
+        LabelCount = 0;
+        text.Data.Clear();
+        lamps.Data.Clear();
+        tracks.Data.Clear();
+        occupied.Clear();
+        if (previousSlots.Count > 4096) previousSlots.Clear();
+        if (glyphs.Count > 900) glyphs.Clear();
+    }
+
+    private void UploadOverlays()
+    {
+        if (text.Data.Count + lamps.Data.Count + tracks.Data.Count == 0) return;
+        if (overlayVs == null)
+        {
+            overlayVs = Keep(device.CreateVertexShader(Compiler.Compile(OverlayShader,"VS","FlightOverlay","vs_5_0").Span));
+            overlayPs = Keep(device.CreatePixelShader(Compiler.Compile(OverlayShader,"PS","FlightOverlay","ps_5_0").Span));
+            var blend = BlendDescription.AlphaBlend;
+            blend.RenderTarget[0].RenderTargetWriteMask = ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue;
+            alpha = Keep(device.CreateBlendState(blend));
+            noDepth = Keep(device.CreateDepthStencilState(DepthStencilDescription.None));
+            readDepth = Keep(device.CreateDepthStencilState(DepthStencilDescription.DepthRead));
+        }
+        if (fontDirty && fontData != null)
+        {
+            if (fontTexture == null)
+            {
+                fontTexture = Keep(device.CreateTexture2D<byte>(fontData,Format.R8_UNorm,1024,1024,1,1));
+                dc.PSSetShaderResource(4,Keep(device.CreateShaderResourceView(fontTexture)));
+            }
+            else dc.UpdateSubresource(fontData,fontTexture,0,1024);
+            fontDirty = false;
+        }
+        UploadList(tracks);
+        UploadList(lamps);
+        UploadList(text);
+    }
+
+    private void UploadList(OverlayList list)
+    {
+        var data = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list.Data);
+        for (int i=0; i*2560<data.Length; i++)
+        {
+            if (i==list.Pages.Count) list.Pages.Add(CreatePageBuffer(2560));
+            var buffer = list.Pages[i];
+            var src = data.Slice(i*2560,Math.Min(2560,data.Length-i*2560));
+            var mapped = dc.Map(buffer,MapMode.WriteDiscard,Vortice.Direct3D11.MapFlags.None);
+            try { src.CopyTo(mapped.AsSpan<Vector4>(src.Length)); }
+            finally { dc.Unmap(buffer,0); }
+        }
+    }
+
+    private void Paint(OverlayList list, bool depth)
+    {
+        int count = list.Data.Count/5;
+        if (count==0) return;
+        dc.OMSetBlendState(alpha);
+        dc.OMSetDepthStencilState(depth ? readDepth : noDepth,0);
+        dc.VSSetShader(overlayVs!);
+        dc.PSSetShader(overlayPs);
+        for (int i=0; i*512<count; i++)
+        {
+            dc.VSSetConstantBuffer(3,list.Pages[i]);
+            dc.DrawInstanced(6,(uint)Math.Min(512,count-i*512),0,0);
+        }
+        dc.OMSetBlendState(null!);
+        dc.OMSetDepthStencilState(null!,0);
+    }
+
+    private void AddLights(AircraftDecoration info, Vector4 start, Vector4 end, Vector4 angles, float length)
+    {
+        var layout = info.LightLayout;
+        Vector4 extra = new(angles.X,angles.Y,start.W*length,end.W*length);
+        var target = end with { W=angles.Z };
+        float wingHeight = layout.W*.12f;
+        foreach (int side in new[] {-1,1})
+        {
+            var nav = side == -1 ? new Vector4(1,.02f,.02f,info.Opacity) : new Vector4(.02f,1,.10f,info.Opacity);
+            lamps.Add(start with { W=2 },target,nav,new(side*layout.Y,layout.X,wingHeight,9),extra);
+            lamps.Add(start with { W=4+(1 << (int)(info.Phase%4)) },target,new(1,1,1,info.Opacity),
+                new(side*layout.Y,layout.X-.006f,wingHeight,20),extra);
+        }
+        lamps.Add(start with { W=4+(16 << (int)(info.Phase/4)) },target,new(1,.06f,.02f,info.Opacity),
+            new(0,layout.Z,layout.W*1.08f,15),extra);
+    }
+}

@@ -1,0 +1,260 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Vortice.Direct3D11;
+using Vortice.Direct3D;
+using Vortice.DXGI;
+using Vortice.D3DCompiler;
+using Vortice.Mathematics;
+
+namespace CommonGeoRenderer.Native;
+
+public sealed partial class TileRenderer
+{
+    private TerrainPass? terrain;
+    public ReadOnlySpan<uint> VerifiedPixels => terrain?.Readback;
+    public int EdgePixels => terrain?.EdgePixels ?? 0;
+    public uint ColorSignature => terrain?.ColorSignature ?? 0;
+
+    public void Upload(TerrainMesh mesh, byte[] rgba)
+    {
+        if (context == null || chain == null) throw new InvalidOperationException();
+        if (terrain != null) { terrain.Update(mesh, rgba); return; }
+        terrain = new TerrainPass { Motion = motion };
+        terrain.Setup(context.NativeDevicePointer, chain.NativeSwapChainPointer, mesh, rgba, side);
+    }
+
+    public int Draw(float yaw, float tilt, float distance, float scale, bool verify, int east = 0, int north = 0, double seconds = 0)
+    {
+        if (terrain == null || chain == null) throw new InvalidOperationException();
+        terrain.Rasterize = Rasterize;
+        terrain.Configure(Style, SolarTime ?? DateTimeOffset.UtcNow, seconds);
+        chain.InitFrame();
+        var result = terrain.Draw(yaw, tilt, distance, scale, verify, east, north, seconds);
+        chain.Present();
+        return result;
+    }
+}
+
+internal sealed partial class TerrainPass : IDisposable
+{
+    private const string Shader = """
+        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; }
+        Texture2D<float4> points : register(t0);
+        Texture2D<float4> lamps : register(t3);
+        Texture2D<float4> photo : register(t1);
+        SamplerState linearClamp : register(s0);
+        struct Vertex { float4 pos:SV_Position; float2 uv:TEXCOORD; float3 local:POSITION; };
+        Vertex VS(uint id:SV_VertexID) {
+            uint w = (uint)settings.x;
+            uint2 xy = uint2(id % w, id / w);
+            float4 p = points.Load(int3(xy,0));
+            Vertex v;
+            v.local = float3(p.xy, p.z + p.w * settings.y);
+            v.pos = mul(float4(v.local,1),vp);
+            v.uv = (xy + .5) / settings.x;
+            return v;
+        }
+        float4 PS(Vertex v):SV_Target {
+            float3 n = normalize(cross(ddy(v.local),ddx(v.local)));
+            if(n.z < 0) n = -n;
+            float light = .68 + .4 * saturate(dot(n,normalize(float3(-.55,.3,.8))));
+            float edge = max(abs(v.uv.x-.5),abs(v.uv.y-.5));
+            float haze = smoothstep(.448,.493,edge);
+            float3 rgb = photo.Sample(linearClamp,v.uv).rgb;
+            rgb = lerp(dot(rgb,float3(.299,.587,.114)).xxx,rgb,tone.z);
+            rgb = saturate((rgb-.5)*tone.y+.5);
+            float3 surface = pow(rgb,tone.w) * tone.x * light;
+            if (sky.w > 0) {
+                float4 bulb = lamps.SampleLevel(linearClamp,v.uv,0);
+                float2 d = lerp(effects.x,effects.y,bulb.w) / settings.x;
+                float4 halo = (lamps.SampleLevel(linearClamp,v.uv+float2(d.x,0),0) +
+                    lamps.SampleLevel(linearClamp,v.uv-float2(d.x,0),0) +
+                    lamps.SampleLevel(linearClamp,v.uv+float2(0,d.y),0) +
+                    lamps.SampleLevel(linearClamp,v.uv-float2(0,d.y),0))*.25;
+                float3 glow = bulb.rgb*lerp(night.y,night.z,bulb.w) +
+                    halo.rgb*lerp(night.y,night.z,halo.w)*.5;
+                float fade = saturate(1-night.w*length(v.local.xy)/150000);
+                surface *= 1-saturate(night.x*sky.w)*(1-saturate(max(glow.r,glow.g)));
+                surface += glow * sky.w * fade;
+            }
+            return float4(lerp(surface,sky.rgb,haze), settings.z > 0 && edge >= .495 ? 254.0/255.0 : 1);
+        }
+        """;
+
+    private readonly Stack<IDisposable> resources = new();
+    private T Keep<T>(T item) where T : IDisposable { resources.Push(item); return item; }
+    private ID3D11Device device = null!;
+    private ID3D11DeviceContext dc = null!;
+    private ID3D11Buffer camera = null!;
+    private ID3D11Texture2D back = null!;
+    private ID3D11RenderTargetView target = null!;
+    private ID3D11DepthStencilView depth = null!;
+    private uint size, width;
+    private ID3D11Texture2D positions = null!, imagery = null!;
+    private float centerHeight, spacing;
+
+    private void SetMetrics(TerrainMesh mesh)
+    {
+        surface = mesh;
+        dirtyAircraft = true;
+        int i = (int)(width / 2 * (width + 1));
+        centerHeight = mesh.Points[i].W;
+        spacing = mesh.Points[i+1].X - mesh.Points[i].X;
+    }
+
+    public void Update(TerrainMesh mesh, byte[] pixels)
+    {
+        if (mesh.Width != width || pixels.Length != width * width * 4) throw new ArgumentException();
+        dc.UpdateSubresource(mesh.Points, positions, 0, width * 16);
+        dc.UpdateSubresource(pixels, imagery, 0, width * 4);
+        SetMetrics(mesh);
+        UpdateEmission(mesh);
+    }
+    private readonly Vector4[] constants = new Vector4[9];
+
+    public void Setup(nint nativeDevice, nint swap, TerrainMesh mesh, byte[] pixels, uint side)
+    {
+        size = side;
+        width = (uint)mesh.Width;
+        Marshal.AddRef(nativeDevice);
+        device = Keep(new ID3D11Device(nativeDevice));
+        Marshal.AddRef(swap);
+        using var chain = new IDXGISwapChain(swap);
+        dc = Keep(device.ImmediateContext);
+        back = Keep(chain.GetBuffer<ID3D11Texture2D>(0));
+        target = Keep(device.CreateRenderTargetView(back));
+        var z = Keep(device.CreateTexture2D(new Texture2DDescription(Format.D32_Float, side, side, 1, 1, BindFlags.DepthStencil)));
+        depth = Keep(device.CreateDepthStencilView(z));
+        SetMetrics(mesh);
+        UpdateEmission(mesh);
+        positions = Keep(device.CreateTexture2D<Vector4>(mesh.Points, Format.R32G32B32A32_Float, width, width, 1, 1));
+        imagery = Keep(device.CreateTexture2D<byte>(pixels, Format.R8G8B8A8_UNorm, width, width, 1, 1));
+        dc.VSSetShaderResource(0, Keep(device.CreateShaderResourceView(positions)));
+        dc.PSSetShaderResource(1, Keep(device.CreateShaderResourceView(imagery)));
+        dc.PSSetSampler(0, Keep(device.CreateSamplerState(SamplerDescription.LinearClamp)));
+        var vs = Compiler.Compile(Shader, "VS", "GsiTerrain", "vs_5_0");
+        var ps = Compiler.Compile(Shader, "PS", "GsiTerrain", "ps_5_0");
+        terrainVs = Keep(device.CreateVertexShader(vs.Span));
+        terrainPs = Keep(device.CreatePixelShader(ps.Span));
+        camera = Keep(device.CreateBuffer(constants, BindFlags.ConstantBuffer));
+        dc.VSSetConstantBuffer(0, camera);
+        dc.PSSetConstantBuffer(0, camera);
+        dc.RSSetViewport(0, 0, side, side);
+        dc.RSSetState(Keep(device.CreateRasterizerState(RasterizerDescription.CullNone)));
+        dc.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+        CreateGrids();
+    }
+
+    public uint[]? Readback { get; private set; }
+    public int EdgePixels { get; private set; }
+    public uint ColorSignature { get; private set; }
+    private readonly (uint Offset, uint Count)[] grids = new (uint, uint)[3];
+
+    // One immutable index buffer for all three LODs. Allocation units are indices.
+    private void CreateGrids()
+    {
+        uint Count(uint stride)
+        {
+            uint cells = (width - 2) / stride + 1;
+            return checked(cells * cells * 6);
+        }
+        uint capacity = checked(Count(1) + Count(2) + Count(4));
+        var allocator = new Evergine.Cesium.Memory.GPUSubAllocator(checked(capacity * 2), 8);
+        // Leave free space for allocator size classes. Only occupied indices go to the GPU.
+        var data = new uint[capacity];
+        for (int level = 0; level < grids.Length; level++)
+        {
+            uint stride = 1u << level;
+            uint length = Count(stride);
+            var slice = allocator.Allocate(length);
+            if (slice.Offset > capacity - length) throw new InvalidOperationException("Terrain index allocation");
+            grids[level] = (slice.Offset, length);
+            uint i = slice.Offset;
+            for (uint y = 0; y < width - 1; y += stride)
+            for (uint x = 0; x < width - 1; x += stride)
+            {
+                uint right = Math.Min(width - 1, x + stride);
+                uint bottom = Math.Min(width - 1, y + stride);
+                uint a = y * width + x, b = y * width + right, c = bottom * width + x, d = bottom * width + right;
+                data[i++] = a; data[i++] = b; data[i++] = c;
+                data[i++] = c; data[i++] = b; data[i++] = d;
+            }
+        }
+        var indices = Keep(device.CreateBuffer(data, BindFlags.IndexBuffer, ResourceUsage.Immutable));
+        dc.IASetIndexBuffer(indices, Format.R32_UInt, 0);
+    }
+    public int Draw(float yaw, float tilt, float distance, float scale, bool verify, int east = 0, int north = 0, double seconds = 0)
+    {
+        var grid = grids[distance > spacing * 760 ? 2 : distance > spacing * 550 ? 1 : 0];
+        var focus = new Vector3(east * spacing, north * spacing, centerHeight * scale);
+        var eye = focus + distance * new Vector3(MathF.Sin(yaw)*MathF.Cos(tilt),
+            -MathF.Cos(yaw)*MathF.Cos(tilt), MathF.Sin(tilt));
+        var matrix = Matrix4x4.CreateLookAt(eye, focus, Vector3.UnitZ)
+            * Matrix4x4.CreatePerspectiveFieldOfView(.95f, 1, distance * .001f, distance * 24);
+        MemoryMarshal.Write(MemoryMarshal.AsBytes(constants.AsSpan()), in matrix);
+        constants[4] = new(width, scale, verify ? 1 : 0, (float)Motion.Elapsed(seconds));
+        dc.UpdateSubresource(constants, camera);
+        dc.OMSetRenderTargets(target, depth);
+        dc.ClearRenderTargetView(target, new Color4(constants[5].X,constants[5].Y,constants[5].Z,0));
+        dc.ClearDepthStencilView(depth, DepthStencilClearFlags.Depth, 1, 0);
+        dc.VSSetShader(terrainVs);
+        dc.PSSetShader(terrainPs);
+        dc.DrawIndexed(grid.Count, grid.Offset, 0);
+        DrawAircraft(matrix, scale);
+        if (!verify) return 0;
+        var desc = back.Description;
+        desc.Usage = ResourceUsage.Staging;
+        desc.BindFlags = BindFlags.None;
+        desc.CPUAccessFlags = CpuAccessFlags.Read;
+        desc.MiscFlags = ResourceOptionFlags.None;
+        using var staging = device.CreateTexture2D(desc);
+        dc.CopyResource(staging, back);
+        var map = dc.Map(staging, 0, MapMode.Read);
+        try
+        {
+            Readback ??= new uint[size*size];
+            AircraftPixels = 0;
+            AircraftMask = 2166136261;
+            long sumX = 0, sumY = 0;
+            EdgePixels = 0;
+            int covered = 0;
+            uint hash = 2166136261;
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                uint pixel = unchecked((uint)Marshal.ReadInt32(map.DataPointer, (int)(y * map.RowPitch) + x * 4));
+                Readback[y*size+x] = pixel;
+                // The outermost band must match the clear colour before the mesh ends.
+                if ((pixel >> 24) == 253)
+                {
+                    AircraftPixels++;
+                    sumX += x;
+                    sumY += y;
+                    AircraftMask = unchecked((AircraftMask ^ (uint)(y * size + x)) * 16777619);
+                }
+                if ((pixel >> 24) == 254)
+                {
+                    EdgePixels++;
+                    if (Math.Abs((int)(pixel & 255) - constants[5].X*255) > 1 ||
+                        Math.Abs((int)((pixel >> 8) & 255) - constants[5].Y*255) > 1 ||
+                        Math.Abs((int)((pixel >> 16) & 255) - constants[5].Z*255) > 1)
+                        throw new InvalidDataException("Visible terrain boundary");
+                }
+                if ((pixel >> 24) == 0) continue;
+                covered++;
+                hash = unchecked((hash ^ pixel) * 16777619);
+            }
+            AircraftCentre = AircraftPixels == 0 ? default : new Vector2(sumX, sumY) / AircraftPixels;
+            ColorSignature = hash;
+            return covered;
+        }
+        finally { dc.Unmap(staging, 0); }
+    }
+
+    public void Dispose()
+    {
+        dc?.ClearState();
+
+        while (resources.TryPop(out var item)) item.Dispose();
+    }
+}
