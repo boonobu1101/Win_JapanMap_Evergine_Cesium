@@ -282,7 +282,7 @@ internal sealed partial class TerrainPass : IDisposable
         MemoryMarshal.Write(MemoryMarshal.AsBytes(constants.AsSpan()), in baseMatrix);
         constants[16] = new(focus.X, focus.Y, -delta, 0);
         constants[4] = new(width, scale, verify ? height : -(float)height, (float)Motion.Elapsed(seconds));
-        constants[9]=new(eye,(float)((seconds%1)*500));
+        constants[9]=new(eye,(float)((seconds%2)*500));
         PrepareShadow();
         constants[15].X=Fade;
         dc.UpdateSubresource(constants, camera);

@@ -140,7 +140,7 @@ internal sealed partial class TerrainPass
                 float wash=wall*smoothstep(0,3,h)*(.75+.25*cos(dot(v.local.xy,float2(.16,-.21))/(1+.018*max(h,0))));
                 wash*=lerp(1-.55*smoothstep(6,40,h),.85+.55*smoothstep(80,110,h),tower);
                 float3 lamp=v.emission;
-                if(lamp.r>.99 && lamp.g<.06 && lamp.b<.03)lamp*=1-smoothstep(45,105,eye.w);
+                if(lamp.r>.99 && lamp.g<.06 && lamp.b<.03)lamp*=1-smoothstep(45,105,fmod(eye.w,500));
                 radiance=(lamp+base*lerp(float3(1,.8,.58),float3(1,.92,.78),tower)*wash*.32)
                     *sky.w*night.z*1.8*(1-smoothstep(4000,30000,range));
             }

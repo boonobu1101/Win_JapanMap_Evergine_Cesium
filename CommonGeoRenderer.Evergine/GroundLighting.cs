@@ -51,7 +51,7 @@ internal sealed partial class TerrainPass
             float mpp=max(.01,p.w*1.15470054/effects.w);
             float gain=sky.w*(city?night.y:night.z)*float((data.w>>8)&255)/255.;
             gain*=(1-smoothstep(.45,1,mpp/limit[k]))*(1-night.w*smoothstep(0,.45,mpp/limit[k]));
-            if(k==13) gain*=1-smoothstep(22,65,fmod(eye.w+500-(phase%500),500));
+            if(k==13) gain*=eye.w<500 ? 1-smoothstep(22,65,fmod(eye.w+500-(phase%500),500)) : 0;
             if(((k==8||k==9)&&phase>0&&phase<=3600)||k==19){
                 float bearing=radians(k==19?float(phase&511):(float(phase)-1)*.1);
                 float3 dir=normalize(eye.xyz-world);
