@@ -32,7 +32,7 @@ internal sealed partial class TerrainPass
         Texture2D<float> ground:register(t17);
         Texture2D<float4> protection:register(t15);
         static const uint palette[23]={0xd9ad68,0xcdb67c,0xddd8ce,0xd2bb85,0xddd8ce,0x6eaec8,0xed718f,
-            0xfff8ee,0x69ff9d,0xff5347,0x4678ff,0x38ef93,0xffdf9c,0xfff9ef,0x6eaec8,0xed718f,0xcdb67c,
+            0xfff8ee,0x69ff9d,0xff5347,0x245bff,0x38ef93,0xffdf9c,0xfff9ef,0x6eaec8,0xed718f,0xcdb67c,
             0xf0d5a3,0xfff8ee,0xfff8ee,0xffce86,0xfff6e3,0xcee5ff};
         static const float diameter[23]={4500,17,17,12,12,22,22,15,18,18,16,14,27,60,22,22,32,22,16,17,5,8,6};
         static const float limit[23]={700,130,125,95,95,100,100,140,100,100,70,70,165,155,100,100,650,550,145,150,12,18,13};

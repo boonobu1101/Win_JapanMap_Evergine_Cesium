@@ -11,7 +11,7 @@ internal static class GeoNightAtlas
     private readonly record struct Lamp(float X, float Y, float Lon, float Lat, short Terrain, short Height, byte Kind, byte Energy, ushort Phase);
     private static readonly Lazy<Dictionary<(int,int),List<Lamp>>> Cells = new(Read);
     private static readonly uint[] Colours = [0xd9ad68,0xcdb67c,0xddd8ce,0xd2bb85,0xddd8ce,0x6eaec8,
-        0xed718f,0xfff8ee,0x69ff9d,0xff5347,0x4678ff,0x38ef93,0xffdf9c,0xfff9ef,
+        0xed718f,0xfff8ee,0x69ff9d,0xff5347,0x245bff,0x38ef93,0xffdf9c,0xfff9ef,
         0x6eaec8,0xed718f,0xcdb67c,0xf0d5a3,0xfff8ee,0xfff8ee];
 
     private static Dictionary<(int,int),List<Lamp>> Read()

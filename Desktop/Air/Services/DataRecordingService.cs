@@ -515,7 +515,8 @@ public sealed class DataRecordingService : IAsyncDisposable
             point.Lon,
             point.AltitudeFt,
             point.IsGround,
-            point.VRateFtMin
+            point.VRateFtMin,
+            point.Time
         };
     }
 

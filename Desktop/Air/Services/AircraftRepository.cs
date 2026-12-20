@@ -2336,7 +2336,7 @@ public sealed class AircraftRepository
                 continue;
             }
 
-            points.Add(new RenderedTrackPoint(point.Lat, point.Lon, point.AltitudeFt, point.IsGround, point.VRateFtMin));
+            points.Add(new RenderedTrackPoint(point.Lat, point.Lon, point.AltitudeFt, point.IsGround, point.VRateFtMin, point.Time));
         }
 
         state.CachedTrailCount = history.Count;

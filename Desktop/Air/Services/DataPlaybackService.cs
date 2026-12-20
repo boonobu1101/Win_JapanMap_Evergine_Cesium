@@ -393,7 +393,7 @@ public sealed class DataPlaybackService
                 lon.Value,
                 GetDouble(item, "AltitudeFt"),
                 GetBool(item, "IsGround") ?? false,
-                GetDouble(item, "VRateFtMin")));
+                GetDouble(item, "VRateFtMin"), GetDateTime(item, "Time")));
         }
 
         return points;

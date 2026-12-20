@@ -44,7 +44,7 @@ public sealed class RenderedAircraft
     public double AgeSeconds { get; init; }
     public double? DistanceNm { get; init; }
     public IReadOnlyList<Vector3> TrackPoints { get; init; } = [];
-    public IReadOnlyList<RenderedTrackPoint> GeoTrackPoints { get; init; } = [];
+    public IReadOnlyList<RenderedTrackPoint> GeoTrackPoints { get; set; } = [];
     public IReadOnlyList<RenderedTrackPoint> PatternGeoTrackPoints { get; init; } = [];
     public string PatternKind { get; init; } = "";
 

@@ -635,6 +635,7 @@ public sealed class MainViewModel : ObservableObject
         CancellationToken cancellationToken)
     {
         DataPlaybackStatus = $"legacy playback 1/{frames.Count}";
+        var trails = new Dictionary<string, List<RenderedTrackPoint>>();
         for (var i = 0; i < frames.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -646,7 +647,26 @@ public sealed class MainViewModel : ObservableObject
                 if (delay > TimeSpan.Zero) await Task.Delay(delay, cancellationToken).ConfigureAwait(true);
             }
 
-            ApplyDataPlaybackFrame(frames[i]);
+            var frame = frames[i];
+            var cutoff = frame.DisplayTime.AddSeconds(-90);
+            foreach (var key in trails.Keys.ToArray())
+            {
+                trails[key].RemoveAll(point => point.Time < cutoff);
+                if (trails[key].Count == 0) trails.Remove(key);
+            }
+            foreach (var aircraft in frame.Aircraft)
+            {
+                if (aircraft.GeoTrackPoints.Any(point => point.Time.HasValue))
+                {
+                    aircraft.GeoTrackPoints = aircraft.GeoTrackPoints.Where(point => point.Time >= cutoff && point.Time <= frame.DisplayTime).ToArray();
+                    continue;
+                }
+                if (!trails.TryGetValue(aircraft.Key, out var trail)) trails[aircraft.Key] = trail = [];
+                if (trail.Count == 0 || frame.DisplayTime - trail[^1].Time >= TimeSpan.FromSeconds(1))
+                    trail.Add(new RenderedTrackPoint(aircraft.Lat, aircraft.Lon, aircraft.AltitudeFt, aircraft.IsGround, aircraft.VRateFtMin, frame.DisplayTime));
+                aircraft.GeoTrackPoints = trail.ToArray();
+            }
+            ApplyDataPlaybackFrame(frame);
             DataPlaybackStatus = $"legacy playback {i + 1}/{frames.Count} {frames[i].DisplayTime:HH:mm:ss}";
         }
 

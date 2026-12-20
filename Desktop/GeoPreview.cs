@@ -319,9 +319,9 @@ internal sealed partial class GeoPane : UserControl
     private double lastMouseFetch;
     private void MapMouse(int message,int x,int y)
     {
-        if(message==0x20a){ManualMapInput?.Invoke();follow.IsChecked=false;Orbit=false;Zoom(Math.Sign(x)*.5);return;}
+        if(message==0x20a){ManualMapInput?.Invoke();follow.IsChecked=false;if(!(owner as GeoPreview)?.IsTourActive == true)Orbit=false;Zoom(Math.Sign(x)*.5);return;}
         if(message is 0x201 or 0x204 or 0x207)
-        {ManualMapInput?.Invoke();mouseButton=message;mouseX=x;mouseY=y;mousePanX=mousePanY=0;follow.IsChecked=false;Orbit=false;return;}
+        {ManualMapInput?.Invoke();mouseButton=message;mouseX=x;mouseY=y;mousePanX=mousePanY=0;follow.IsChecked=false;if(!(owner as GeoPreview)?.IsTourActive == true)Orbit=false;return;}
         if(message is 0x202 or 0x205 or 0x208 or 0x215)
         {if(mouseButton!=0){mouseButton=0;Navigate(view);}return;}
         if(message!=0x200 || mouseButton==0)return;

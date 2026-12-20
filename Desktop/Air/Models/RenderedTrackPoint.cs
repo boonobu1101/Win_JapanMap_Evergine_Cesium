@@ -5,4 +5,5 @@ public sealed record RenderedTrackPoint(
     double Lon,
     double? AltitudeFt,
     bool IsGround,
-    double? VRateFtMin = null);
+    double? VRateFtMin = null,
+    DateTime? Time = null);

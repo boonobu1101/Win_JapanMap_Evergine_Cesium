@@ -97,6 +97,7 @@ internal sealed partial class GeoPreview
         legStart=now+vm.Settings.ViewpointPlaybackHoldSeconds;
         legSeconds=vm.Settings.ViewpointPlaybackSeconds;
     }
+    internal bool IsTourActive => tour?.EnableBit == true;
     private double orbitTime;
     private AirportTourShot? planned;
     private static TextBlock Caption(double size)=>new(){FontSize=size,Foreground=Brushes.White,FontWeight=FontWeights.SemiBold,HorizontalAlignment=HorizontalAlignment.Right,Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=4,ShadowDepth=1}};
@@ -224,7 +225,7 @@ internal sealed partial class GeoPreview
             title.Visibility=ActualWidth>=1560?Visibility.Visible:Visibility.Collapsed;
             left.LayoutTransform=right.LayoutTransform=new ScaleTransform(Math.Min(1,ActualWidth/1350),Math.Min(1,ActualWidth/1350));
         };
-        wide.ManualMapInput=()=>{StopViews();if(mode.SelectedIndex!=0)mode.SelectedIndex=0;};
+        wide.ManualMapInput=()=>{if(!tour.EnableBit){StopViews();if(mode.SelectedIndex!=0)mode.SelectedIndex=0;}};
         SetupOverlay();
         SourceInitialized+=(_,_)=>{ ((HwndSource)PresentationSource.FromVisual(this)).AddHook(ExtendWindowTrackSize); ApplyResolution(DesktopApp.RenderHeight); };
         var first=AirportTourPlanner.NextSpecifiedAirport(tour.AirportCodes,null)??AirportTourPlanner.Airports.First(a=>a.Code=="RJTT");

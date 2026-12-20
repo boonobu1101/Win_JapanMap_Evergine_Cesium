@@ -37,7 +37,7 @@ public sealed class AppSettings : ObservableObject
     private bool _runwayLandingCorrectionEnableBit;
     private double _displayDelaySeconds = 8;
     private bool _showTrails = true;
-    private int _trailRetentionSeconds = 120;
+    private int _trailRetentionSeconds = 90;
     private bool _useAmdCompatibleTrails;
     private bool _useAmdSmoothMotion;
     private bool _enableAmdTrailDistanceStyle;
@@ -439,7 +439,7 @@ public sealed class AppSettings : ObservableObject
     public int TrailRetentionSeconds
     {
         get => _trailRetentionSeconds;
-        set => SetProperty(ref _trailRetentionSeconds, Math.Clamp(value, 5, 1800));
+        set => SetProperty(ref _trailRetentionSeconds, 90);
     }
 
     public bool UseAmdCompatibleTrails
