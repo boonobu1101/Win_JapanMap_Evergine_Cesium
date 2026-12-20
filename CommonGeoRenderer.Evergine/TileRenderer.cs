@@ -50,12 +50,16 @@ public sealed partial class TileRenderer : IGeoMapRenderer
 
     public void Dispose()
     {
+        StopRenderWorker();
+        lock (renderGate)
+        {
         terrain?.Dispose();
         terrain = null;
-        motion.Replace([], 0, 0);
+        motion = new();
         chain?.Dispose();
         chain = null;
         context?.Dispose();
         context = null;
+        }
     }
 }

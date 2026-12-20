@@ -63,13 +63,13 @@ internal sealed partial class GeoPreview
         wide.EndFlightOrbit();
     }
 
-    private void TickPlaneOrbit(double now)
+    private void TickPlaneOrbit(double now, double delta)
     {
         if(orbitKey==null || !wide.IsVisible)return;
         if(automaticOrbit && !tour.EnableBit){StopPlaneOrbit();return;}
         var a=latest.FirstOrDefault(x=>x.Key==orbitKey);
         if(a==null || a.AgeSeconds>vm.Settings.MaxAgeSeconds)return;
-        wide.TrackFlight(a,orbitDistance,orbitPitch,orbitRate,Math.Clamp(now-orbitTime,0,.2),now-orbitStarted,orbitMode,automaticOrbit);
+        wide.TrackFlight(a,orbitDistance,orbitPitch,orbitRate,delta,now-orbitStarted,orbitMode,automaticOrbit,now);
     }
 }
 
@@ -79,7 +79,7 @@ internal sealed partial class GeoPane
     private DateTimeOffset? realSolarTime,orbitSolarTime;
     private double solarLat,solarLon,solarElevation;
     private string? solarMode;
-    internal void BeginFlightOrbit(double track)=>yaw=-(float)(track*Math.PI/180);
+    internal void BeginFlightOrbit(double track) { yaw=-(float)(track*Math.PI/180); Subscribe(); }
     internal void EndFlightOrbit()
     {
         renderer.FocusHeight=null;
@@ -114,9 +114,9 @@ internal sealed partial class GeoPane
         orbitSolarTime=low+(high-low)/2;solarLat=lat;solarLon=lon;solarElevation=desired;solarMode=mode;
         return orbitSolarTime.Value;
     }
-    internal void TrackFlight(RenderedAircraft aircraft,double distance,double pitch,double rate,double delta,double elapsed,string mode,bool automatic)
+    internal void TrackFlight(RenderedAircraft aircraft,double distance,double pitch,double rate,double delta,double elapsed,string mode,bool automatic,double now)
     {
-        var sample=renderer.SampleAircraft(aircraft.Key,Now);
+        var sample=renderer.SampleAircraft(aircraft.Key,now);
         double lat=sample?.Latitude??aircraft.Lat,lon=sample?.Longitude??aircraft.Lon;
         double altitude=sample?.HeightMetres??(aircraft.AltitudeFt??0)*.3048;
         if(aircraft.IsGround)altitude=(aircraft.RunwaySurfaceAltitudeFt??aircraft.AltitudeFt??0)*.3048;
@@ -149,10 +149,10 @@ internal sealed partial class GeoPane
         var center=new TerrainView(lon,lat,9);
         var targetView=(center with{Zoom=9+Math.Log2(center.Distance/distance)}).Clamp();
         view=targetView;
-        if(Now-lastFlightTerrain>=1 && pending==null && (displayed==null || displayed.Value.Level!=targetView.Level ||
+        if(now-lastFlightTerrain>=1 && pending==null && (displayed==null || displayed.Value.Level!=targetView.Level ||
             Math.Abs(TerrainExtent.Offset(displayed.Value,targetView).East)>100 || Math.Abs(TerrainExtent.Offset(displayed.Value,targetView).North)>100))
         {
-            lastFlightTerrain=Now;Navigate(targetView);
+            lastFlightTerrain=now;Navigate(targetView);
         }
         drawPending=true;Subscribe();
     }

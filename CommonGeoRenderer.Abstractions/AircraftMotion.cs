@@ -40,6 +40,15 @@ public sealed class AircraftMotion
     public AircraftPose? Sample(string key,double now)
         =>active.TryGetValue(key,out var segment)?segment.Sample(duration>0?Elapsed(now)/duration:1):null;
 
+    // A published motion state is immutable while a render frame is using it.
+    public AircraftMotion Retarget(ReadOnlySpan<AircraftPose> frame, double seconds, double interval)
+    {
+        var next = new AircraftMotion { active = active, started = started, duration = duration, Revision = Revision };
+        next.Replace(frame, seconds, interval);
+        next.spare = new(StringComparer.Ordinal);
+        return next;
+    }
+
     public void Replace(ReadOnlySpan<AircraftPose> frame, double seconds, double interval)
     {
         if (!double.IsFinite(seconds) || !double.IsFinite(interval) || interval < 0)

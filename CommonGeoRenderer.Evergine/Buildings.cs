@@ -12,14 +12,15 @@ public record SceneryMesh(string Id,double Lon,double Lat,Vector4[] Vertices,uin
 }
 public sealed partial class TileRenderer
 {
-    public void AddCity(SceneryMesh[] parts)=>terrain?.Append(parts);
-    public IReadOnlySet<string>? ResidentScenery()=>terrain?.ResidentIds();
+    public void AddCity(SceneryMesh[] parts) { lock (renderGate) terrain?.Append(parts); }
+    public IReadOnlySet<string>? ResidentScenery() { lock (renderGate) return terrain?.ResidentIds(); }
     public int SceneryCount=>terrain?.BuildingCount??0;
 }
 internal sealed partial class TerrainPass
 {
     private const string BuildingShader="""
-        cbuffer Camera:register(b0){row_major float4x4 vp;float4 settings;float4 sky;float4 tone;float4 night;float4 effects;float4 eye;float4 detail;float4 layers;float4 shadow;float4 balance;float4 sunLight;float4 options;}
+        cbuffer Camera:register(b0){row_major float4x4 vp;float4 settings;float4 sky;float4 tone;float4 night;float4 effects;float4 eye;float4 detail;float4 layers;float4 shadow;float4 balance;float4 sunLight;float4 options;float4 orbit;}
+        """ + OrbitProjection + """
         cbuffer Origin:register(b4){float4 origin;}
         Texture2D<float4> vertices:register(t5);
         Texture2D<float4> image:register(t6);
@@ -39,7 +40,7 @@ internal sealed partial class TerrainPass
             o.color=float3(c>>16,(c>>8)&255,c&255)/255.;
             float3 world=origin.xyz+a.xyz;
             world.z+=(settings.y-1)*(origin.w+(props.z<-.5?props.y:0));
-            o.p=mul(float4(world,1),vp);
+            o.p=ProjectOrbit(world);
             return o;
         }
         // Port of the old ota-scenery.js facade shader. Geometry remains unchanged.

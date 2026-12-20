@@ -24,8 +24,9 @@ internal sealed partial class TerrainPass
     // NL01 colour and diameter, distance scale and half-speed sequence from JapanMap/night-lighting.js.
     private const string GroundShader="""
         cbuffer Camera:register(b0){
-            row_major float4x4 vp; float4 settings,sky,tone,night,effects,eye,detail,layers;
+            row_major float4x4 vp; float4 settings,sky,tone,night,effects,eye,detail,layers,shadow,balance,sunLight,options,orbit;
         }
+        """ + OrbitProjection + """
         cbuffer LampBatch:register(b5){uint4 lampOffset;}
         Texture2D<uint4> lights:register(t7);
         Texture2D<float> ground:register(t17);
@@ -41,7 +42,7 @@ internal sealed partial class TerrainPass
             uint4 data=lights.Load(int3(instance%1024,instance/1024,0));
             float3 world=asfloat(data.xyz);
             world.z+=(settings.y-1)*ground.Load(int3(instance%1024,instance/1024,0));
-            float4 p=mul(float4(world,1),vp);
+            float4 p=ProjectOrbit(world);
             V v=(V)0;
             if(p.w<=0 || any(abs(p.xy)>p.w*1.06))return v;
             uint k=data.w&255, phase=data.w>>16, rgb=palette[k];

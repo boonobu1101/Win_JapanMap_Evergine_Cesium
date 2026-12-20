@@ -7,7 +7,7 @@ namespace CommonGeoRenderer.Native;
 
 public sealed partial class TileRenderer
 {
-    private readonly AircraftMotion motion = new();
+    private volatile AircraftMotion motion = new();
     public uint AircraftMask => terrain?.AircraftMask ?? 0;
     public Vector2 AircraftCentre => terrain?.AircraftCentre ?? default;
     public int MovingInstances => terrain?.MovingInstances ?? 0;
@@ -17,17 +17,18 @@ public sealed partial class TileRenderer
     public long AircraftUploadBytes => terrain?.AircraftUploadBytes ?? 0;
     public long AircraftPaletteBytes => terrain?.AircraftPaletteBytes ?? 0;
     public long AircraftBatchBuilds => terrain?.AircraftBatchBuilds ?? 0;
-    public bool IsInterpolating(double seconds) => MovingInstances > 0 && motion.Elapsed(seconds) < motion.Duration;
-    public AircraftPose? SampleAircraft(string key,double seconds)=>motion.Sample(key,seconds);
-    public void UpdateAircraft(AircraftPose[] snapshot) => motion.Replace(snapshot, 0, 0);
+    public bool IsInterpolating(double seconds) { var snapshot = motion; return snapshot.Elapsed(seconds) < snapshot.Duration; }
+    public AircraftPose? SampleAircraft(string key,double seconds) => motion.Sample(key,seconds);
+    public void UpdateAircraft(AircraftPose[] snapshot) => motion = motion.Retarget(snapshot, 0, 0);
     public void TransitionAircraft(AircraftPose[] snapshot, double seconds, double interval)
-        => motion.Replace(snapshot, seconds, interval);
+    => motion = motion.Retarget(snapshot, seconds, interval);
 }
 
 internal sealed partial class TerrainPass
 {
     private const string AircraftShader = """
-        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 gain; float4 night; float4 spread; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; }
+        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 gain; float4 night; float4 spread; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; float4 options; float4 orbit; }
+        """ + OrbitProjection + """
         cbuffer MotionData : register(b1) { float4 poses[384]; }
         cbuffer Paint : register(b2) { float4 colors[896]; }
         Texture2D<float4> mesh : register(t2);
@@ -43,7 +44,7 @@ internal sealed partial class TerrainPass
             float4 p = mesh.Load(int3(id % 256, id / 256, 0));
             V v;
             v.local = float3(right*p.x + dir*p.z, p.y) * center.w;
-            v.pos = mul(float4(center.xyz + v.local, 1), vp);
+            v.pos = ProjectOrbit(center.xyz + v.local);
             v.opacity=angles.w;
             v.color = colors[instance * 7 + (uint)p.w].rgb;
             return v;
@@ -52,7 +53,7 @@ internal sealed partial class TerrainPass
             V v=VS(id,instance);
             uint start=instance*3;
             float4 a=poses[start], b=poses[start+1], angles=poses[start+2];
-            float4 center=mul(float4(lerp(a,b,saturate(settings.w*angles.z)).xyz,1),vp);
+            float4 center=ProjectOrbit(lerp(a,b,saturate(settings.w*angles.z)).xyz);
             float2 screen=float2(spread.w,abs(settings.z));
             float2 delta=(v.pos.xy/v.pos.w-center.xy/center.w)*screen;
             v.pos.xy+=normalize(delta+float2(.00001,0))*1.6/screen*v.pos.w;
@@ -117,7 +118,7 @@ internal sealed partial class TerrainPass
     private Matrix4x4 lastCamera;
     private float lastScale;
     private bool dirtyAircraft = true;
-    public required AircraftMotion Motion { get; init; }
+    public required AircraftMotion Motion { get; set; }
     public uint AircraftMask { get; private set; }
     public Vector2 AircraftCentre { get; private set; }
     public int MovingInstances { get; private set; }

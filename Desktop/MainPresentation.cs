@@ -241,11 +241,22 @@ internal sealed partial class GeoPreview
         orbitTimer.Tick+=(_,_)=>{
             double now=GeoPane.Now;
             AdvanceView(now);
-            if(tourTransition==null)TickPlaneOrbit(now);
-            if(tourTransition==null && wide.Orbit && tour.AirportOrbitEnableBit && !playingViews && WindowState!=WindowState.Minimized && wide.IsVisible)
-                wide.Turn(Math.Min(.2,now-orbitTime)*tour.AirportOrbitSpeedDegPerSecond);
-            orbitTime=now;
+
         };
+        wide.BeforeOrbitFrame = now =>
+        {
+            double delta = orbitTime > 0 ? Math.Clamp(now - orbitTime, 0, .2) : 0;
+            orbitTime = now;
+            if (tourTransition != null) return false;
+            if (orbitKey != null) { TickPlaneOrbit(now, delta); return true; }
+            if (wide.Orbit && tour.AirportOrbitEnableBit && !playingViews)
+            {
+                wide.Turn(delta * tour.AirportOrbitSpeedDegPerSecond);
+                return true;
+            }
+            return false;
+        };
+        wide.EnsureOrbitFrames();
         orbitTimer.Start();Closed+=(_,_)=>orbitTimer.Stop();
     }
 

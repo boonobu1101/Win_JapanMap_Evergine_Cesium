@@ -293,8 +293,11 @@ internal sealed partial class GeoPane : UserControl
         var (east, north) = TerrainExtent.Offset(current, view);
         int limit = current.Level == 4 ? 400 : 960;
         float distance = Math.Clamp(view.Distance, current.Distance * .5f, current.Distance * 1.5f);
-        renderer.Draw(yaw, tilt, distance, scale, verify,
-            Math.Clamp(east, -limit, limit), Math.Clamp(north, -limit, limit), timestamp ?? Now);
+        if (!verify && timestamp.HasValue && !checkLive)
+            renderer.QueueDraw(yaw, tilt, distance, scale, Math.Clamp(east, -limit, limit), Math.Clamp(north, -limit, limit), timestamp.Value);
+        else
+            renderer.Draw(yaw, tilt, distance, scale, verify,
+                Math.Clamp(east, -limit, limit), Math.Clamp(north, -limit, limit), timestamp ?? Now);
     }
     internal Action<double>? ChangeScale;
     internal void ReloadTerrain(){

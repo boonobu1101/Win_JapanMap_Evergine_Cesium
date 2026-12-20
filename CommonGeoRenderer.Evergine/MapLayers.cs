@@ -8,7 +8,7 @@ public sealed partial class TileRenderer
 {
     public bool CoverageReady=>terrain?.CoverageReady??false;
     public void SetCoverage(int index,byte[] pixels,int width,int height)
-        =>terrain?.SetCoverage(index,pixels,width,height);
+    { lock (renderGate) terrain?.SetCoverage(index,pixels,width,height); }
 }
 
 internal sealed partial class TerrainPass

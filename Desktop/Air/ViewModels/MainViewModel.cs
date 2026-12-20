@@ -585,10 +585,11 @@ public sealed class MainViewModel : ObservableObject
             cancellationToken.ThrowIfCancellationRequested();
             while (hasNextBatch && nextBatch.PollTime <= virtualTime)
             {
-                _repository.MergeRange(nextBatch.Updates, Settings, nextBatch.PollTime);
+                await Task.Run(() => _repository.MergeRange(nextBatch.Updates, Settings, nextBatch.PollTime), cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 AircraftUpdatesReceived?.Invoke(nextBatch.Source, DateTime.Now, nextBatch.Updates);
                 batchCount++;
-                hasNextBatch = await batches.MoveNextAsync();
+                hasNextBatch = await Task.Run(async () => await batches.MoveNextAsync(), cancellationToken);
                 if (hasNextBatch) nextBatch = batches.Current;
             }
             var previousSchedule = playbackSchedule;
@@ -608,8 +609,12 @@ public sealed class MainViewModel : ObservableObject
             }
             _playbackScheduleSnapshot = playbackSchedule;
 
-            var aircraft = _repository.BuildRenderedSnapshot(
-                Settings, virtualTime, playbackSchedule, out var filterStats);
+            var (aircraft, filterStats) = await Task.Run(() =>
+            {
+                var snapshot = _repository.BuildRenderedSnapshot(Settings, virtualTime, playbackSchedule, out var stats);
+                return (snapshot, stats);
+            }, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             _lastScheduleStats = filterStats;
             ApplyDataPlaybackFrame(new DataPlaybackFrame(virtualTime, aircraft), updateList: frameCount % 15 == 0);
             frameCount++;

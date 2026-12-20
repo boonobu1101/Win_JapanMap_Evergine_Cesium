@@ -83,11 +83,20 @@ internal sealed partial class GeoPane
         return frameSeconds;
     }
 
+    internal void EnsureOrbitFrames() => Subscribe();
+    internal Func<double, bool>? BeforeOrbitFrame { get; set; }
     private double lastApproachFrame;
+    private TimeSpan? lastRenderedTick;
     private void RenderAircraftFrame(object? sender, EventArgs e)
     {
         if (closed || !IsVisible || owner.WindowState == System.Windows.WindowState.Minimized) return;
-        double now = multi && e is System.Windows.Media.RenderingEventArgs tick ? FrameTime(tick.RenderingTime) : Now;
+        if (e is System.Windows.Media.RenderingEventArgs rendering)
+        {
+            if (lastRenderedTick == rendering.RenderingTime) return;
+            lastRenderedTick = rendering.RenderingTime;
+        }
+        double now = e is System.Windows.Media.RenderingEventArgs tick ? FrameTime(tick.RenderingTime) : Now;
+        bool orbitActive = BeforeOrbitFrame?.Invoke(now) == true;
         if (!converting && nextAircraft is { } next && (next.Frame.Count == 0 || now - lastStart >= SnapshotInterval))
         {
             nextAircraft = null;
@@ -99,7 +108,7 @@ internal sealed partial class GeoPane
             int flash = FlightLighting.Flashes(now);
             bool ambient = renderer.ApproachActive && now-lastApproachFrame>=.045 || renderer.Lights > 0 && flash != lastFlash ||
                 (renderer.Style.Night || renderer.Style.Auto) && now-lastSolarDraw >= 30;
-            if ((drawPending || ambient) && displayed != null)
+            if ((orbitActive || drawPending || ambient) && displayed != null)
             {
                 long builds = renderer.AircraftBatchBuilds;
                 long bytes = renderer.AircraftUploadBytes + renderer.AircraftPaletteBytes;
@@ -124,7 +133,7 @@ internal sealed partial class GeoPane
                     aircraftStatus.Text = $"航空機　受信 {sourceCount}　モデル対象 {modelCount}　描画要求 {renderer.AircraftInstances}　ラベル {renderer.Labels}　航跡区間 {renderer.Segments}　灯火 {renderer.Lights}";
                 }
             }
-            if (!converting && nextAircraft == null && !drawPending && renderer.Lights == 0 && !renderer.Style.Night && !renderer.Style.Auto) StopAircraftFrames();
+            if (BeforeOrbitFrame == null && !converting && nextAircraft == null && !drawPending && renderer.Lights == 0 && !renderer.Style.Night && !renderer.Style.Auto) StopAircraftFrames();
         }
         catch (Exception ex)
         {

@@ -9,7 +9,8 @@ internal sealed partial class TerrainPass
 {
     // Each quad carries both motion endpoints. Camera time is shared with the aircraft shader.
     private const string OverlayShader = """
-        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; }
+        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; float4 eye,detail,layers,shadow,balance,sunLight,options,orbit; }
+        """ + OrbitProjection + """
         cbuffer Quads : register(b3) { float4 items[2560]; }
         Texture2D<float> atlas : register(t4);
         SamplerState linearClamp : register(s0);
@@ -20,7 +21,7 @@ internal sealed partial class TerrainPass
             float t = saturate(settings.w * b.w);
             float2 corner = float2(id==1 || id==4 || id==5, id==2 || id==3 || id==5);
             float3 point3 = lerp(a.xyz,b.xyz,t);
-            float4 p = mul(float4(point3,1),vp);
+            float4 p = ProjectOrbit(point3);
             float2 pixel = float2(2,-2)/float2(effects.w,abs(settings.z));
             Out o;
             o.kind = a.w;
@@ -32,7 +33,7 @@ internal sealed partial class TerrainPass
                 p.z -= p.w*.00003;
                 c.a *= sky.w*lerp(night.y,night.z,airport)*saturate(1-night.w*p.w/150000);
             } else if (a.w==0 || a.w==3) {
-                float4 q = a.w==0 ? mul(float4(e.xyz,1),vp) : p;
+                float4 q = a.w==0 ? ProjectOrbit(e.xyz) : p;
                 if(a.w==3) q.xy += d.xy*pixel*q.w;
                 float2 delta = (q.xy/q.w-p.xy/p.w)/pixel;
                 float2 normal = float2(-delta.y,delta.x)/max(.001,length(delta));
@@ -46,7 +47,7 @@ internal sealed partial class TerrainPass
                 float2 dir;
                 sincos(e.x+e.y*t,dir.x,dir.y);
                 float3 offset = float3(float2(dir.y,-dir.x)*d.x + dir*d.y,d.z);
-                p = mul(float4(point3+offset*lerp(e.z,e.w,t),1),vp);
+                p = ProjectOrbit(point3+offset*lerp(e.z,e.w,t));
                 p.xy += (corner-.5)*abs(d.w)*pixel*p.w;
                 p.z -= p.w*.00004;
                 if (a.w >= 4 && ((uint)effects.z & (uint)(a.w-4))==0) c.a=0;

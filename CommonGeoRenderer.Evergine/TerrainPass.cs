@@ -10,7 +10,7 @@ namespace CommonGeoRenderer.Native;
 
 public sealed partial class TileRenderer
 {
-    public void Refine(byte[] pixels,int x,int y)=>terrain?.Refine(pixels,x,y);
+    public void Refine(byte[] pixels,int x,int y) { lock (renderGate) terrain?.Refine(pixels,x,y); }
     public float LookUp {get;set;}
     public float? FocusHeight {get;set;}
     public float Fade {get;set;}
@@ -21,21 +21,30 @@ public sealed partial class TileRenderer
 
     public void Upload(TerrainMesh mesh, byte[] rgba)
     {
+        lock (renderGate)
+        {
         if (context == null || chain == null) throw new InvalidOperationException();
         if (terrain != null) { terrain.Update(mesh, rgba); return; }
         terrain = new TerrainPass { Motion = motion };
         terrain.Setup(context.NativeDevicePointer, chain.NativeSwapChainPointer, mesh, rgba, side,renderHeight);
+        }
     }
 
     public int Draw(float yaw, float tilt, float distance, float scale, bool verify, int east = 0, int north = 0, double seconds = 0)
     {
+        lock (renderGate) return DrawCore(CaptureFrame(yaw,tilt,distance,scale,verify,east,north,seconds));
+    }
+
+    private int DrawCore(RenderFrame frame)
+    {
         if (terrain == null || chain == null) throw new InvalidOperationException();
+        terrain.Motion = frame.Motion;
         terrain.Rasterize = Rasterize;
-        terrain.SetPlaces(Places);
-        terrain.Aspect=Aspect;terrain.LookUp=LookUp;terrain.FocusHeight=FocusHeight;terrain.Fade=Fade;
-        terrain.Configure(Style, SolarTime ?? DateTimeOffset.UtcNow, seconds);
+        terrain.SetPlaces(frame.Places);
+        terrain.Aspect=frame.Aspect;terrain.LookUp=frame.LookUp;terrain.FocusHeight=frame.FocusHeight;terrain.Fade=frame.Fade;
+        terrain.Configure(frame.Style, frame.SolarTime, frame.Seconds);
         chain.InitFrame();
-        var result = terrain.Draw(yaw, tilt, distance, scale, verify, east, north, seconds);
+        var result = terrain.Draw(frame.Yaw, frame.Tilt, frame.Distance, frame.Scale, frame.Verify, frame.East, frame.North, frame.Seconds);
         chain.Present();
         return result;
     }
@@ -43,8 +52,18 @@ public sealed partial class TileRenderer
 
 internal sealed partial class TerrainPass : IDisposable
 {
+    private const string OrbitProjection = """
+        float4 ProjectOrbit(float3 world) {
+            float2 relative = world.xy - orbit.xy;
+            float sn, cs;
+            sincos(orbit.z, sn, cs);
+            world.xy = orbit.xy + float2(cs*relative.x-sn*relative.y, sn*relative.x+cs*relative.y);
+            return mul(float4(world,1),vp);
+        }
+        """;
     private const string Shader = """
-        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; }
+        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; float4 options; float4 orbit; }
+        """ + OrbitProjection + """
         Texture2D<float4> points : register(t0);
         Texture2D<float4> lamps : register(t3);
         Texture2D<float4> photo : register(t1);
@@ -63,7 +82,7 @@ internal sealed partial class TerrainPass : IDisposable
             float4 p = points.Load(int3(xy,0));
             Vertex v;
             v.local = float3(p.xy, p.z + p.w * settings.y);
-            v.pos = mul(float4(v.local,1),vp);
+            v.pos = ProjectOrbit(v.local);
             v.uv = (xy + .5) / settings.x;
             float4 x=gridCoords.Load(int3(xy.x,0,0));
             float4 y=gridCoords.Load(int3(xy.y,0,0));
@@ -165,7 +184,7 @@ internal sealed partial class TerrainPass : IDisposable
         SetBuildings(mesh);
         surface=mesh with{Scenery=[],Lamps=[],LampGround=[],Emission=null,MidPhoto=null,FarPhoto=null};
     }
-    private readonly Vector4[] constants = new Vector4[16];
+    private readonly Vector4[] constants = new Vector4[17];
 
     public void Setup(nint nativeDevice, nint swap, TerrainMesh mesh, byte[] pixels, uint side,uint rows)
     {
@@ -251,7 +270,16 @@ internal sealed partial class TerrainPass : IDisposable
         var direction = new Vector3(-MathF.Sin(yaw)*MathF.Cos(tilt-LookUp),MathF.Cos(yaw)*MathF.Cos(tilt-LookUp),-MathF.Sin(tilt-LookUp));
         var matrix = Matrix4x4.CreateLookAt(eye,eye+direction*distance,Vector3.UnitZ)
             * Matrix4x4.CreatePerspectiveFieldOfView(2*MathF.Atan(MathF.Tan(MathF.PI/6)/Math.Max(1,Aspect)), Aspect, distance * .001f, Math.Max(distance * 24,spacing * 17500));
-        MemoryMarshal.Write(MemoryMarshal.AsBytes(constants.AsSpan()), in matrix);
+        // Keep the CPU projection for label layout. Geometry evaluates the fractional orbit on the GPU.
+        float baseYaw = MathF.Floor(yaw * 180 / MathF.PI) * MathF.PI / 180;
+        float delta = yaw - baseYaw;
+        var baseEye = focus + distance * new Vector3(MathF.Sin(baseYaw)*MathF.Cos(tilt),
+            -MathF.Cos(baseYaw)*MathF.Cos(tilt), MathF.Sin(tilt));
+        var baseDirection = new Vector3(-MathF.Sin(baseYaw)*MathF.Cos(tilt-LookUp),MathF.Cos(baseYaw)*MathF.Cos(tilt-LookUp),-MathF.Sin(tilt-LookUp));
+        var baseMatrix = Matrix4x4.CreateLookAt(baseEye,baseEye+baseDirection*distance,Vector3.UnitZ)
+            * Matrix4x4.CreatePerspectiveFieldOfView(2*MathF.Atan(MathF.Tan(MathF.PI/6)/Math.Max(1,Aspect)), Aspect, distance * .001f, Math.Max(distance * 24,spacing * 17500));
+        MemoryMarshal.Write(MemoryMarshal.AsBytes(constants.AsSpan()), in baseMatrix);
+        constants[16] = new(focus.X, focus.Y, -delta, 0);
         constants[4] = new(width, scale, verify ? height : -(float)height, (float)Motion.Elapsed(seconds));
         constants[9]=new(eye,(float)((seconds%1)*500));
         PrepareShadow();
