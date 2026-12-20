@@ -18,12 +18,15 @@ internal sealed partial class TerrainPass
     internal bool ApproachActive=>hasApproach && constants[5].W>0 && Style.Airport>0;
     private ID3D11ShaderResourceView? lampView,lampGroundView;
     private ID3D11VertexShader? lampVs;
+    private ID3D11Buffer? lampBatchOffset;
+    private readonly uint[] lampOffsetData=new uint[4];
     private ID3D11PixelShader lampPs=null!;
     // NL01 colour and diameter, distance scale and half-speed sequence from JapanMap/night-lighting.js.
     private const string GroundShader="""
         cbuffer Camera:register(b0){
             row_major float4x4 vp; float4 settings,sky,tone,night,effects,eye,detail,layers;
         }
+        cbuffer LampBatch:register(b5){uint4 lampOffset;}
         Texture2D<uint4> lights:register(t7);
         Texture2D<float> ground:register(t17);
         Texture2D<float4> protection:register(t15);
@@ -34,6 +37,7 @@ internal sealed partial class TerrainPass
         static const float limit[23]={700,130,125,95,95,100,100,140,100,100,70,70,165,155,100,100,650,550,145,150,12,18,13};
         struct V {float4 pos:SV_Position;float2 uv:TEXCOORD;float4 color:COLOR; float2 falloff:TEXCOORD1;};
         V VS(uint id:SV_VertexID,uint instance:SV_InstanceID){
+            instance+=lampOffset.x;
             uint4 data=lights.Load(int3(instance%1024,instance/1024,0));
             float3 world=asfloat(data.xyz);
             world.z+=(settings.y-1)*ground.Load(int3(instance%1024,instance/1024,0));
@@ -58,6 +62,7 @@ internal sealed partial class TerrainPass
                     gain*=smoothstep(.9397,.9848,-side/max(.01,length(dir.xy)))*smoothstep(-.3,.3,angle);
                 }else gain*=smoothstep(-.08,.08,k==8?-side:side);
             }
+            gain*=1-smoothstep(25000,60000,length(eye.xyz-world));
             if(gain<.003)return v;
             bool white=k==7||k==18;
             float size=clamp(diameter[k]/mpp,white?2.25:2.8,white?5.5:(k==13?11:7))*(city?effects.x:effects.y);
@@ -120,7 +125,14 @@ internal sealed partial class TerrainPass
         dc.VSSetShader(lampVs!);
         dc.PSSetShader(lampPs);
         dc.VSSetShaderResource(7,lampView);
-        dc.DrawInstanced(6,(uint)GroundCount,0,0);
+        lampBatchOffset??=Keep(device.CreateBuffer(lampOffsetData,BindFlags.ConstantBuffer));
+        dc.VSSetConstantBuffer(5,lampBatchOffset);
+        int batch=Style.BatchGroundLights?Math.Max(1,GroundCount):4096;
+        for(int offset=0;offset<GroundCount;offset+=batch)
+        {
+            if(lampOffsetData[0]!=(uint)offset){lampOffsetData[0]=(uint)offset;dc.UpdateSubresource(lampOffsetData,lampBatchOffset);}
+            dc.DrawInstanced(6,(uint)Math.Min(batch,GroundCount-offset),0,0);
+        }
         dc.OMSetBlendState(null!);
         dc.OMSetDepthStencilState(null!,0);
     }

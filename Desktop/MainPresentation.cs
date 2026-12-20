@@ -39,6 +39,7 @@ internal sealed partial class GeoPreview
     private Playback playback=new(false,false,0);
     private void StorePlayback()=>File.WriteAllText(PlaybackPath,System.Text.Json.JsonSerializer.Serialize(playback with{Active=playingViews}));
     private void ShowBookmark(int index){
+        StopPlaneOrbit();
         savedCamera=true;
         if(wide.IsVisible || !IsLoaded)wide.ShowSaved(index);
         airportName.Text=wide.CameraNames[index];
@@ -50,6 +51,7 @@ internal sealed partial class GeoPreview
         var route=wide.CameraSequence(start,row);
         if(route.Length==0){MessageBox.Show(this,"先に「操作」から現在の視点を保存してください。","保存視点");return;}
         tour.EnableBit=false;
+        StopPlaneOrbit();resumeAirportTour=false;
         playingViews=true;
         playback=new(true,row,start);
         playbackTracks.Clear();
@@ -70,7 +72,7 @@ internal sealed partial class GeoPreview
         legSeconds=vm.Settings.ViewpointPlaybackSeconds;
     }
     private void StopViews(){
-        playingViews=tour.EnableBit=wide.Orbit=false;planned=null;
+        playingViews=tour.EnableBit=wide.Orbit=false;planned=null;StopPlaneOrbit();resumeAirportTour=false;preloadCycle=-1;tourTransition?.Cancel();wide.CancelPreload();
     }
     private double legStart,legSeconds;
     private void AdvanceView(double now)
@@ -171,6 +173,9 @@ internal sealed partial class GeoPreview
         };
         if(restoreBing)ContentRendered+=(_,_)=>maps.SelectedIndex=3;
         right.Children.Add(maps);
+        var sizes=new ComboBox{Width=76,ItemsSource=new[]{"1440p","1080p","2160p"},SelectedItem=$"{DesktopApp.RenderHeight}p"};
+        sizes.SelectionChanged+=(_,_)=>{if(sizes.SelectedItem is string text && uint.TryParse(text.TrimEnd('p'),out var h))ApplyResolution(h);};
+        right.Children.Add(sizes);
         Label(right,"View");right.Children.Add(mode);
         var seconds=new TextBox{Text=vm.Settings.ViewpointPlaybackSeconds.ToString("0"),Width=42,TextAlignment=TextAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
         right.Children.Add(seconds);Label(right,"s");
@@ -200,7 +205,7 @@ internal sealed partial class GeoPreview
             if(selected!=1){PlayViews(Math.Max(0,selected-6),false);return;}
             playingViews=false;
             tour.EnableBit=true;
-            planned=null;cycle=0;
+            planned=null;cycle=0;preloadCycle=-1;
             nextTour=DateTime.MinValue;
             wide.Orbit=tour.AirportOrbitEnableBit;
             NextAirport();
@@ -221,10 +226,9 @@ internal sealed partial class GeoPreview
             title.Visibility=ActualWidth>=1560?Visibility.Visible:Visibility.Collapsed;
             left.LayoutTransform=right.LayoutTransform=new ScaleTransform(Math.Min(1,ActualWidth/1350),Math.Min(1,ActualWidth/1350));
         };
+        wide.ManualMapInput=()=>{StopViews();if(mode.SelectedIndex!=0)mode.SelectedIndex=0;};
         SetupOverlay();
         SourceInitialized+=(_,_)=>{ ((HwndSource)PresentationSource.FromVisual(this)).AddHook(ExtendWindowTrackSize); ApplyResolution(DesktopApp.RenderHeight); };
-        foreach(uint h in new uint[]{1080,1440,2160})
-            Item($"画面サイズ {h}p",()=>ApplyResolution(h));
         var first=AirportTourPlanner.NextSpecifiedAirport(tour.AirportCodes,null)??AirportTourPlanner.Airports.First(a=>a.Code=="RJTT");
         ShowShot(first.Code=="RJTT"?new(first,0,-20.9,5228,0,false,10215):planner.PlanManualShot(first,tour));
         if(!tour.EnableBit && File.Exists(PlaybackPath)){
@@ -239,6 +243,7 @@ internal sealed partial class GeoPreview
         orbitTimer.Tick+=(_,_)=>{
             double now=GeoPane.Now;
             AdvanceView(now);
+            TickPlaneOrbit(now);
             if(wide.Orbit && tour.AirportOrbitEnableBit && !playingViews && WindowState!=WindowState.Minimized && wide.IsVisible)
                 wide.Turn(Math.Min(.2,now-orbitTime)*tour.AirportOrbitSpeedDegPerSecond);
             orbitTime=now;
@@ -329,6 +334,7 @@ internal sealed partial class GeoPreview
     }
     private void ShowShot(AirportTourShot shot)
     {
+        StopPlaneOrbit();
         savedCamera=false;
         lastAirport=shot.Airport;planned=null;playingViews=false;
         selecting=true;airports.SelectedItem=lastAirport;selecting=false;
@@ -337,7 +343,18 @@ internal sealed partial class GeoPreview
         wide.ShowAirport(shot);
         detail!.FollowTour(shot);
         airport!.FollowTour(shot);
-        nextTour=DateTime.Now.AddSeconds(Math.Max(1,tour.StaySeconds));
+        nextTour=DateTime.Now.AddSeconds(Math.Max(1,AirportTourPlanner.StayDurationSeconds(tour.StaySeconds,shot)));
+        if(tour.EnableBit)
+        {
+            GetOrbitTargets().TryGetValue(shot.Airport.Code,out var target);
+            var camera=AirportTourVisitCamera.Select(tour,target,Random.Shared);
+            wide.Orbit=camera?.Mode==AirportTourCameraMode.AirportOrbit;
+            if(camera?.Mode==AirportTourCameraMode.AircraftOrbit && camera.Aircraft is {} aircraft)
+            {
+                planeTourCount++;
+                StartPlaneOrbit(aircraft.Key,2500,18,camera.OrbitSpeedDegPerSecond??tour.AircraftOrbitSpeedDegPerSecond,"通常旋回",true);
+            }
+        }
         TickLabels();
     }
     private void TickLabels(){
@@ -348,11 +365,19 @@ internal sealed partial class GeoPreview
         credit.Text=wide.Credit;
         info.Text=vm.StatusText;
     }
+    private int preloadCycle=-1;
     private void TickMain(){
         TickLabels();
+        wide.UpdatePlaceLabels(vm.Settings);
+        wide.UpdateSolarTime(vm.IsDataPlaying?vm.DataPlaybackTime:null);
         if(!tour.EnableBit || playingViews)return;
         if(DateTime.Now>=nextTour)NextAirport();
-        else if(planned==null && DateTime.Now>=nextTour.AddSeconds(-15))planned=PlanNext();
+        else if(planned==null && DateTime.Now>=nextTour.AddSeconds(-15))
+        {
+            planned=PlanNext();
+            if(planned!=null && tour.PreloadEnableBit && preloadCycle!=cycle)
+            {preloadCycle=cycle;wide.PreloadAirport(planned);}
+        }
     }
 }
 internal sealed partial class GeoPane
@@ -439,6 +464,7 @@ internal sealed partial class GeoPane
         pending?.Cancel();
         cityRequest?.Cancel();
         detailRequest?.Cancel();
+        CancelPreload();
         useEsri=false;
         sessions.Configure(false,key);
         sessionReady=false;revision=0;displayed=null;

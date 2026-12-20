@@ -37,6 +37,8 @@ public sealed class AircraftMotion
     public Dictionary<string,AircraftSegment>.ValueCollection Segments => active.Values;
     public double Duration => duration;
     public double Elapsed(double now) => Math.Clamp(now - started, 0, duration);
+    public AircraftPose? Sample(string key,double now)
+        =>active.TryGetValue(key,out var segment)?segment.Sample(duration>0?Elapsed(now)/duration:1):null;
 
     public void Replace(ReadOnlySpan<AircraftPose> frame, double seconds, double interval)
     {

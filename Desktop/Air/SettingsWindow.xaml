@@ -288,6 +288,7 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="16,12,16,18">
                         <TextBlock Text="Data Recording" Style="{StaticResource PanelHeader}" />
+                        <CheckBox Content="Evergine起動時はFR24を起動せず過去データを再生 (ReplayInsteadOfFr24EnableBit)" IsChecked="{Binding Settings.ReplayInsteadOfFr24EnableBit}" />
                         <CheckBox Content="Record raw FR24 data" IsChecked="{Binding Settings.Fr24RawDataRecordingEnableBit}" />
                         <CheckBox Content="Record current calculated results" IsChecked="{Binding Settings.DerivedDataRecordingEnableBit}" />
                         <Grid Margin="0,4,0,0">

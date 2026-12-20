@@ -11,7 +11,7 @@ public partial class SettingsWindow : Window
 {
     public SettingsWindow(MainViewModel vm){InitializeComponent();DataContext=vm;}
 
-    internal void Configure(AircraftDisplayOptions options,AirportTourSettings tour,HanedaScenerySettings scenery)
+    internal void Configure(AircraftDisplayOptions options,AirportTourSettings tour,HanedaScenerySettings scenery,PlateauLodSettings lod,Action<string,double,double,double,string> startOrbit,Action stopOrbit)
     {
         var panel=new StackPanel{Margin=new Thickness(18)};
         int pageIndex=0;
@@ -82,11 +82,17 @@ public partial class SettingsWindow : Window
         }
         Page("色調整");
         Heading("地図と建物（設定を閉じた時に反映）");
+        Field(lod,"PlateauLod2EnableBit","PLATEAU LOD2");
+        Field(lod,"PlateauLod3EnableBit","PLATEAU LOD3（優先）");
         Field(scenery,"HighResolution3DMapEnableBit","地図の中心部を高精細で描画");
-        Field(scenery,"EnableBit","空港・湾岸・市街地の3Dモデル");
+        Field(scenery,"EnableBit","羽田空港・周辺の高精細3Dモデル");
         Field(scenery,"NaritaEnableBit","成田国際空港（RJAA）高精細3D");
         Field(scenery,"KansaiEnableBit","関西国際空港（RJBB）高精細3D");
         Field(scenery,"DoubleHeightEnableBit","建物の高さを2倍にする");
+        Field(scenery,"WardCacheEnableBit","羽田周辺① 市街地3Dデコードキャッシュ（60秒）");
+        Field(scenery,"WardThrottleEnableBit","羽田周辺② 市街地の地区判定を間引く");
+        Field(scenery,"SceneryStaggerEnableBit","羽田周辺③ 市街地の読み込みを分散");
+        Field(scenery,"AviationLightBatchEnableBit","羽田周辺④ 航空灯のGPU描画をまとめる");
         Field(scenery,"Lighting","空港建物の発光材質");
         Field(scenery,"Shadows","昼間の空港建物の落ち影");
         Heading("羽田空港と周辺地域");
@@ -110,8 +116,10 @@ public partial class SettingsWindow : Window
         {
             Heading(name=="Wide"?"Wide / Detail":"Airport");
             Field(view,"ShowModelsEnableBit","機体");
+            Field(view,"GroundShadowsEnableBit","航空機の地上影");
             Field(view,"ShowGroundEnableBit","地上機");
             Field(view,"TypeSpecificModelsEnableBit","機種別モデル");
+            Field(view,"HighPrecisionPolygonsEnableBit","高精細航空機ポリゴン");
             Field(view,"ShowLabelsEnableBit","ラベル");
             Field(view,"StableLabelsEnableBit","ラベル位置を安定化");
             Field(view,"ShowTrailsEnableBit","航跡");
@@ -123,6 +131,9 @@ public partial class SettingsWindow : Window
             Field(settings,name+"GroundAircraftSize","地上の機体倍率（0.4～10）");
             Field(settings,name+"AircraftFarSizePixels","遠方の機体サイズ（8～120 px）");
         }
+        Heading("遠方の航空機・航空灯の減衰（全画面共通）");
+        Field(settings,"AircraftFadeStartKm","薄くなり始める距離（km）");
+        Field(settings,"AircraftFadeEndKm","完全に非表示になる距離（km）");
         Page("航空機表示");
         Heading("視点の自動切替");
         Field(settings,"ViewpointPlaybackSeconds","保存視点間の移動時間（秒）");
@@ -131,20 +142,80 @@ public partial class SettingsWindow : Window
         Field(tour,"EnableBit","空港巡回を有効にする（次回起動時も適用）");
         Field(tour,"AirportOrbitEnableBit","空港の周りを旋回");
         Field(tour,"AirportOrbitSpeedDegPerSecond","旋回速度（度／秒）");
+        Field(tour,"AircraftOrbitEnableBit","離着陸機 Orbit（飛行機を追従）");
+        Field(tour,"AircraftOrbitSpeedDegPerSecond","離着陸機の旋回速度（度／秒）");
         Field(tour,"MinimumPitchDeg","最小俯角（度）");
         Field(tour,"MaximumPitchDeg","最大俯角（度）");
         Field(tour,"MinimumCameraDistanceMeters","最小距離（m）");
         Field(tour,"MaximumCameraDistanceMeters","最大距離（m）");
-        Field(tour,"FixedAirportEnableBit","空港を指定");
-        Field(tour,"AirportCodes","巡回順（RJTT,RJAA,RJBB）");
+        Field(tour,"FixedAirportEnableBit","空港の固定表示");
+        Field(tour,"AirportCodes","巡回空港（指定順・空欄で全国）");
         Field(tour,"StaySeconds","滞在時間（秒）");
-        Field(tour,"PrioritizeTraffic","航空機の多い空港を優先");
+        Field(tour,"PrioritizeTraffic","表示回数・未表示時間・航空機の動きを優先");
         Field(tour,"MajorAirportPriorityEnableBit","主要空港を優先");
         Field(tour,"MajorAirportPriorityRegionalInterval","地方空港を挟む間隔（回）");
         Field(tour,"MajorAirportOverviewEnableBit","主要空港の全景");
         Field(tour,"MajorAirportStandardViewEnableBit","主要空港の標準視点");
         Field(tour,"MajorAirportZoomEnableBit","主要空港の拡大視点");
+        Field(tour,"FadeSeconds","フェードアウト／イン（秒）");
+        Field(tour,"PreloadEnableBit","次の空港の地図を先読み");
+        Field(tour,"FadeOutBeforeCameraChangeEnableBit","FadeOut完了後にカメラを変更");
+        var viewpointChoices=new[]{new {Name="使用しない",Value=""}}.Concat(
+            Enumerable.Range(0,30).Select(i=>new {Name=Win_AirMap.Models.ViewpointGrid.GetLabel(i),Value=Win_AirMap.Models.ViewpointGrid.GetLabel(i)})).ToArray();
+        foreach(var index in Enumerable.Range(1,5))
+        {
+            panel.Children.Add(new TextBlock{Text=$"20回に1回表示する視点 {index}"});
+            var dropdown=new ComboBox{Width=340,HorizontalAlignment=HorizontalAlignment.Left,ItemsSource=viewpointChoices,DisplayMemberPath="Name",SelectedValuePath="Value"};
+            dropdown.SetBinding(ComboBox.SelectedValueProperty,new Binding($"IntermissionViewpoint{index}"){Source=tour,Mode=BindingMode.TwoWay});
+            panel.Children.Add(dropdown);
+        }
+        Field(tour,"MajorAirportOverviewHeightMeters","主要空港の全景高度（m）");
+        Field(tour,"MajorAirportOverviewDistanceMeters","主要空港の全景距離（m）");
+        Field(tour,"MajorAirportZoomMinimumPitchDeg","主要空港ズームの俯角下限");
+        Field(tour,"MajorAirportZoomMaximumPitchDeg","主要空港ズームの俯角上限");
+        Field(tour,"MajorAirportZoomMinimumCameraDistanceMeters","主要空港ズームの距離下限");
+        Field(tour,"MajorAirportZoomMaximumCameraDistanceMeters","主要空港ズームの距離上限");
         Page("視点・空港巡回");
+        Heading("駅・川・名所・町名の詳細地名（全国）");
+        Field(settings,"EnableGeographicLabels","地名表示");
+        Field(settings,"FineMapLabelsEnableBit","詳細地名を表示");
+        void SliderField(string key,string label,double min,double max)
+        {
+            var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,5,0,5)};
+            row.Children.Add(new TextBlock{Text=label,Width=268,TextWrapping=TextWrapping.Wrap});
+            var slider=new Slider{Width=280,Minimum=min,Maximum=max,TickFrequency=1,IsSnapToTickEnabled=true,AutoToolTipPlacement=System.Windows.Controls.Primitives.AutoToolTipPlacement.TopLeft};
+            slider.SetBinding(Slider.ValueProperty,new Binding(key){Source=settings,Mode=BindingMode.TwoWay});
+            row.Children.Add(slider);
+            var value=new TextBlock{Width=52,TextAlignment=TextAlignment.Right};
+            value.SetBinding(TextBlock.TextProperty,new Binding("Value"){Source=slider,StringFormat="F0"});
+            row.Children.Add(value);panel.Children.Add(row);
+        }
+        SliderField("FineMapLabelCount","画面内の最大表示数（10～1000）",10,1000);
+        SliderField("FineMapLabelsUpdateIntervalSeconds","カメラ移動時の更新間隔（1～120秒）",1,120);
+        Page("地名");
+        Heading("Wide の機体追従");
+        var targetBox=new TextBox{Width=340,HorizontalAlignment=HorizontalAlignment.Left};
+        var distanceBox=new TextBox{Text="2500",Width=340,HorizontalAlignment=HorizontalAlignment.Left};
+        var pitchBox=new TextBox{Text="18",Width=340,HorizontalAlignment=HorizontalAlignment.Left};
+        var speedBox=new TextBox{Text=settings.ManualAircraftOrbitSpeedDegPerSecond.ToString(),Width=340,HorizontalAlignment=HorizontalAlignment.Left};
+        foreach(var (label,box) in new[]{("機体名",targetBox),("距離（m）",distanceBox),("俯角（°）",pitchBox),("最大旋回速度（°/秒）",speedBox)})
+        { panel.Children.Add(new TextBlock{Text=label});panel.Children.Add(box); }
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,0)};
+        foreach(var type in new[]{"開始・適用","朝日","夕日","通常旋回","Stop"})
+        {
+            var button=new Button{Content=type,Margin=new Thickness(2),Padding=new Thickness(8,4,8,4)};
+            button.Click+=(_,_)=> {
+                if(type=="Stop"){stopOrbit();return;}
+                if(!double.TryParse(distanceBox.Text,out var d)||!double.TryParse(pitchBox.Text,out var p)||!double.TryParse(speedBox.Text,out var speed)
+                   ||d<100||d>20000||p<0||p>75||speed<.5||speed>60)
+                {MessageBox.Show(this,"距離100～20000m、俯角0～75°、速度0.5～60°/秒を指定してください。");return;}
+                settings.ManualAircraftOrbitSpeedDegPerSecond=speed;
+                startOrbit(targetBox.Text,d,p,speed,type);
+            };
+            buttons.Children.Add(button);
+        }
+        panel.Children.Add(buttons);
+        Page("飛行機 Orbit");
         Tabs.SelectedIndex=0;
     }
 }

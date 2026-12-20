@@ -16,6 +16,12 @@ public sealed record FlightStyle
     public float AircraftSize {get;init;}=1;
     public float GroundSize {get;init;}=1;
     public float FarPixels {get;init;}=19;
+    public bool BatchGroundLights {get;init;}=true;
+    public float AircraftFadeStartMetres {get;init;}=50000;
+    public float AircraftFadeEndMetres {get;init;}=100000;
+    public bool BuildingWindows {get;init;}=true;
+    public bool GroundShadows {get;init;}=true;
+    public bool HighPrecisionModels {get;init;}=true;
     public bool AltitudeLines {get;init;}
     public float AltitudeScale {get;init;}=1;
     public float TerrainScale {get;init;}=1;

@@ -99,6 +99,7 @@ public sealed class AppSettings : ObservableObject
     private int _dataRecordingArchiveMinutes = 15;
     private string _dataPlaybackFile = "";
     private double _dataPlaybackSpeed = 1;
+    private bool _replayInsteadOfFr24EnableBit = true;
     private bool _enableYouTubeChatRelayEvents;
     private string _youTubeChatRelayEventFile = @"D:\_codex\Win_JapanMap\AirMap\YouTubeRelay\events.jsonl";
     private int _youTubeChatRelayMinAircraftEventSeconds = 60;
@@ -218,6 +219,19 @@ public sealed class AppSettings : ObservableObject
     private string _gsiSatelliteImageryUrl = "https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg";
     private string _gsiDemUrl = "https://cyberjapandata.gsi.go.jp/xyz/dem/{z}/{x}/{y}.txt";
     private double _altitudeScale = 5;
+    private double _aircraftFadeStartKm = 50;
+    private double _aircraftFadeEndKm = 100;
+    public double AircraftFadeStartKm
+    {
+        get => _aircraftFadeStartKm;
+        set => SetProperty(ref _aircraftFadeStartKm, double.IsFinite(value) ? Math.Clamp(value,0,999) : 50);
+    }
+    public double AircraftFadeEndKm
+    {
+        get => _aircraftFadeEndKm;
+        set => SetProperty(ref _aircraftFadeEndKm, double.IsFinite(value) ? Math.Clamp(value,1,1000) : 100);
+    }
+
     private double _wideAircraftSize = 1;
     private double _airportAircraftSize = 1;
     private double _wideGroundAircraftSize = 1;
@@ -841,6 +855,12 @@ public sealed class AppSettings : ObservableObject
     {
         get => _dataPlaybackSpeed;
         set => SetProperty(ref _dataPlaybackSpeed, Math.Clamp(value, 0.1, 20));
+    }
+
+    public bool ReplayInsteadOfFr24EnableBit
+    {
+        get => _replayInsteadOfFr24EnableBit;
+        set => SetProperty(ref _replayInsteadOfFr24EnableBit, value);
     }
 
     public bool EnableYouTubeChatRelayEvents

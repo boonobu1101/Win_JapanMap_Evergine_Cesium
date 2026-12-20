@@ -1,0 +1,23 @@
+詳細地名データの出典
+
+Geolonia 住所データ v2
+https://github.com/geolonia/japanese-addresses-v2
+https://japanese-addresses-v2.geoloniamaps.com/api/ja.json
+ライセンス: CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/deed.ja
+
+元データ: デジタル庁 アドレス・ベース・レジストリ、国土交通省 位置参照情報
+https://github.com/geolonia/japanese-addresses-v2/blob/main/DATA.md
+
+加工内容: 市区町村・町域の名称と座標を抽出。丁目ごとの座標は町域ごとに平均し、
+町域とは別に丁目の名称・代表座標も収録。緯度経度0.25度の索引に分割。
+番地・号は使用しない。位置を持たない項目は除外。
+収録範囲: 日本全国。緯度20～46度・経度122～154度の座標を持つ収録項目。
+町域は広域表示、丁目は近距離表示で利用する。
+取得日と元データ更新時刻は detail-place-data.js のメタデータに記録。
+同梱スナップショットであり最新の行政区画・住所を保証しない。
+アプリ独自の優先表示フラグを主要都市・著名な地区に付与。
+同名の地区は対象都市の周辺に限る。元データ提供者による知名度の評価ではない。
+再生成: python tools/build-detail-place-labels.py
+取得キャッシュ: D:\_codex\Win_JapanMap\PlaceNames
+--seed-cache で指定した既存キャッシュは読み取り専用で再利用可能。

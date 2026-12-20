@@ -79,26 +79,39 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
         {
             ct.ThrowIfCancellationRequested();
             if (current != session) throw new OperationCanceledException();
-            if (order.Count >= 96) cache.Remove(order.Dequeue());
+            if (order.Count >= 128) cache.Remove(order.Dequeue());
             cache.Add(key, tile);
             order.Enqueue(key);
         }
         return tile;
     }
 
-    private async Task<(float[] Heights, byte[] Pixels, int MapsMissing, int DemMissing)> LayerAsync(TerrainView view, CancellationToken token)
+    internal async Task Preload(TerrainView view,CancellationToken token)
+    {
+        await gate.WaitAsync(token);
+        try
+        {
+            await LayerAsync(view,token);
+            await LayerAsync(view with {Zoom=TerrainExtent.MiddleLevel(view.Level)},token,TerrainExtent.MiddleSize(view.Level));
+            await LayerAsync(view with {Zoom=TerrainExtent.ParentLevel(view.Level)},token,TerrainExtent.ParentSize(view.Level));
+        }
+        finally{gate.Release();}
+    }
+
+    private async Task<(float[] Heights, byte[] Pixels, int MapsMissing, int DemMissing)> LayerAsync(TerrainView view, CancellationToken token,int size=Size)
     {
         var (left, top) = view.Origin();
-        var heights = new float[Size * Size];
+        left-=(size-Size)/2;top-=(size-Size)/2;
+        var heights = new float[size * size];
         var pixels = new byte[heights.Length * 4];
-        if (top < 0 || top + Size > (256 << view.Level))
+        if (top < 0 || top + size > (256 << view.Level))
             for (int i = 0; i < pixels.Length; i += 4)
             {
                 pixels[i] = 130; pixels[i+1] = 171; pixels[i+2] = 202; pixels[i+3] = 255;
             }
-        var tiles = (from x in Enumerable.Range(left >> 8, 4)
-                     from y in Enumerable.Range(top >> 8, 4)
-                     where y >= 0 && y < (1 << view.Level) && x*256 < left+Size && y*256 < top+Size select (x,y)).ToArray();
+        var tiles = (from x in Enumerable.Range(left >> 8, size/256+1)
+                     from y in Enumerable.Range(top >> 8, size/256+1)
+                     where y >= 0 && y < (1 << view.Level) && x*256 < left+size && y*256 < top+size select (x,y)).ToArray();
         int maps = 0, dems = 0;
         await Parallel.ForEachAsync(tiles, new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = token },
             async (xy, ct) =>
@@ -109,10 +122,10 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
                 if (tile.MissingMap) Interlocked.Increment(ref maps);
                 if (tile.MissingDem) Interlocked.Increment(ref dems);
                 int dx = x*256 - left, dy = y*256 - top;
-                int start = Math.Max(0, dx), length = Math.Min(Size, dx+256) - start;
-                for (int row = Math.Max(0,dy); row < Math.Min(Size,dy+256); row++)
+                int start = Math.Max(0, dx), length = Math.Min(size, dx+256) - start;
+                for (int row = Math.Max(0,dy); row < Math.Min(size,dy+256); row++)
                 {
-                    int src = (row-dy)*256 + start-dx, dest = row*Size + start;
+                    int src = (row-dy)*256 + start-dx, dest = row*size + start;
                     Array.Copy(tile.Height, src, heights, dest, length);
                     Array.Copy(tile.Color, src*4, pixels, dest*4, length*4);
                 }
@@ -127,17 +140,21 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
         {
             var parent = view with { Zoom = TerrainExtent.ParentLevel(view.Level) };
             var near = await LayerAsync(view, token);
-            var middle = view with { Zoom = Math.Max(2,view.Level-3) };
-            var mid = await LayerAsync(middle,token);
+            var middle = view with { Zoom = TerrainExtent.MiddleLevel(view.Level) };
+            int middleSize=TerrainExtent.MiddleSize(view.Level);
+            var mid = await LayerAsync(middle,token,middleSize);
             bool extend=parent.Level!=middle.Level;
-            var far = extend ? await LayerAsync(parent,token) : mid;
+            int farSize=TerrainExtent.ParentSize(view.Level);
+            var far = extend ? await LayerAsync(parent,token,farSize) : mid;
             var (mx,my)=middle.Origin();
+            mx-=(middleSize-Size)/2;my-=(middleSize-Size)/2;
             int middleShift=view.Level-middle.Level;
             const int width = TerrainExtent.Width;
             var heights = new float[width * width];
             var pixels = new byte[width * width * 4];
             var (left, top) = view.Origin();
             var (px, py) = parent.Origin();
+            px-=(farSize-Size)/2;py-=(farSize-Size)/2;
             int shift = view.Level - parent.Level;
             for (int y = 0; y < width; y++)
             {
@@ -148,11 +165,11 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
                 {
                     int sx = TerrainExtent.Sample(x, view.Level);
                     int fx = ((left + sx) >> shift) - px;
-                    int dest = y * width + x, coarse = fy * Size + fx;
+                    int dest = y * width + x, coarse = fy * farSize + fx;
                     int ix=((left+sx)>>middleShift)-mx;
                     int iy=((top+sy)>>middleShift)-my;
-                    float blend=extend?Math.Clamp(Math.Min(Math.Min(ix,iy),Size-1-Math.Max(ix,iy))/40f,0,1):0;
-                    int midIndex=blend>0?iy*Size+ix:0;
+                    float blend=extend?Math.Clamp(Math.Min(Math.Min(ix,iy),middleSize-1-Math.Max(ix,iy))/40f,0,1):0;
+                    int midIndex=blend>0?iy*middleSize+ix:0;
                     float baseHeight=float.Lerp(far.Heights[coarse],mid.Heights[midIndex],blend);
                     int edge = Math.Min(Math.Min(sx, sy), Size - 1 - Math.Max(sx, sy));
                     if (edge < 0)

@@ -18,6 +18,7 @@ public sealed partial class TileRenderer
     public long AircraftPaletteBytes => terrain?.AircraftPaletteBytes ?? 0;
     public long AircraftBatchBuilds => terrain?.AircraftBatchBuilds ?? 0;
     public bool IsInterpolating(double seconds) => MovingInstances > 0 && motion.Elapsed(seconds) < motion.Duration;
+    public AircraftPose? SampleAircraft(string key,double seconds)=>motion.Sample(key,seconds);
     public void UpdateAircraft(AircraftPose[] snapshot) => motion.Replace(snapshot, 0, 0);
     public void TransitionAircraft(AircraftPose[] snapshot, double seconds, double interval)
         => motion.Replace(snapshot, seconds, interval);
@@ -26,11 +27,11 @@ public sealed partial class TileRenderer
 internal sealed partial class TerrainPass
 {
     private const string AircraftShader = """
-        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; }
+        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 gain; float4 night; float4 spread; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; }
         cbuffer MotionData : register(b1) { float4 poses[384]; }
         cbuffer Paint : register(b2) { float4 colors[896]; }
         Texture2D<float4> mesh : register(t2);
-        struct V { float4 pos:SV_Position; float3 local:POSITION; float3 color:COLOR; };
+        struct V { float4 pos:SV_Position; float3 local:POSITION; float3 color:COLOR; float opacity:TEXCOORD0; };
         V VS(uint id:SV_VertexID, uint instance:SV_InstanceID) {
             uint start = instance * 3;
             float4 a = poses[start], b = poses[start+1], angles = poses[start+2];
@@ -43,12 +44,32 @@ internal sealed partial class TerrainPass
             V v;
             v.local = float3(right*p.x + dir*p.z, p.y) * center.w;
             v.pos = mul(float4(center.xyz + v.local, 1), vp);
+            v.opacity=angles.w;
             v.color = colors[instance * 7 + (uint)p.w].rgb;
             return v;
         }
+        V VSOutline(uint id:SV_VertexID,uint instance:SV_InstanceID) {
+            V v=VS(id,instance);
+            uint start=instance*3;
+            float4 a=poses[start], b=poses[start+1], angles=poses[start+2];
+            float4 center=mul(float4(lerp(a,b,saturate(settings.w*angles.z)).xyz,1),vp);
+            float2 screen=float2(spread.w,abs(settings.z));
+            float2 delta=(v.pos.xy/v.pos.w-center.xy/center.w)*screen;
+            v.pos.xy+=normalize(delta+float2(.00001,0))*1.6/screen*v.pos.w;
+            v.pos.z-=.000002*v.pos.w;
+            return v;
+        }
+        float4 PSMask(V v):SV_Target {return 0;}
+        float4 PSOutline(V v):SV_Target {
+            return float4(.48,.485,.5,saturate(v.opacity/.68));
+        }
+        float4 PSShadow(V v):SV_Target {
+            return float4(0,0,0,saturate(v.opacity));
+        }
         float4 PS(V v):SV_Target {
+            clip(v.opacity-frac(dot(floor(v.pos.xy),float2(.75487766,.56984029)))-.0001);
             float3 n = normalize(cross(ddy(v.local),ddx(v.local)));
-            float light = .72 + .28 * abs(dot(n, normalize(float3(-.4,.3,.85))));
+            float light = sunLight.w * (.65 + .35 * abs(dot(n, normalize(sunLight.xyz))));
             return float4(v.color * light, settings.z > 0 ? 253.0/255.0 : 1);
         }
         """;
@@ -75,6 +96,22 @@ internal sealed partial class TerrainPass
     private ID3D11VertexShader terrainVs = null!, aircraftVs = null!;
     private ID3D11PixelShader terrainPs = null!, aircraftPs = null!;
     private TerrainMesh surface = null!;
+    private ID3D11VertexShader outlineVs=null!;
+    private ID3D11PixelShader outlinePs=null!, aircraftShadowPs=null!, aircraftMaskPs=null!;
+    private ID3D11DepthStencilState aircraftMaskDepth=null!, aircraftOutlineDepth=null!;
+    private ID3D11BlendState aircraftMaskBlend=null!, aircraftShadowBlend=null!;
+    private ID3D11DepthStencilState aircraftShadowDepth=null!;
+    private readonly Dictionary<AircraftGeometry,AircraftGeometry> flattenedShadows=new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<AircraftGeometry> shadowShapes=new(ReferenceEqualityComparer.Instance);
+    private static readonly Vector4[] shadowPalette=new Vector4[7];
+    private AircraftGeometry ShadowGeometry(AircraftGeometry model)
+    {
+        if(flattenedShadows.TryGetValue(model,out var shadow))return shadow;
+        shadow=new(model.Triangles.Select(v=>v with{Y=0}).ToArray(),model.Length,0);
+        flattenedShadows.Add(model,shadow);
+        shadowShapes.Add(shadow);
+        return shadow;
+    }
     private readonly Dictionary<AircraftGeometry, ModelBatch> models = new(ReferenceEqualityComparer.Instance);
     private int revision = -1;
     private Matrix4x4 lastCamera;
@@ -94,11 +131,35 @@ internal sealed partial class TerrainPass
     private void DrawAircraft(Matrix4x4 matrix, float scale)
     {
         AircraftInstances = AircraftDrawCalls = 0;
-        if (Motion.Segments.Count == 0) { MovingInstances = 0; ResetOverlays(); return; }
+        if (Motion.Segments.Count == 0 && places.Count == 0) { MovingInstances = 0; ResetOverlays(); return; }
         if (aircraftVs == null)
         {
             aircraftVs = Keep(device.CreateVertexShader(Compiler.Compile(AircraftShader, "VS", "Aircraft", "vs_5_0").Span));
             aircraftPs = Keep(device.CreatePixelShader(Compiler.Compile(AircraftShader, "PS", "Aircraft", "ps_5_0").Span));
+            outlineVs=Keep(device.CreateVertexShader(Compiler.Compile(AircraftShader,"VSOutline","Aircraft","vs_5_0").Span));
+            outlinePs=Keep(device.CreatePixelShader(Compiler.Compile(AircraftShader,"PSOutline","Aircraft","ps_5_0").Span));
+            aircraftShadowPs=Keep(device.CreatePixelShader(Compiler.Compile(AircraftShader,"PSShadow","Aircraft","ps_5_0").Span));
+            aircraftMaskPs=Keep(device.CreatePixelShader(Compiler.Compile(AircraftShader,"PSMask","Aircraft","ps_5_0").Span));
+            var maskOp=new DepthStencilOperationDescription(StencilOperation.Keep,StencilOperation.Keep,StencilOperation.Replace,ComparisonFunction.Always);
+            var outlineOp=new DepthStencilOperationDescription(StencilOperation.Keep,StencilOperation.Keep,StencilOperation.Keep,ComparisonFunction.Equal);
+            aircraftMaskDepth=Keep(device.CreateDepthStencilState(new DepthStencilDescription{
+                DepthEnable=true,DepthWriteMask=DepthWriteMask.Zero,DepthFunc=ComparisonFunction.LessEqual,
+                StencilEnable=true,StencilReadMask=255,StencilWriteMask=255,FrontFace=maskOp,BackFace=maskOp}));
+            aircraftOutlineDepth=Keep(device.CreateDepthStencilState(new DepthStencilDescription{
+                DepthEnable=true,DepthWriteMask=DepthWriteMask.Zero,DepthFunc=ComparisonFunction.LessEqual,
+                StencilEnable=true,StencilReadMask=255,StencilWriteMask=0,FrontFace=outlineOp,BackFace=outlineOp}));
+            var maskBlend=BlendDescription.Opaque;
+            maskBlend.RenderTarget[0].RenderTargetWriteMask=ColorWriteEnable.None;
+            aircraftMaskBlend=Keep(device.CreateBlendState(maskBlend));
+            var shadowBlend=BlendDescription.AlphaBlend;
+            shadowBlend.RenderTarget[0].RenderTargetWriteMask=ColorWriteEnable.Red|ColorWriteEnable.Green|ColorWriteEnable.Blue;
+            aircraftShadowBlend=Keep(device.CreateBlendState(shadowBlend));
+            // Each flattened silhouette blends once, even where its original mesh
+            // contains overlapping triangles. Increment marks this pixel for the outline.
+            var shadowOp=new DepthStencilOperationDescription(StencilOperation.Keep,StencilOperation.Keep,StencilOperation.IncrementSaturate,ComparisonFunction.Equal);
+            aircraftShadowDepth=Keep(device.CreateDepthStencilState(new DepthStencilDescription{
+                DepthEnable=true,DepthWriteMask=DepthWriteMask.Zero,DepthFunc=ComparisonFunction.LessEqual,
+                StencilEnable=true,StencilReadMask=255,StencilWriteMask=255,FrontFace=shadowOp,BackFace=shadowOp}));
         }
         if (dirtyAircraft || revision != Motion.Revision || lastCamera != matrix || lastScale != scale)
         {
@@ -109,23 +170,44 @@ internal sealed partial class TerrainPass
             dirtyAircraft = false;
             AircraftBatchBuilds++;
         }
-        Paint(tracks,true);
-        dc.VSSetShader(aircraftVs);
-        dc.PSSetShader(aircraftPs);
-        foreach (var model in models.Values)
+        void DrawModels(bool shadows,bool outline,bool mask=false)
         {
-            if (model.Count == 0) continue;
-            dc.VSSetShaderResource(2, model.Vertices);
-            for (int i = 0; i * Capacity < model.Count; i++)
+            dc.VSSetShader(outline?outlineVs:aircraftVs);
+            dc.PSSetShader(mask?aircraftMaskPs:outline?outlinePs:shadows?aircraftShadowPs:aircraftPs);
+            foreach(var (geometry,model) in models)
             {
-                var page = model.Pages[i];
-                dc.VSSetConstantBuffer(1, page.Poses);
-                dc.VSSetConstantBuffer(2, page.Colors);
-                dc.DrawInstanced(model.VertexCount, (uint)page.Count, 0, 0);
-                AircraftInstances += page.Count;
-                AircraftDrawCalls++;
+                if(model.Count==0 || shadowShapes.Contains(geometry)!=shadows)continue;
+                dc.VSSetShaderResource(2,model.Vertices);
+                for(int i=0;i*Capacity<model.Count;i++)
+                {
+                    var page=model.Pages[i];
+                    dc.VSSetConstantBuffer(1,page.Poses);
+                    dc.VSSetConstantBuffer(2,page.Colors);
+                    dc.DrawInstanced(model.VertexCount,(uint)page.Count,0,0);
+                    if(!shadows&&!outline&&!mask)AircraftInstances+=page.Count;
+                    AircraftDrawCalls++;
+                }
             }
         }
+        dc.OMSetBlendState(aircraftShadowBlend);
+        dc.OMSetDepthStencilState(aircraftShadowDepth,0);
+        DrawModels(true,false);
+        dc.OMSetBlendState(null);
+        dc.OMSetDepthStencilState(null,0);
+        Paint(tracks,true);
+        DrawModels(false,false);
+        // Mark the full visible silhouettes before adding an outline. Dithered holes
+        // in translucent aircraft and ground shadows must not expose white pixels.
+        dc.OMSetBlendState(aircraftMaskBlend);
+        dc.OMSetDepthStencilState(aircraftMaskDepth,1);
+        DrawModels(true,false,true);
+        DrawModels(false,false,true);
+        dc.OMSetBlendState(null);
+        dc.OMSetBlendState(aircraftShadowBlend);
+        dc.OMSetDepthStencilState(aircraftOutlineDepth,0);
+        DrawModels(true,true);
+        dc.OMSetDepthStencilState(null,0);
+        dc.OMSetBlendState(null);
         Paint(lamps,true);
         Paint(text,false);
     }
@@ -212,13 +294,20 @@ internal sealed partial class TerrainPass
                 if (!Project(a, out start, out clipA)) { start = end; clipA = clipB; }
             }
             if (!valid || Outside(clipA, clipB)) continue;
+            var cameraEye=new Vector3(constants[9].X,constants[9].Y,constants[9].Z);
+            float distance=Vector3.Distance(new Vector3(end.X,end.Y,end.Z),cameraEye);
+            float opacity=1-FlightLighting.Smooth((distance-Style.AircraftFadeStartMetres)/
+                Math.Max(1000,Style.AircraftFadeEndMetres-Style.AircraftFadeStartMetres));
+            if(opacity<=0)continue;
             var turn = AircraftSegment.Turn(a.TrackDegrees, b.TrackDegrees);
             bool changes = start != end || turn != 0;
             if (changes && rate > 0) MovingInstances++;
             var angles = new Vector4((float)(a.TrackDegrees * Math.PI / 180), (float)(turn * Math.PI / 180),
-                changes ? rate : 0, 0);
+                changes ? rate : 0, opacity);
             if (b.Decoration is { } info)
             {
+                info=info with {Opacity=info.Opacity*opacity};
+                b=b with {Decoration=info};
                 if (Style.Trails)
                 {
                     Trail(info.History,b,start,end,angles.Z,true);
@@ -230,8 +319,19 @@ internal sealed partial class TerrainPass
                 if (info.LabelOnly) continue;
                 if (Style.Lights && Style.Models) AddLights(info,start,end,angles,b.Model.Length);
             }
-            if (Style.Models) AddInstance(b.Model, start, end, angles, b.Palette);
+            if (Style.Models)
+            {
+                if(Style.GroundShadows && Project(b with{Ground=true,HeightMetres=0,Model=ShadowGeometry(b.Model)},out var shadowEnd,out _))
+                {
+                    var shadowStart=shadowEnd;
+                    if(Project(a with{Ground=true,HeightMetres=0,Model=ShadowGeometry(b.Model)},out var from,out _))shadowStart=from;
+                    shadowStart.W=start.W*.9f;shadowEnd.W=end.W*.9f;
+                    AddInstance(ShadowGeometry(b.Model),shadowStart,shadowEnd,angles with{W=opacity*.68f},shadowPalette);
+                }
+                AddInstance(b.Model,start,end,angles,b.Palette);
+            }
         }
+        AddPlaces(matrix,scale);
         UploadOverlays();
         foreach (var model in models.Values)
         for (int index = 0; index * Capacity < model.Count; index++)

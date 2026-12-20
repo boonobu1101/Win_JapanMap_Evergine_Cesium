@@ -19,18 +19,19 @@ public sealed partial class TileRenderer
 internal sealed partial class TerrainPass
 {
     private const string BuildingShader="""
-        cbuffer Camera:register(b0){row_major float4x4 vp;float4 settings;float4 sky;float4 tone;float4 night;float4 effects;float4 eye;}
+        cbuffer Camera:register(b0){row_major float4x4 vp;float4 settings;float4 sky;float4 tone;float4 night;float4 effects;float4 eye;float4 detail;float4 layers;float4 shadow;float4 balance;float4 sunLight;float4 options;}
         cbuffer Origin:register(b4){float4 origin;}
         Texture2D<float4> vertices:register(t5);
         Texture2D<float4> image:register(t6);
         SamplerState repeatSampler:register(s1);
-        struct V {float4 p:SV_Position;float3 color:COLOR;float3 uv:TEXCOORD0;float3 local:TEXCOORD1;float3 emission:TEXCOORD2;};
+        struct V {float4 p:SV_Position;float3 color:COLOR;float3 uv:TEXCOORD0;float3 local:TEXCOORD1;float3 emission:TEXCOORD2; nointerpolation float feature:TEXCOORD3;};
         V VS(uint id:SV_VertexID){
             uint2 at=uint2(id*2%1024,id/512);
             float4 a=vertices.Load(int3(at,0));
             V o;
             float4 props=vertices.Load(int3(at+uint2(1,0),0));
             o.uv=props.xyz;
+            o.feature=props.w;
             o.local=a.xyz;
             uint lamp=(uint)props.w;
             o.emission=float3(lamp>>16,(lamp>>8)&255,lamp&255)/255.;
@@ -41,16 +42,95 @@ internal sealed partial class TerrainPass
             o.p=mul(float4(world,1),vp);
             return o;
         }
+        // Port of the old ota-scenery.js facade shader. Geometry remains unchanged.
+        float WardRandom(float2 cell) {
+            float3 h=frac(cell.xyx*float3(.1031,.11369,.13787));
+            h+=dot(h,h.yzx+19.19);
+            return frac((h.x+h.y)*h.z);
+        }
+        void WardFacade(V v,float3 n,float range,out float3 color,out float3 emission) {
+            float3 p=v.local;
+            float detailWeight=1-smoothstep(380,2600,range);
+            float seed=WardRandom(float2(v.feature,21.7));
+            float toneSeed=WardRandom(float2(v.feature,12.4));
+            // Use height above the building foundation, independent of terrain height.
+            float elevation=max(0,v.uv.x*2);
+            float office=smoothstep(43,78,elevation);
+            bool depot=office<.05 && seed<.17;
+            float2 roofUV=p.xy/float2(.94,7.4);
+            float2 roofAA=min(fwidth(roofUV),.4);
+            float2 tangent=normalize(float2(-n.y,n.x)+.00001);
+            float2 uv=float2(dot(p.xy,tangent)/(depot?4.8:2.3+seed*.65),
+                (p.z-v.uv.y)/(depot?5.6:3.05+toneSeed*.36));
+            uv.x+=seed*7;
+            float2 footprint=fwidth(uv);
+            float resolved=1-smoothstep(.30,.92,max(footprint.x,footprint.y));
+            float2 aa=clamp(footprint*.52,.002,.45);
+            emission=0;
+            if(abs(n.z)>.65) {
+                float3 slate=lerp(float3(.09,.125,.17),float3(.32,.355,.38),seed);
+                float3 concrete=lerp(float3(.38,.40,.42),float3(.78,.76,.70),seed);
+                color=lerp(slate,concrete,depot?.85:smoothstep(.40,.62,toneSeed));
+                if(!depot && toneSeed<.09)color=lerp(color,float3(.34,.155,.11),.58);
+                float2 seam=smoothstep(.435-roofAA,.48+roofAA,abs(frac(roofUV)-.5));
+                color*=1-detailWeight*.23*max(seam.x,seam.y);
+                color*=1+.035*detailWeight*(WardRandom(floor(p.xy/3))-.5);
+            } else {
+                float3 paint=lerp(float3(.38,.405,.435),float3(.88,.86,.79),seed);
+                if(toneSeed<.19)paint*=float3(1,.78,.63);
+                if(depot)paint=lerp(paint,float3(.78,.81,.82),.56);
+                float2 edge=abs(frac(uv)-.5);
+                float2 paneSize=lerp(float2(.31,depot?.105:.255),float2(.44,.365),office);
+                float2 glass=1-smoothstep(paneSize-aa,paneSize+aa,edge);
+                float coverage=4*paneSize.x*paneSize.y;
+                float pane=lerp(coverage,glass.x*glass.y,resolved);
+                float mullion=(1-smoothstep(.009,.024+aa.x,edge.x))*detailWeight;
+                float lintel=smoothstep(.38-aa.y,.45+aa.y,edge.y);
+                float3 towardCamera=normalize(eye.xyz-origin.xyz-p);
+                float3 reflection=reflect(-towardCamera,dot(n,towardCamera)>=0?n:-n);
+                float skyReflection=smoothstep(-.2,.42,reflection.z);
+                float3 tint=lerp(float3(.055,.093,.14),float3(.25,.39,.50),skyReflection);
+                float room=WardRandom(floor(uv)+floor(seed*113));
+                tint*=.8+.38*room;
+                color=lerp(paint,tint,pane*(1-.50*mullion));
+                color*=1-.23*lintel*detailWeight;
+                color*=lerp(.64,.93,smoothstep(36,68,elevation));
+                float on=smoothstep(.55,.60,room);
+                float cluster=WardRandom(floor(uv/float2(4,2))+floor(seed*57));
+                float intensity=(.22+.60*room)*lerp(.23,1,smoothstep(.18,.45,cluster));
+                float3 bulb=lerp(float3(1,.65,.34),float3(.78,.9,1),depot?.95:.22*seed+.62*office);
+                emission=bulb*lerp(.085,on*intensity,resolved)*pane*(1-.66*mullion);
+                // Integrate lit floors at long range to avoid shimmering subpixel windows.
+                float farMix=smoothstep(1800,5400,range);
+                float band=.5+.5*cos(uv.y*1.57+6.28*seed);
+                band=lerp(band,.5,smoothstep(.65,2,footprint.y));
+                float occupancy=lerp(.22,1.65,toneSeed)*(.28+1.44*band);
+                float2 block=uv/float2(7,4)+float2(seed,toneSeed);
+                float2 cell=floor(block), blend=smoothstep(.28,.72,frac(block));
+                float row=lerp(WardRandom(cell),WardRandom(cell+float2(1,0)),blend.x);
+                float nextRow=lerp(WardRandom(cell+float2(0,1)),WardRandom(cell+1),blend.x);
+                float group=lerp(row,nextRow,blend.y);
+                float contrast=1-smoothstep(2,6,max(footprint.x,footprint.y));
+                occupancy*=lerp(1,.15+2.05*smoothstep(.24,.76,group),contrast);
+                float3 farBulb=lerp(bulb,float3(1,.66,.32),.55*seed);
+                emission=lerp(emission,farBulb*coverage*occupancy*lerp(.12,.29,office),farMix);
+                emission*=(1-.32*smoothstep(1200,11000,range))*(1-smoothstep(12000,32000,range));
+                emission*=sky.w*night.z*options.y;
+            }
+            float roof=smoothstep(.60,.72,abs(n.z));
+            float3 finish=lerp(float3(.74,.77,.79),float3(.64,.70,.74),roof);
+            finish*=lerp(1,lerp(.58,.74,smoothstep(-.08,.34,sunLight.z)),roof);
+            color*=finish*(.76+.24*abs(dot(n,normalize(sunLight.xyz))));
+        }
         float4 PS(V v):SV_Target{
             float3 base=v.color;
             if(v.uv.z>.5) base*=image.SampleLevel(repeatSampler,v.uv.xy,0).rgb;
             float3 n=normalize(cross(ddx(v.local),ddy(v.local)));
-            float range=v.p.w>0 ? rcp(v.p.w):30000;
+            float range=length(origin.xyz+v.local-eye.xyz);
             float wall=1-smoothstep(.25,.85,abs(n.z));
             float3 radiance=0;
             if(v.uv.z<-.5){
-                // PLATEAU roofs and walls retain their own face normals even at shared corners.
-                base*=.55+.45*abs(dot(n,float3(-.36,.45,.81)));
+                WardFacade(v,n,range,base,radiance);
             }else{
                 float grazing=pow(1-saturate(abs(dot(n,normalize(eye.xyz-origin.xyz-v.local)))),3);
                 base+=float3(.12,.2,.27)*(.22+grazing)*wall*smoothstep(.16,.48,base.b-base.r*.5)*(1-sky.w);
@@ -90,7 +170,7 @@ internal sealed partial class TerrainPass
     private void SetBuildings(TerrainMesh mesh,bool append=false)
     {
         var required=mesh.Scenery.Select(m=>m.Id).ToHashSet();
-        if(!append)shadowDirty=true;
+        if(!append || mesh.Scenery.Any(m=>m.CastShadow))shadowDirty=true;
         if(!append)foreach(var key in buildings.Keys.Where(k=>!required.Contains(k)).ToArray()){
             buildings[key].Dispose();buildings.Remove(key);
         }

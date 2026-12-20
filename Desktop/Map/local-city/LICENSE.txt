@@ -1,0 +1,11 @@
+空港周辺建物データ
+RJAA: © OpenStreetMap contributors, ODbL 1.0
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+旧版開発時に保存した RJAA.osm を使用（140.369,35.750,140.401,35.783）。専用空港モデルの外形を除外し、高さ・階数から屋根と壁を生成。
+高さ属性のない建物は推定値。
+RJBB: 国土交通省 Project PLATEAU 3D都市モデル（岸和田市2024年・和泉市2023年・忠岡町2020年、旧版で取得のCityGML）
+https://www.mlit.go.jp/plateau/
+https://docs.plateauview.mlit.go.jp/datasets/citygml/
+LOD1地表面外形と高さを抽出し、GPU用に再構成。内側の穴、屋根詳細、テクスチャは含まない。
+作成方法: tools/build-local-airport-city.py

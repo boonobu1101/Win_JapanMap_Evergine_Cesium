@@ -1,0 +1,27 @@
+ランドマーク・地形・交通名データの出典
+
+国土地理院最適化ベクトルタイル
+https://github.com/gsi-cyberjapan/optimal_bvmap
+https://maps.gsi.go.jp/development/ichiran.html
+国土地理院コンテンツ利用規約:
+https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html
+
+加工内容: 日本全国（緯度20～46度・経度122～154度）の
+ズーム11の注記(Anno)から、名称・座標・分類を抽出。
+山、川、湖沼、自然地形、史跡、公園、ダム、塔、空港、著名な建物等を対象とする。
+交通名は道路名(411)のうち高速・自動車道・有料道路等、鉄道名称(421)、駅名(422)。
+鉄道名称には路線名のほか「京浜急行」「阪神電鉄」「東京モノレール」等の
+電車・鉄道の名称も含む。走行中の個別列車の位置を表すデータではない。
+線状の注記は中央の位置を使用し、緯度経度0.25度の索引に分割。
+施設・地形の全件を網羅するものではなく、この縮尺に収録された注記を使用。
+出典の表示位置に基づくラベルであり、施設入口や山頂の精密測位には使わない。
+代表的な名所・山・湖・川・交通名にアプリ独自の優先表示フラグを付与。
+国土地理院による知名度の評価ではない。
+取得日時・元データのLast-Modified/ETagはdetail-landmark-data.jsに記録。
+
+分類コード:
+https://maps.gsi.go.jp/help/pdf/vector/optbv_featurecodes.pdf
+再生成: python tools/build-detail-landmark-labels.py
+取得キャッシュ: D:\_codex\Win_JapanMap\PlaceNames\gsi-landmarks
+生成用ライブラリのみD:\_codex\Win_JapanMap\PlaceNames\python-packagesに配置。
+--seed-cache / --packages で指定した既存データは読み取り専用で再利用可能。

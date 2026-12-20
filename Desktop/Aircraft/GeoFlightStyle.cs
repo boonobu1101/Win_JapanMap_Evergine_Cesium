@@ -17,6 +17,12 @@ internal sealed partial class GeoAircraftAdapter
             AircraftSize=(float)(airport?app.AirportAircraftSize:app.WideAircraftSize),
             GroundSize=(float)(airport?app.AirportGroundAircraftSize:app.WideGroundAircraftSize),
             FarPixels=(float)(airport?app.AirportAircraftFarSizePixels:app.WideAircraftFarSizePixels),
+            BatchGroundLights=DesktopApp.Scenery.AviationLightBatchEnableBit,
+            AircraftFadeStartMetres=(float)Math.Min(app.AircraftFadeStartKm,app.AircraftFadeEndKm-1)*1000,
+            AircraftFadeEndMetres=(float)app.AircraftFadeEndKm*1000,
+            BuildingWindows=DesktopApp.Scenery.Lighting,
+            GroundShadows=wide.GroundShadowsEnableBit,
+            HighPrecisionModels=wide.HighPrecisionPolygonsEnableBit,
             AltitudeLines=wide.AltitudeLinesEnableBit,
             AltitudeScale=(float)Math.Clamp(app.AltitudeScale,1,20),
             TerrainScale=app.TerrainVisible && (airport?app.EnableAirportGsiTerrain:app.EnableWideGsiTerrain)

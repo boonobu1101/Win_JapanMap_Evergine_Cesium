@@ -19,6 +19,7 @@ internal static class DesktopApp
     internal static uint RenderHeight=1440;
     internal static int Extra=26;
     internal static bool FineMap=true;
+    internal static HanedaScenerySettings Scenery=new();
     internal static string ResolutionPath=>Path.Combine(Root,"display-resolution.json");
     internal static uint RenderWidth=>RenderHeight*16/9;
     internal static string Map = "航空写真";
@@ -33,19 +34,21 @@ internal static class DesktopApp
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            foreach(var file in new[]{@"AirMap\settings.json",@"AirMap\settings_viewpoints.csv",@"AirMap\trajectory_patterns.csv","airport-tour.json","aircraft-display.json","haneda-scenery.json","display-resolution.json"})
+            foreach(var file in new[]{@"AirMap\settings.json",@"AirMap\settings_viewpoints.csv",@"AirMap\trajectory_patterns.csv","airport-tour.json","aircraft-display.json","haneda-scenery.json","plateau-lod.json","display-resolution.json"})
             {
                 var original=Path.Combine(@"D:\_codex\Win_JapanMap",file);
                 var target=Path.Combine(Root,file);
                 if(!File.Exists(target) && File.Exists(original)) File.Copy(original,target);
             }
-            // Always start with GSI imagery. Esri remains available in the map selector.`r`n            Map="航空写真";
+            // Always start with GSI imagery.
+            Map="航空写真";
+            Scenery=HanedaScenerySettings.Load(Path.Combine(Root,"haneda-scenery.json"));
             var resolution=ResolutionPath;
             if(File.Exists(resolution)){
                 using var json=System.Text.Json.JsonDocument.Parse(File.ReadAllText(resolution));
                 if(json.RootElement.TryGetProperty("HighResolution3DMapEnableBit",out var high))FineMap=high.GetBoolean();
                 if(json.RootElement.TryGetProperty("ExtraHeightPixels",out var extra))Extra=extra.GetInt32();
-                if(json.RootElement.TryGetProperty("Height",out var h))RenderHeight=Math.Clamp(h.GetUInt32(),720u,2160u);
+                if(json.RootElement.TryGetProperty("Height",out var h))RenderHeight=h.GetUInt32() is 1080u or 1440u or 2160u?h.GetUInt32():1440u;
             }
             var app=new Application();
             var window=new GeoPreview(false,Map is "航空写真" or "Bing",Map=="Esri",true,true);
@@ -115,13 +118,14 @@ internal sealed partial class GeoPreview
             info.Text=$"  {vm.StatusText}   {latest.Count}機   {vm.DataPlaybackStatus}";
             if(++ticks is 5 or 15 or 30 or 60) DesktopApp.Log($"live={vm.IsRunning} playback={vm.IsDataPlaying} aircraft={latest.Count} {wide.Summary} {detail!.Summary} {airport!.Summary}");
         };
-        ContentRendered+=async (_,_)=>{RefreshScene();timer.Start();await StartLive();};
+        ContentRendered+=async (_,_)=>{RefreshScene();timer.Start();await StartConfiguredDataSource();};
         Closing+=async (_,e)=>{
             if(allowClose)return;
             e.Cancel=true;
             if(stopping)return;
             stopping=true;
             timer.Stop();
+            tourTransition?.Cancel();wide.CancelPreload();
             settingsWindow?.Close();
             try {await Stop();Save();}
             catch(Exception ex){DesktopApp.Log(ex.ToString());}
@@ -130,6 +134,20 @@ internal sealed partial class GeoPreview
     }
 
     private IReadOnlyList<RenderedAircraft> latestInput=[];
+
+    private async Task StartConfiguredDataSource()
+    {
+        if(vm.Settings.ReplayInsteadOfFr24EnableBit)
+        {
+            var configuredPath=string.IsNullOrWhiteSpace(vm.Settings.DataPlaybackFile)
+                ?vm.Settings.DataRecordingFolder:vm.Settings.DataPlaybackFile;
+            DesktopApp.Log($"ReplayInsteadOfFr24 enabled; playback source={configuredPath}");
+            vm.PlayDataCommand.Execute(null);
+            return;
+        }
+
+        await StartLive();
+    }
     private async void Receive(IReadOnlyList<RenderedAircraft> frame)
     {
         if(stopping)return;
@@ -152,6 +170,11 @@ internal sealed partial class GeoPreview
     private void RefreshScene()=>QueueAircraft(latest,options,vm.Settings);
     private async Task StartLive()
     {
+        if(vm.Settings.ReplayInsteadOfFr24EnableBit)
+        {
+            vm.PlayDataCommand.Execute(null);
+            return;
+        }
         if(stopping||starting||vm.IsRunning)return;
         if(vm.IsDataPlaying)await Stop();
         int rev=++generation;
@@ -172,10 +195,14 @@ internal sealed partial class GeoPreview
     private void Save(){StorePlayback();vm.SaveSettings();options.Save(displayPath);tour.Save(tourPath);}
     private AirportTourShot? PlanNext()
     {
-        if(tour.FixedAirportEnableBit && !string.IsNullOrWhiteSpace(tour.AirportCodes)){
-            var target=AirportTourPlanner.NextSpecifiedAirport(tour.AirportCodes,lastAirport);
+        var targets=GetOrbitTargets();
+        bool airportCamera=AirportTourVisitCamera.HasAirportCamera(tour);
+        if(!airportCamera && !tour.AircraftOrbitEnableBit)return null;
+        var required=airportCamera?null:targets;
+        if(!string.IsNullOrWhiteSpace(tour.AirportCodes)){
+            var target=AirportTourPlanner.NextSpecifiedAirport(tour.AirportCodes,lastAirport,required);
             if(target==null){upcoming.Text="空港コードを確認してください";return null;}
-            return planner.PlanSpecifiedShot(target,tour,latest.Count,cycle,true);
+            return planner.PlanSpecifiedShot(target,tour,AirportTourPlanner.NearbyAircraftCount(target,latest,options.Wide.ShowGroundEnableBit,vm.Settings.MaxAgeSeconds),cycle,airportCamera);
         }
         return planner.Next(latest,tour.PrioritizeTraffic,tour.MinimumPitchDeg,tour.MaximumPitchDeg,
             tour.MinimumCameraDistanceMeters,tour.MaximumCameraDistanceMeters,
@@ -184,16 +211,40 @@ internal sealed partial class GeoPreview
             enableMajorAirportStandardView:tour.MajorAirportStandardViewEnableBit,
             enableMajorAirportPriority:tour.MajorAirportPriorityEnableBit,
             priorityRegionalAirportInterval:tour.MajorAirportPriorityRegionalInterval,
-            automaticSelectionIndex:cycle,zoomSettings:tour);
+            automaticSelectionIndex:cycle,requiredOrbitTargets:required,zoomSettings:airportCamera?tour:null);
     }
-    private void NextAirport()
+    private CancellationTokenSource? tourTransition;
+    private async void NextAirport()
     {
+        if(tourTransition!=null)return;
         var shot=planned??PlanNext();
         planned=null;
         if(shot==null){nextTour=DateTime.Now.AddSeconds(3);return;}
-        planner.CommitPlanned(shot);
-        cycle++;
-        ShowShot(shot);
+        using var transition=new CancellationTokenSource();
+        tourTransition=transition;
+        try
+        {
+            if(tour.PreloadEnableBit)await wide.WaitPreload(transition.Token);
+            if(tour.FadeOutBeforeCameraChangeEnableBit)await wide.FadeTo(1,tour.FadeSeconds,transition.Token);
+            planner.CommitPlanned(shot);
+            cycle++;
+            var intermission=tour.IntermissionViewpoints.Where(s=>!string.IsNullOrEmpty(s)).ToArray();
+            int slot=cycle%20==0 && intermission.Length>0?wide.IndexOfSlot(ViewpointGrid.ParseLabel(intermission[(cycle/20-1)%intermission.Length])):-1;
+            if(slot>=0)
+            {
+                ShowBookmark(slot);
+                nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
+            }
+            else ShowShot(shot);
+            if(tour.FadeOutBeforeCameraChangeEnableBit)
+            {
+                await wide.WaitDestination(transition.Token);
+                await wide.FadeTo(0,tour.FadeSeconds,transition.Token);
+                nextTour=DateTime.Now.AddSeconds(AirportTourPlanner.StayDurationSeconds(tour.StaySeconds,shot));
+            }
+        }
+        catch(OperationCanceledException){}
+        finally{wide.SetFade(0);tourTransition=null;}
     }
     private void Browse()
     {
@@ -221,7 +272,10 @@ internal sealed partial class GeoPreview
         scenery.HighResolution3DMapEnableBit=DesktopApp.FineMap;
         bool sceneryChanged=false;
         scenery.PropertyChanged+=(_,_)=>sceneryChanged=true;
-        w.Configure(options,tour,scenery);
+        var lodPath=Path.Combine(DesktopApp.Root,"plateau-lod.json");
+        var lod=PlateauLodSettings.Load(lodPath);
+        lod.PropertyChanged+=(_,_)=>sceneryChanged=true;
+        w.Configure(options,tour,scenery,lod,StartManualPlaneOrbit,StopManualPlaneOrbit);
         settingsWindow=w;
         w.Closed+=(_,_)=>{
             refresh.Stop();
@@ -236,7 +290,7 @@ internal sealed partial class GeoPreview
             }else if(mode.SelectedIndex==1)mode.SelectedIndex=0;
             Save();
             if(sceneryChanged || scenery.HighResolution3DMapEnableBit!=DesktopApp.FineMap){
-                if(sceneryChanged)scenery.Save(sceneryPath);
+                if(sceneryChanged){scenery.Save(sceneryPath);lod.Save(lodPath);DesktopApp.Scenery=scenery;}
                 if(scenery.HighResolution3DMapEnableBit!=DesktopApp.FineMap){
                     DesktopApp.FineMap=scenery.HighResolution3DMapEnableBit;
                     var cfg=System.Text.Json.Nodes.JsonNode.Parse(File.Exists(DesktopApp.ResolutionPath)

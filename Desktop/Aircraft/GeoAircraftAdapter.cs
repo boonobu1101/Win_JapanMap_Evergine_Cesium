@@ -2,12 +2,13 @@
 using System.Numerics;
 using CommonGeoRenderer;
 using Win_AirMap.Models;
+using Win_AirMap.Services;
 
 namespace Win_JapanMap.Aircraft;
 
 internal sealed partial class GeoAircraftAdapter
 {
-    private readonly Dictionary<(string Shape, bool Ground), AircraftGeometry> models = new();
+    private readonly Dictionary<(string Shape, bool Ground, bool HighPrecision), AircraftGeometry> models = new();
     private readonly Dictionary<AircraftVisualProfile, Vector4[]> palettes = new();
 
     private readonly record struct Identity(string Type, string Flight, string Registration, string Company,
@@ -43,10 +44,12 @@ internal sealed partial class GeoAircraftAdapter
             if (!double.IsFinite(feet)) continue;
             var p = Resolve(a, byType);
             if ((p.IsHelicopterLabelOnly && style?.Labels != true) || (a.IsGround && style?.Ground == false)) continue;
-            var key = (p.AircraftShapeKey, a.IsGround && !p.UsesAirliner3DModel);
+            var key = (p.AircraftShapeKey, false, style?.HighPrecisionModels ?? true);
             if (!models.TryGetValue(key, out var model))
-                models[key] = model = AircraftMeshFactory.NativeGeometry(key.Item1, key.Item2);
-            var v = p.VisualProfile;
+                models[key] = model = AircraftMeshFactory.NativeGeometry(key.Item1, key.Item2,key.Item3);
+            var v = a.IsGround && !p.UsesAirliner3DModel
+                ? AircraftMeshFactory.GetProfile(AirlineClassifier.Classify(a.Flight,a.CompanyText,false),false)
+                : p.VisualProfile;
             if (!palettes.TryGetValue(v, out var palette))
                 palettes[v] = palette = [Colour(v.FuselageColor), Colour(v.WingColor), Colour(v.TailColor),
                     Colour(v.AccentColor), Colour(v.LightColor), Colour("#081018"),

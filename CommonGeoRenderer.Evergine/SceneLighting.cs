@@ -8,6 +8,7 @@ public sealed partial class TileRenderer
 {
     public FlightStyle Style { get; set; } = new();
     public Func<char,GlyphBitmap>? Rasterize { get; set; }
+    public IReadOnlyList<MapPlace> Places {get;set;} = [];
     public DateTimeOffset? SolarTime { get; set; }
     public int Labels => terrain?.LabelCount ?? 0;
     public int Lights => terrain?.LightCount ?? 0;
@@ -59,6 +60,8 @@ internal sealed partial class TerrainPass
         float night = !style.Night ? 0 : force ? 1 : FlightLighting.Smooth((-.83-elevation)/5.17);
         float sky = force || style.Auto ? float.Lerp(style.NightSky,style.DaySky,sun) : style.Brightness;
         float gain = force || style.Auto ? float.Lerp(Math.Min(style.Gain,style.MinGain),style.Gain,sun) : style.Gain;
+        constants[15].Y=style.BuildingWindows?1:0;
+        constants[14] = new(sunDirection.X, sunDirection.Y, (float)Math.Max(.05,Math.Sin(elevation*Math.PI/180)),float.Lerp(.25f,1f,sun));
         constants[5] = new(Vector3.Clamp(style.Sky*sky,Vector3.Zero,Vector3.One),night);
         constants[6] = new(gain, style.Contrast,style.Saturation,1/Math.Max(.05f,style.Gamma));
         constants[7] = new(style.Darkness,style.City,style.Airport,style.Dimming);

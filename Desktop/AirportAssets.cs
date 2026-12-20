@@ -21,7 +21,7 @@ internal static class AirportAssets
         var path=Path.Combine(DesktopApp.Root,"haneda-scenery.json");
         var flags=File.Exists(path)?JsonSerializer.Deserialize<Dictionary<string,bool>>(File.ReadAllText(path)):null;
         bool On(string key)=>flags?.GetValueOrDefault(key,true)??true;
-        if(!On("EnableBit"))return [];
+
         var output=new List<SceneryMesh>();
         foreach(var (file,xy) in Sites.Value)
         {
@@ -30,7 +30,13 @@ internal static class AirportAssets
             string setting=id switch{"narita"=>"NaritaEnableBit","kansai"=>"KansaiEnableBit","jonan"=>"JonanEnableBit",
                 "sodegaura" or "kimitsu"=>"KisarazuEnableBit","aquabridge" or "umihotaru" or "kazenoto"=>"AquaLineEnableBit",
                 _=>char.ToUpperInvariant(id[0])+id[1..]};
+            if(file.StartsWith("haneda-",StringComparison.Ordinal) && id is not ("jonan" or "sodegaura" or "kimitsu" or "aquabridge" or "umihotaru" or "kazenoto") && !On("EnableBit"))continue;
             if(!On(setting))continue;
+            if(id is "narita" or "kansai"){
+                if(file.Contains("bridges")&&!On("Bridges"))continue;
+                if(file.Contains("tower")&&!On("Towers"))continue;
+                if(file.Contains("-t")&&!file.Contains("tower")&&!On("Terminals"))continue;
+            }
             var (e,n)=TerrainExtent.Offset(view,new(xy[0],xy[1],view.Level));
             if(Math.Max(Math.Abs(e),Math.Abs(n))>1500)continue;
             string local=Path.Combine(AppContext.BaseDirectory,"JapanMap",file);

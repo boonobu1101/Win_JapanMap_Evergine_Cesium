@@ -12,6 +12,8 @@ public sealed partial class TileRenderer
 {
     public void Refine(byte[] pixels,int x,int y)=>terrain?.Refine(pixels,x,y);
     public float LookUp {get;set;}
+    public float? FocusHeight {get;set;}
+    public float Fade {get;set;}
     private TerrainPass? terrain;
     public ReadOnlySpan<uint> VerifiedPixels => terrain?.Readback;
     public int EdgePixels => terrain?.EdgePixels ?? 0;
@@ -29,7 +31,8 @@ public sealed partial class TileRenderer
     {
         if (terrain == null || chain == null) throw new InvalidOperationException();
         terrain.Rasterize = Rasterize;
-        terrain.Aspect=Aspect;terrain.LookUp=LookUp;
+        terrain.SetPlaces(Places);
+        terrain.Aspect=Aspect;terrain.LookUp=LookUp;terrain.FocusHeight=FocusHeight;terrain.Fade=Fade;
         terrain.Configure(Style, SolarTime ?? DateTimeOffset.UtcNow, seconds);
         chain.InitFrame();
         var result = terrain.Draw(yaw, tilt, distance, scale, verify, east, north, seconds);
@@ -41,7 +44,7 @@ public sealed partial class TileRenderer
 internal sealed partial class TerrainPass : IDisposable
 {
     private const string Shader = """
-        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; }
+        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; }
         Texture2D<float4> points : register(t0);
         Texture2D<float4> lamps : register(t3);
         Texture2D<float4> photo : register(t1);
@@ -71,10 +74,10 @@ internal sealed partial class TerrainPass : IDisposable
         float4 PS(Vertex v):SV_Target {
             float3 n = normalize(cross(ddy(v.local),ddx(v.local)));
             if(n.z < 0) n = -n;
-            float light = .68 + .4 * saturate(dot(n,normalize(float3(-.55,.3,.8))));
+            float light = .68 + .4 * saturate(dot(n, normalize(sunLight.xyz)));
             float edge = max(abs(v.uv.x-.5),abs(v.uv.y-.5));
             float haze = smoothstep(.464,.495,edge);
-            float air = (1-exp(-length(v.local.xy)*.000009))*(1-.78*sky.w);
+            float air = (1-exp(-length(v.local.xy)*.0000025))*(1-.78*sky.w);
             haze=lerp(air,1,haze);
             float3 rgb = photo.Sample(linearClamp,v.uv).rgb;
             if(layers.x>0 && edge>.35){
@@ -126,6 +129,7 @@ internal sealed partial class TerrainPass : IDisposable
     private ID3D11DepthStencilView depth = null!;
     private uint size, width, height;
     internal float Aspect=1,LookUp;
+    internal float? FocusHeight;
     private ID3D11Texture2D positions = null!, imagery = null!;
     private float centerHeight, spacing;
 
@@ -161,7 +165,7 @@ internal sealed partial class TerrainPass : IDisposable
         SetBuildings(mesh);
         surface=mesh with{Scenery=[],Lamps=[],LampGround=[],Emission=null,MidPhoto=null,FarPhoto=null};
     }
-    private readonly Vector4[] constants = new Vector4[14];
+    private readonly Vector4[] constants = new Vector4[16];
 
     public void Setup(nint nativeDevice, nint swap, TerrainMesh mesh, byte[] pixels, uint side,uint rows)
     {
@@ -174,7 +178,7 @@ internal sealed partial class TerrainPass : IDisposable
         dc = Keep(device.ImmediateContext);
         back = Keep(chain.GetBuffer<ID3D11Texture2D>(0));
         target = Keep(device.CreateRenderTargetView(back));
-        var z = Keep(device.CreateTexture2D(new Texture2DDescription(Format.D32_Float, side, rows, 1, 1, BindFlags.DepthStencil)));
+        var z = Keep(device.CreateTexture2D(new Texture2DDescription(Format.D32_Float_S8X24_UInt, side, rows, 1, 1, BindFlags.DepthStencil)));
         depth = Keep(device.CreateDepthStencilView(z));
         constants[13]=Vector4.One;
         SetMetrics(mesh);
@@ -241,7 +245,7 @@ internal sealed partial class TerrainPass : IDisposable
     public int Draw(float yaw, float tilt, float distance, float scale, bool verify, int east = 0, int north = 0, double seconds = 0)
     {
         var grid = grids[distance > spacing * 760 ? 2 : distance > spacing * 550 ? 1 : 0];
-        var focus = new Vector3(east * spacing, north * spacing, centerHeight * scale);
+        var focus = new Vector3(east * spacing, north * spacing, FocusHeight ?? centerHeight * scale);
         var eye = focus + distance * new Vector3(MathF.Sin(yaw)*MathF.Cos(tilt),
             -MathF.Cos(yaw)*MathF.Cos(tilt), MathF.Sin(tilt));
         var direction = new Vector3(-MathF.Sin(yaw)*MathF.Cos(tilt-LookUp),MathF.Cos(yaw)*MathF.Cos(tilt-LookUp),-MathF.Sin(tilt-LookUp));
@@ -251,11 +255,12 @@ internal sealed partial class TerrainPass : IDisposable
         constants[4] = new(width, scale, verify ? height : -(float)height, (float)Motion.Elapsed(seconds));
         constants[9]=new(eye,(float)((seconds%1)*500));
         PrepareShadow();
+        constants[15].X=Fade;
         dc.UpdateSubresource(constants, camera);
         if(shadowDirty && constants[12].W>0)RenderShadow();
         dc.OMSetRenderTargets(target, depth);
         dc.ClearRenderTargetView(target, new Color4(constants[5].X,constants[5].Y,constants[5].Z,0));
-        dc.ClearDepthStencilView(depth, DepthStencilClearFlags.Depth, 1, 0);
+        dc.ClearDepthStencilView(depth, DepthStencilClearFlags.Depth | DepthStencilClearFlags.Stencil, 1, 0);
         dc.VSSetShader(terrainVs);
         dc.PSSetShader(terrainPs);
         dc.DrawIndexed(grid.Count, grid.Offset, 0);
@@ -265,6 +270,7 @@ internal sealed partial class TerrainPass : IDisposable
         DrawBuildings();
         if (constants[5].W>0) DrawGround();
         DrawAircraft(matrix, scale);
+        DrawFade();
         return verify ? ReadPixels(checkEdges: false) : 0;
     }
 

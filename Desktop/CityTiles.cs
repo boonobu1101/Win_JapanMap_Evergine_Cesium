@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using CommonGeoRenderer;
 using CommonGeoRenderer.Native;
+using Win_JapanMap.Settings;
 using Evergine.Bindings.Draco;
 
 namespace Win_JapanMap;
@@ -15,16 +16,16 @@ internal sealed partial class GeoPane
     private async void LoadCity(TerrainView target,int version,Vector4[] terrain)
     {
         cityRequest?.Cancel();
-        if(target.Level<11)return;
+        if(target.Level<9)return;
         using var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         cityRequest=request;
         try{
-            await Task.Delay(500,request.Token);
+            await Task.Delay(DesktopApp.Scenery.WardThrottleEnableBit?1000:500,request.Token);
             int count=0,triangles=0;
             await Task.Run(()=>CityTiles.Load(target,terrain,request.Token,async (mesh,n)=>{
                 await Dispatcher.InvokeAsync(()=>{
                     if(request.IsCancellationRequested || closed || version!=uploads || displayed?.Camera!=target.Camera)return;
-                    renderer.AddCity([mesh]);
+                    renderer.AddCity([mesh with{CastShadow=DesktopApp.Scenery.Shadows}]);
                     count+=n;
                     triangles+=mesh.Indices.Length/3;
                     drawPending=true;
@@ -39,7 +40,7 @@ internal sealed partial class GeoPane
     }
 }
 
-internal static class CityTiles
+internal static partial class CityTiles
 {
     private static readonly HttpClient http=new(){Timeout=TimeSpan.FromSeconds(12)};
     private static readonly string cache=Path.Combine(DesktopApp.Root,"Plateau");
@@ -47,7 +48,7 @@ internal static class CityTiles
         using var stream=typeof(CityTiles).Assembly.GetManifestResourceStream("Win_JapanMap.Data.wards.json")!;
         return JsonSerializer.Deserialize<Dictionary<string,double[]>>(stream)!;
     });
-    private sealed record Tile(string Code,Uri Link,double Distance);
+    private sealed record Tile(string Code,Uri Link,double Distance,double Longitude,double Latitude);
     private static async Task<byte[]> Fetch(string code,Uri uri,CancellationToken ct)
     {
         if(uri.Scheme!="https" || !(uri.Host=="api.plateauview.mlit.go.jp" || uri.Host.EndsWith(".reearth.io",StringComparison.OrdinalIgnoreCase)))
@@ -69,38 +70,52 @@ internal static class CityTiles
         var path=Path.Combine(DesktopApp.Root,"haneda-scenery.json");
         var config=File.Exists(path)?JsonSerializer.Deserialize<Dictionary<string,bool>>(File.ReadAllText(path)):null;
         bool Enabled(string key)=>config?.GetValueOrDefault(key,true)??true;
-        if(!Enabled("EnableBit"))return;
+
         Directory.CreateDirectory(cache);
         double Range(double a,double b,double c,double d)=>Math.Sqrt(
             Math.Pow((Math.Clamp(view.Longitude,a,c)-view.Longitude)*90000,2)+
             Math.Pow((Math.Clamp(view.Latitude,b,d)-view.Latitude)*111000,2));
+        var lod=PlateauLodSettings.Load(Path.Combine(DesktopApp.Root,"plateau-lod.json"));
         var candidates=new List<Tile>();
-        foreach(var (code,box) in wards.Value.OrderBy(p=>Range(p.Value[0],p.Value[1],p.Value[2],p.Value[3])).Take(4))
+        await LoadLocalAirports(view,terrain,ct,publish,Enabled);
+        foreach(var (code,box) in wards.Value.OrderBy(p=>Range(p.Value[0],p.Value[1],p.Value[2],p.Value[3])).Take(32))
         {
-            if(Range(box[0],box[1],box[2],box[3])>10000)break;
+            if(Range(box[0],box[1],box[2],box[3])>40000)break;
             if(!Enabled(code switch{"13111"=>"OtaEnableBit","13109"=>"ShinagawaEnableBit","12206"=>"KisarazuEnableBit",_=>code.StartsWith("14")?"KawasakiEnableBit":"TokyoEnableBit"}))continue;
             try{
-                var api=new Uri($"https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/{code}-bldg-lod1-latest/tileset.json");
-                using var catalog=JsonDocument.Parse(await Fetch(code,api,ct));
+                var baseUrl=$"https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/{code}-bldg-";
+                byte[]? catalogData=null;
+                var levels=lod.PlateauLod3EnableBit?new[]{"maxlod3","maxlod2","lod1"}:lod.PlateauLod2EnableBit?new[]{"maxlod2","lod1"}:new[]{"lod1"};
+                foreach(var level in levels)
+                {
+                    try{
+                        var responseData=await Fetch(code,new Uri(baseUrl+level+"-latest/tileset.json"),ct);
+                        using var probe=JsonDocument.Parse(responseData);
+                        if(!probe.RootElement.TryGetProperty("root",out _))continue;
+                        catalogData=responseData;break;
+                    }catch(Exception ex) when(!ct.IsCancellationRequested && ex is HttpRequestException or JsonException){}
+                }
+                if(catalogData==null)continue;
+                using var catalog=JsonDocument.Parse(catalogData);
                 var link=new Uri(catalog.RootElement.GetProperty("root").GetProperty("children")[0].GetProperty("content").GetProperty("uri").GetString()!);
                 using var tiles=JsonDocument.Parse(await Fetch(code,link,ct));
                 void Visit(JsonElement node){
                     var b=node.GetProperty("boundingVolume").GetProperty("region");
                     const double deg=180/Math.PI;
                     var dist=Range(b[0].GetDouble()*deg,b[1].GetDouble()*deg,b[2].GetDouble()*deg,b[3].GetDouble()*deg);
-                    if(dist>14000)return;
+                    if(dist>42000)return;
                     if(node.TryGetProperty("children",out var children)&&children.GetArrayLength()>0){
                         foreach(var child in children.EnumerateArray())Visit(child);
                     }else if(node.TryGetProperty("content",out var content)){
                         var url=new Uri(link,content.GetProperty("uri").GetString()!);
-                        if(url.AbsolutePath.EndsWith(".b3dm"))candidates.Add(new(code,url,dist));
+                        if(url.AbsolutePath.EndsWith(".b3dm"))candidates.Add(new(code,url,dist,(b[0].GetDouble()+b[2].GetDouble())*deg/2,(b[1].GetDouble()+b[3].GetDouble())*deg/2));
                     }
                 }
                 Visit(tiles.RootElement.GetProperty("root"));
             }catch(Exception ex) when(!ct.IsCancellationRequested){DesktopApp.Log($"PLATEAU {code} {ex.GetType().Name}");}
         }
         // Bound staging memory and HTTP concurrency independently from the GPU budget.
-        long budget=96L*1024*1024;
+        long budget=256L*1024*1024;
         var batch=new List<SceneryMesh>();
         long bytes=0;
         int group=0;
@@ -119,26 +134,85 @@ internal static class CityTiles
             bytes=0;
             await publish(merged,n);
         }
-        foreach(var chunk in candidates.DistinctBy(t=>t.Link).OrderBy(t=>t.Distance).Take(192).Chunk(3)){
+        // Reserve coverage for every distance band and direction before filling in dense areas.
+        var distinct=candidates.DistinctBy(t=>t.Link).ToArray();
+        var bands=distinct.GroupBy(t=>(int)(t.Distance/5000)).OrderBy(g=>g.Key)
+            .Select(g=>new Queue<Tile>(g.GroupBy(t=>((int)Math.Floor(t.Longitude/.025),(int)Math.Floor(t.Latitude/.025)))
+                .SelectMany(cell=>cell.OrderBy(t=>t.Distance).Select((tile,index)=>(tile,index)))
+                .OrderBy(x=>x.index).ThenBy(x=>x.tile.Distance).Select(x=>x.tile))).ToArray();
+        var selected=new List<Tile>();
+        while(selected.Count<960 && bands.Any(q=>q.Count>0))
+        {
+            foreach(var band in bands)
+            {
+                if(band.Count>0 && selected.Count<960)selected.Add(band.Dequeue());
+            }
+        }
+        DesktopApp.Log($"PLATEAU coverage candidates={distinct.Length} selected={selected.Count} farthest={selected.Select(t=>t.Distance).DefaultIfEmpty().Max()/1000:F1}km");
+        int[] loadedBands=new int[9];
+        foreach(var chunk in selected.Chunk(Enabled("SceneryStaggerEnableBit")?3:6)){
             ct.ThrowIfCancellationRequested();
             var data=await Task.WhenAll(chunk.Select(Read));
             for(int i=0;i<chunk.Length;i++){
                 ct.ThrowIfCancellationRequested();
                 if(data[i] is not {} raw)continue;
                 SceneryMesh? part;
-                try{part=Decode(raw,chunk[i].Link.AbsolutePath,Enabled("DoubleHeightEnableBit"));}
+                try{part=DecodeCached(raw,chunk[i].Link.AbsolutePath,Enabled("DoubleHeightEnableBit"),Enabled("WardCacheEnableBit"));}
                 catch(Exception ex) when(!ct.IsCancellationRequested){DesktopApp.Log("PLATEAU decode "+ex.Message);continue;}
                 if(part==null)continue;
+                if(chunk[i].Code=="13111" && Enabled("EnableBit"))
+                {
+                    part=MaskHanedaCity(part,Enabled("OtaEnableBit"),!Enabled("JonanEnableBit"));
+                    if(part.Indices.Length==0)continue;
+                }
                 long size=part.Vertices.Length*16L+part.Indices.Length*4L;
-                if(size>budget){await Send();return;}
+                if(size>budget)continue;
                 if(bytes+size>6*1024*1024)await Send();
                 budget-=size;
+                loadedBands[Math.Min(8,(int)(chunk[i].Distance/5000))]++;
                 bytes+=size;
                 batch.Add(part);
-                if(batch.Count>=12)await Send();
+                if(batch.Count>=(Enabled("SceneryStaggerEnableBit")?12:24))await Send();
             }
         }
         await Send();
+        DesktopApp.Log("PLATEAU uploaded per 5km band: "+string.Join(",",loadedBands));
+    }
+
+    // Reuse the old Ota municipal polygons which exclude the dedicated airport scenery.
+    private static readonly Lazy<Dictionary<string,double[][]>> hanedaMask=new(()=>{
+        using var stream=typeof(CityTiles).Assembly.GetManifestResourceStream("Win_JapanMap.Data.haneda-city-mask.json")!;
+        return JsonSerializer.Deserialize<Dictionary<string,double[][]>>(stream)!;
+    });
+
+    private static SceneryMesh MaskHanedaCity(SceneryMesh mesh,bool ota,bool includeJonan)
+    {
+        var polygons=(ota?hanedaMask.Value["ota"]:Array.Empty<double[]>())
+            .Concat(includeJonan?hanedaMask.Value["jonan"]:Array.Empty<double[]>()).ToArray();
+        bool Inside(double lon,double lat,double[] p)
+        {
+            bool inside=false;
+            for(int i=0,j=p.Length-2;i<p.Length;j=i,i+=2)
+                if((p[i+1]>lat)!=(p[j+1]>lat) && lon<(p[j]-p[i])*(lat-p[i+1])/(p[j+1]-p[i+1])+p[i])
+                    inside=!inside;
+            return inside;
+        }
+        double lonScale=111319.49*Math.Cos(mesh.Lat*Math.PI/180);
+        var allowed=new Dictionary<int,bool>();
+        var indices=new List<uint>(mesh.Indices.Length);
+        for(int i=0;i+2<mesh.Indices.Length;i+=3)
+        {
+            int a=(int)mesh.Indices[i]*2,b=(int)mesh.Indices[i+1]*2,c=(int)mesh.Indices[i+2]*2;
+            int id=(int)mesh.Vertices[a+1].Y;
+            if(!allowed.TryGetValue(id,out bool keep))
+            {
+                var center=(mesh.Vertices[a]+mesh.Vertices[b]+mesh.Vertices[c])/3;
+                double lon=mesh.Lon+center.X/lonScale,lat=mesh.Lat+center.Y/111319.49;
+                allowed[id]=keep=polygons.Any(p=>Inside(lon,lat,p));
+            }
+            if(keep){indices.Add(mesh.Indices[i]);indices.Add(mesh.Indices[i+1]);indices.Add(mesh.Indices[i+2]);}
+        }
+        return mesh with {Indices=indices.ToArray(),Groups=[new(-1,0,indices.Count)]};
     }
 
     // Translate RTC tile origins into one ENU frame per draw, retaining curvature.
@@ -170,16 +244,22 @@ internal static class CityTiles
             double x=p.X-center.X,y=p.Y-center.Y,z=p.Z-center.Z,r=cl*x+sl*y;
             var delta=new Vector4((float)(cl*y-sl*x),(float)(cp*z-sp*r),(float)(cp*r+sp*z),0);
             foreach(var index in m.Indices)indices[j++]=index+(uint)(v/2);
-            var foundations=new Dictionary<int,float>();
+            var foundations=new Dictionary<int,(float Height,float Seed)>();
             for(int i=0;i<m.Vertices.Length;i+=2){
                 var pt=m.Vertices[i]+delta;
                 var meta=m.Vertices[i+1];
                 if(meta.Y>0){
                     int id=(int)meta.Y;
-                    if(!foundations.TryGetValue(id,out float baseHeight))
-                        foundations[id]=baseHeight=Ground(pt.X,pt.Y);
-                    meta.Y=baseHeight;
-                    pt.Z+=baseHeight-(meta.X<.05f?.6f:0);
+                    if(!foundations.TryGetValue(id,out var foundation))
+                    {
+                        // Deterministic seed based on the source tile origin and feature ID.
+                        uint hash=unchecked((uint)Math.Round(m.Lon*100000)*73856093u + (uint)Math.Round(m.Lat*100000)*19349663u + (uint)id*83492791u);
+                        hash^=hash>>16; hash*=0x7feb352d; hash^=hash>>15;
+                        foundations[id]=foundation=(Ground(pt.X,pt.Y),hash%65521+1);
+                    }
+                    meta.Y=foundation.Height;
+                    meta.W=foundation.Seed;
+                    pt.Z+=foundation.Height-(meta.X<.05f?.6f:0);
                 }
                 vertices[v++]=pt;
                 vertices[v++]=meta;
@@ -187,6 +267,36 @@ internal static class CityTiles
         }
         return new("city/"+group,view.Longitude,view.Latitude,vertices,indices,[],[new(-1,0,j)]);
     }
+    private static readonly Dictionary<(string Id,bool DoubleHeight),(SceneryMesh Mesh,DateTime Time,long Bytes)> decodedCache=[];
+    private static readonly Timer cacheExpiry=new(_=>{
+        lock(decodedCache)
+            foreach(var expired in decodedCache.Where(x=>(DateTime.UtcNow-x.Value.Time).TotalSeconds>60).Select(x=>x.Key).ToArray())
+                decodedCache.Remove(expired);
+    },null,TimeSpan.FromSeconds(60),TimeSpan.FromSeconds(15));
+    private static SceneryMesh? DecodeCached(byte[] data,string id,bool doubleHeight,bool enabled)
+    {
+        var key=(id,doubleHeight);
+        var now=DateTime.UtcNow;
+        lock(decodedCache)
+        {
+            foreach(var expired in decodedCache.Where(x=>!enabled || (now-x.Value.Time).TotalSeconds>60).Select(x=>x.Key).ToArray())
+                decodedCache.Remove(expired);
+            if(enabled && decodedCache.TryGetValue(key,out var hit))return hit.Mesh;
+        }
+        var mesh=Decode(data,id,doubleHeight);
+        if(!enabled || mesh==null)return mesh;
+        long bytes=mesh.Vertices.Length*16L+mesh.Indices.Length*4L;
+        const long limit=24L*1024*1024;
+        if(bytes>limit)return mesh;
+        lock(decodedCache)
+        {
+            while(decodedCache.Count>0 && decodedCache.Values.Sum(x=>x.Bytes)+bytes>limit)
+                decodedCache.Remove(decodedCache.MinBy(x=>x.Value.Time).Key);
+            decodedCache[key]=(mesh,now,bytes);
+        }
+        return mesh;
+    }
+
     private static SceneryMesh? Decode(byte[] data,string id,bool doubleHeight)
     {
         int Int(int o)=>BitConverter.ToInt32(data,o);

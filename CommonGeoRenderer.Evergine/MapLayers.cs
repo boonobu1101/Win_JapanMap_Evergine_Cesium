@@ -13,7 +13,8 @@ public sealed partial class TileRenderer
 
 internal sealed partial class TerrainPass
 {
-    private ID3D11Texture2D? gridCoords,midMap,farMap;
+    private ID3D11Texture2D? gridCoords,midMap,midLargeMap,farMap,farLargeMap;
+    private ID3D11ShaderResourceView? midMapView,midLargeMapView,farMapView,farLargeMapView;
     private int coverageBits;
     internal bool CoverageReady=>coverageBits==15;
     internal void SetCoverage(int index,byte[] pixels,int w,int h)
@@ -34,18 +35,22 @@ internal sealed partial class TerrainPass
         constants[11].Z=(float)v.Longitude;
         constants[11].W=(float)v.Latitude;
         var (left,top)=v.Origin();
-        var mid=v with {Zoom=Math.Max(2,v.Level-3)};
+        var mid=v with {Zoom=TerrainExtent.MiddleLevel(v.Level)};
+        int middleSize=TerrainExtent.MiddleSize(v.Level);
         var far=v with {Zoom=TerrainExtent.ParentLevel(v.Level)};
         var (mx,my)=mid.Origin();
+        mx-=(middleSize-TerrainView.Size)/2;my-=(middleSize-TerrainView.Size)/2;
         var (fx,fy)=far.Origin();
+        int farSize=TerrainExtent.ParentSize(v.Level);
+        fx-=(farSize-TerrainView.Size)/2;fy-=(farSize-TerrainView.Size)/2;
         float m=1<<(v.Level-mid.Level),f=1<<(v.Level-far.Level);
         var coords=new Vector4[mesh.Width*2];
         for(int i=0;i<mesh.Width;i++){
             int p=TerrainExtent.Sample(i,v.Level);
             var loc=GsiDem.Pixel(0,0,v.Level,left+p,top+p);
             float x=left+p+.5f,y=top+p+.5f;
-            coords[i]=new((float)loc.Longitude,(float)loc.Latitude,(x/m-mx)/768,(y/m-my)/768);
-            coords[i+mesh.Width]=new((x/f-fx)/768,(y/f-fy)/768,0,0);
+            coords[i]=new((float)loc.Longitude,(float)loc.Latitude,(x/m-mx)/middleSize,(y/m-my)/middleSize);
+            coords[i+mesh.Width]=new((x/f-fx)/farSize,(y/f-fy)/farSize,0,0);
         }
         if(gridCoords==null){
             gridCoords=Keep(device.CreateTexture2D<Vector4>(coords,Format.R32G32B32A32_Float,width,2,1,1));
@@ -53,14 +58,17 @@ internal sealed partial class TerrainPass
         }else dc.UpdateSubresource(coords,gridCoords,0,width*16);
         constants[11].X=0;
         if(mesh.MidPhoto==null || mesh.FarPhoto==null)return;
-        void Upload(ref ID3D11Texture2D? tex,byte[] data,uint slot){
+        void Upload(ref ID3D11Texture2D? tex,ref ID3D11ShaderResourceView? srv,byte[] data,uint slot,int side){
             if(tex==null){
-                tex=Keep(device.CreateTexture2D<byte>(data,Format.R8G8B8A8_UNorm,768,768,1,1));
-                dc.PSSetShaderResource(slot,Keep(device.CreateShaderResourceView(tex)));
-            }else dc.UpdateSubresource(data,tex,0,3072);
+                tex=Keep(device.CreateTexture2D<byte>(data,Format.R8G8B8A8_UNorm,(uint)side,(uint)side,1,1));
+                srv=Keep(device.CreateShaderResourceView(tex));
+            }else dc.UpdateSubresource(data,tex,0,(uint)side*4);
+            dc.PSSetShaderResource(slot,srv!);
         }
-        Upload(ref midMap,mesh.MidPhoto,10);
-        Upload(ref farMap,mesh.FarPhoto,11);
+        if(middleSize>TerrainView.Size)Upload(ref midLargeMap,ref midLargeMapView,mesh.MidPhoto,10,middleSize);
+        else Upload(ref midMap,ref midMapView,mesh.MidPhoto,10,middleSize);
+        if(farSize>TerrainView.Size)Upload(ref farLargeMap,ref farLargeMapView,mesh.FarPhoto,11,farSize);
+        else Upload(ref farMap,ref farMapView,mesh.FarPhoto,11,farSize);
         constants[11].X=1;
     }
 

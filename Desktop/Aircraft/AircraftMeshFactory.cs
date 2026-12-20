@@ -219,17 +219,17 @@ public static class AircraftMeshFactory
         => start + (end - start) * amount;
 
 #if GEO_PREVIEW
-    internal static CommonGeoRenderer.AircraftGeometry NativeGeometry(string shapeKey, bool ground)
+    internal static CommonGeoRenderer.AircraftGeometry NativeGeometry(string shapeKey, bool ground,bool highPrecision=true)
     {
         var positions = new List<float>();
         var indices = new List<ushort>();
         var parts = new List<MeshPrimitive>();
         if (TypeSpecificProfiles.TryGetValue(shapeKey, out var shape))
-            BuildTypeSpecificAirModel(positions, indices, parts, shape, AircraftMeshLevel.Detailed);
+            BuildTypeSpecificAirModel(positions, indices, parts, shape, highPrecision?AircraftMeshLevel.HighPrecision:AircraftMeshLevel.Detailed);
         else if (ground)
-            BuildGroundModel(positions, indices, parts, AircraftMeshLevel.Detailed);
+            BuildGroundModel(positions, indices, parts, highPrecision?AircraftMeshLevel.HighPrecision:AircraftMeshLevel.Detailed);
         else
-            BuildAirModel(positions, indices, parts, AircraftMeshLevel.Detailed);
+            BuildAirModel(positions, indices, parts, highPrecision?AircraftMeshLevel.HighPrecision:AircraftMeshLevel.Detailed);
 
         var vertices = new System.Numerics.Vector4[indices.Count];
         foreach (var part in parts)

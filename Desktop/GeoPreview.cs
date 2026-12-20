@@ -68,6 +68,7 @@ internal sealed partial class GeoPane : UserControl
         go.Click += (_, _) => Jump();
         home.Click += (_, _) => { follow.IsChecked = false; tilt = 1.54f; Navigate(new(137, 34, 4)); };
         PreviewKeyDown += MoveCamera;
+        host.MouseInput+=MapMouse;
         PreviewMouseWheel += (_, e) => { follow.IsChecked=false; Zoom(Math.Sign(e.Delta) * .5); };
         sessions.StatusChanged += (_,_)=>{if(useEsri) SessionChanged(smoke);};
         owner.ContentRendered += (_,_)=>InitializeView();
@@ -201,7 +202,7 @@ internal sealed partial class GeoPane : UserControl
     private async void LoadDetail(TerrainView target,int version)
     {
         detailRequest?.Cancel();
-        if(!DesktopApp.FineMap || target.Level<10)return;
+        if(!DesktopApp.FineMap || target.Level<8)return;
         using var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         detailRequest=request;
         var source=tiles;
@@ -296,6 +297,32 @@ internal sealed partial class GeoPane : UserControl
         cityRequest?.Cancel();detailRequest?.Cancel();pending?.Cancel();
         displayed=null;
         if(IsVisible)Navigate(view);
+    }
+    internal Action? ManualMapInput;
+    private int mouseButton,mouseX,mouseY;
+    private double mousePanX,mousePanY;
+    private double lastMouseFetch;
+    private void MapMouse(int message,int x,int y)
+    {
+        if(message==0x20a){ManualMapInput?.Invoke();follow.IsChecked=false;Orbit=false;Zoom(Math.Sign(x)*.5);return;}
+        if(message is 0x201 or 0x204 or 0x207)
+        {ManualMapInput?.Invoke();mouseButton=message;mouseX=x;mouseY=y;mousePanX=mousePanY=0;follow.IsChecked=false;Orbit=false;return;}
+        if(message is 0x202 or 0x205 or 0x208 or 0x215)
+        {if(mouseButton!=0){mouseButton=0;Navigate(view);}return;}
+        if(message!=0x200 || mouseButton==0)return;
+        int dx=x-mouseX,dy=y-mouseY;mouseX=x;mouseY=y;
+        if(mouseButton==0x204)
+        {
+            double factor=view.Distance/Math.Max(1,viewport.ActualHeight)/view.Resolution;
+            mousePanX-=factor*(dx*Math.Cos(yaw)+dy*Math.Sin(yaw));
+            mousePanY+=factor*(-dy*Math.Cos(yaw)+dx*Math.Sin(yaw));
+            int east=(int)mousePanX,south=(int)mousePanY;
+            mousePanX-=east;mousePanY-=south;
+            view=view.Pan(east,south).Clamp();
+            if(Now-lastMouseFetch>.5 && pending==null){lastMouseFetch=Now;Navigate(view);}
+        }
+        else {yaw+=dx*.004f;tilt=Math.Clamp(tilt+dy*.004f,.15f,1.54f);}
+        drawPending=true;Subscribe();
     }
     private void Zoom(double delta) => Navigate(view with { Zoom = view.Zoom + delta });
 
