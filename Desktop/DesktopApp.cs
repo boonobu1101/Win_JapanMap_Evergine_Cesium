@@ -224,7 +224,15 @@ internal sealed partial class GeoPreview
         tourTransition=transition;
         try
         {
-            if(tour.PreloadEnableBit)await wide.WaitPreload(transition.Token);
+            if(tour.PreloadEnableBit){
+                wide.PreloadAirport(shot);
+                if(!await wide.WaitPreload(transition.Token)){
+                    planned=shot;
+                    nextTour=DateTime.Now.AddSeconds(1);
+                    DesktopApp.Log($"Tour deferred {shot.Airport.Code}: terrain or detail still loading");
+                    return;
+                }
+            }
             if(tour.FadeOutBeforeCameraChangeEnableBit)await wide.FadeTo(1,tour.FadeSeconds,transition.Token);
             planner.CommitPlanned(shot);
             cycle++;

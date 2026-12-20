@@ -33,14 +33,12 @@ internal sealed partial class GeoPreview
         public int Step=1;
     }
     private readonly List<CameraTrack> playbackTracks=[];
-    private bool savedCamera;
     private static string PlaybackPath=>Path.Combine(DesktopApp.Root,"view-playback.json");
     private sealed record Playback(bool Active,bool Row,int Start);
     private Playback playback=new(false,false,0);
     private void StorePlayback()=>File.WriteAllText(PlaybackPath,System.Text.Json.JsonSerializer.Serialize(playback with{Active=playingViews}));
     private void ShowBookmark(int index){
         StopPlaneOrbit();
-        savedCamera=true;
         if(wide.IsVisible || !IsLoaded)wide.ShowSaved(index);
         airportName.Text=wide.CameraNames[index];
         english.Text="";
@@ -243,8 +241,8 @@ internal sealed partial class GeoPreview
         orbitTimer.Tick+=(_,_)=>{
             double now=GeoPane.Now;
             AdvanceView(now);
-            TickPlaneOrbit(now);
-            if(wide.Orbit && tour.AirportOrbitEnableBit && !playingViews && WindowState!=WindowState.Minimized && wide.IsVisible)
+            if(tourTransition==null)TickPlaneOrbit(now);
+            if(tourTransition==null && wide.Orbit && tour.AirportOrbitEnableBit && !playingViews && WindowState!=WindowState.Minimized && wide.IsVisible)
                 wide.Turn(Math.Min(.2,now-orbitTime)*tour.AirportOrbitSpeedDegPerSecond);
             orbitTime=now;
         };
@@ -311,17 +309,19 @@ internal sealed partial class GeoPreview
         var footer=Layer(credit);
         void Hide(){title.IsOpen=inset.IsOpen=footer.IsOpen=false;}
         void Place(){
-            if(!IsActive || !wide.IsVisible || WindowState==WindowState.Minimized || wide.ActualWidth<1){Hide();return;}
+            var target=views.Children.OfType<GeoPane>().FirstOrDefault(p=>p.Visibility==Visibility.Visible && p.IsVisible);
+            if(!IsActive || target is null || WindowState==WindowState.Minimized || target.ActualWidth<1){Hide();return;}
             void Position(Popup layer,bool right,bool bottom){
+                layer.PlacementTarget=target;
                 var box=(Grid)layer.Child;
-                box.Measure(new Size(wide.ActualWidth,wide.ActualHeight));
-                double x=right?Math.Max(0,wide.ActualWidth-box.DesiredSize.Width):0;
+                box.Measure(new Size(target.ActualWidth,target.ActualHeight));
+                double x=right?Math.Max(0,target.ActualWidth-box.DesiredSize.Width):0;
                 layer.HorizontalOffset=x+1;
                 layer.HorizontalOffset=x;
-                layer.VerticalOffset=bottom?Math.Max(0,wide.ActualHeight-box.DesiredSize.Height):0;
+                layer.VerticalOffset=bottom?Math.Max(0,target.ActualHeight-box.DesiredSize.Height):0;
                 layer.IsOpen=true;
             }
-            credit.MaxWidth=Math.Min(1100,wide.ActualWidth);
+            credit.MaxWidth=Math.Min(1100,target.ActualWidth);
             Position(title,true,false);
             Position(inset,false,true);
             Position(footer,true,true);
@@ -329,13 +329,16 @@ internal sealed partial class GeoPreview
         caption.SizeChanged+=(_,_)=>Place();credit.SizeChanged+=(_,_)=>Place();
         locator.SizeChanged+=(_,_)=>Place();
         LocationChanged+=(_,_)=>Place();Activated+=(_,_)=>Place();Deactivated+=(_,_)=>Hide();
-        wide.SizeChanged+=(_,_)=>Place();wide.IsVisibleChanged+=(_,_)=>Place();
+        foreach(var pane in views.Children.OfType<GeoPane>())
+        {
+            pane.SizeChanged+=(_,_)=>Place();
+            pane.IsVisibleChanged+=(_,_)=>Place();
+        }
         Closed+=(_,_)=>Hide();
     }
     private void ShowShot(AirportTourShot shot)
     {
         StopPlaneOrbit();
-        savedCamera=false;
         lastAirport=shot.Airport;planned=null;playingViews=false;
         selecting=true;airports.SelectedItem=lastAirport;selecting=false;
         airportName.Text=lastAirport.Name;english.Text=lastAirport.EnglishName;
@@ -359,7 +362,7 @@ internal sealed partial class GeoPreview
     }
     private void TickLabels(){
         clockText.Text=DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss");
-        locator.Visibility=!savedCamera && options.AirportLocationMapEnableBit?Visibility.Visible:Visibility.Collapsed;
+        locator.Visibility=options.AirportLocationMapEnableBit?Visibility.Visible:Visibility.Collapsed;
         metrics.Text=wide.Metrics;
         upcoming.Text=planned!=null?"  次の空港 "+planned.Airport.Name:tour.EnableBit?"  次の空港: 未選定（切替約15秒前に選定）":"";
         credit.Text=wide.Credit;

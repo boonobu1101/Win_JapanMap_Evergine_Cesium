@@ -247,18 +247,23 @@ internal sealed partial class GeoPane : UserControl
                 }
                 status.Text = $"取得中 {target.Latitude:F5}, {target.Longitude:F5}  z{target.Level}";
                 var resident = renderer.ResidentScenery();
-                var frame = await Task.Run(() => tiles.LoadAsync(target, request.Token,resident), request.Token);
+                var prepared=preloadSource==tiles && preloadView?.Camera==target.Camera ? preloadedFrame : null;
+                var detail=prepared!=null?preloadedDetail:null;
+                CancelPreload();
+                var frame = prepared ?? await Task.Run(() => tiles.LoadAsync(target, request.Token,resident), request.Token);
                 if (closed || request.IsCancellationRequested) continue;
                 var (east, north) = TerrainExtent.Offset(target, view);
                 if (queued && (Math.Abs(target.Level-view.Level) > 1 || Math.Max(Math.Abs(east),Math.Abs(north)) > 640))
                     continue;
                 renderer.Upload(frame.Mesh, frame.Pixels);
+                if(prepared!=null)DesktopApp.Log($"Tour upload preloaded camera={target.Camera} detail={detail?.Loaded??0}/64 mapsMissing={frame.MapsMissing} demMissing={frame.DemMissing}");
 
                 displayed = target;
                 uploads++;
                 if(role==GeoRole.Wide){
                     LoadCity(target,uploads,frame.Mesh.Points);
-                    LoadDetail(target,uploads);
+                    if(detail is {Loaded:>0} refined)renderer.Refine(refined.Data,refined.X,refined.Y);
+                    else LoadDetail(target,uploads);
                 }
                 refreshing = false;
                 Draw();
