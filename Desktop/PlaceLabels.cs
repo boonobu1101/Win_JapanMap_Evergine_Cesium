@@ -11,12 +11,12 @@ internal sealed partial class GeoPane
     private static readonly Lazy<PlaceCatalog> placeCatalog=new(()=>new PlaceCatalog());
     private TerrainView? lastPlaceView;
     private DateTime nextPlaceUpdate;
-    private (bool Enabled,bool Detail,int Count) lastPlaceSettings;
+    private (bool Enabled,bool Detail,int Count,int FontSize) lastPlaceSettings;
     private bool loadingPlaces;
     internal async void UpdatePlaceLabels(AppSettings settings)
     {
         if(!IsVisible || displayed==null)return;
-        var config=(settings.EnableGeographicLabels,settings.FineMapLabelsEnableBit,settings.FineMapLabelCount);
+        var config=(settings.EnableGeographicLabels,settings.FineMapLabelsEnableBit,settings.FineMapLabelCount,settings.GeographicLabelFontSize);
         if(!config.EnableGeographicLabels)
         {
             if(renderer.Places.Count>0){renderer.Places=[];drawPending=true;Subscribe();}
@@ -30,7 +30,12 @@ internal sealed partial class GeoPane
         try
         {
             var labels=await Task.Run(()=>placeCatalog.Value.Near(target,config.FineMapLabelsEnableBit,config.FineMapLabelCount));
-            if(!closed && settings.EnableGeographicLabels){renderer.Places=labels;drawPending=true;Subscribe();}
+            if(!closed && settings.EnableGeographicLabels)
+            {
+                renderer.Places=labels;
+                renderer.Style=renderer.Style with { Font=config.GeographicLabelFontSize };
+                drawPending=true;Subscribe();
+            }
         }
         catch(Exception ex){DesktopApp.Log("Place labels "+ex.Message);}
         finally{loadingPlaces=false;}

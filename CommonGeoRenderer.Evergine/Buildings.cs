@@ -116,7 +116,7 @@ internal sealed partial class TerrainPass
                 float3 farBulb=lerp(bulb,float3(1,.66,.32),.55*seed);
                 emission=lerp(emission,farBulb*coverage*occupancy*lerp(.12,.29,office),farMix);
                 emission*=(1-.32*smoothstep(1200,11000,range))*(1-smoothstep(12000,32000,range));
-                emission*=sky.w*night.z*options.y;
+                emission*=sky.w*night.z*options.y*1.8;
             }
             float roof=smoothstep(.60,.72,abs(n.z));
             float3 finish=lerp(float3(.74,.77,.79),float3(.64,.70,.74),roof);
@@ -142,7 +142,7 @@ internal sealed partial class TerrainPass
                 float3 lamp=v.emission;
                 if(lamp.r>.99 && lamp.g<.06 && lamp.b<.03)lamp*=1-smoothstep(45,105,eye.w);
                 radiance=(lamp+base*lerp(float3(1,.8,.58),float3(1,.92,.78),tower)*wash*.32)
-                    *sky.w*night.z*(1-smoothstep(4000,30000,range));
+                    *sky.w*night.z*1.8*(1-smoothstep(4000,30000,range));
             }
             float3 shaded=base*lerp(float3(1,1,1),float3(.055,.072,.105),sky.w)*tone.x;
             return float4(lerp(shaded+radiance,sky.rgb,smoothstep(22000,110000,range)*.72),1);

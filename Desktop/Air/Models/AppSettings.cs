@@ -60,6 +60,7 @@ public sealed class AppSettings : ObservableObject
     private bool _showLabels = true;
     private bool _enableGeographicLabels = true;
     private bool _fineMapLabelsEnableBit = true;
+    private int _geographicLabelFontSize = 13;
     private int _fineMapLabelCount = 100;
     private int _fineMapLabelsUpdateIntervalSeconds = 1;
     private bool _showAircraft3DModels = true;
@@ -590,6 +591,12 @@ public sealed class AppSettings : ObservableObject
     {
         get => _fineMapLabelCount;
         set => SetProperty(ref _fineMapLabelCount, Math.Clamp(value, 10, 1000));
+    }
+
+    public int GeographicLabelFontSize
+    {
+        get => _geographicLabelFontSize;
+        set => SetProperty(ref _geographicLabelFontSize, Math.Clamp(value, 8, 40));
     }
 
     public int FineMapLabelsUpdateIntervalSeconds

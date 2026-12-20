@@ -190,6 +190,7 @@ public partial class SettingsWindow : Window
             value.SetBinding(TextBlock.TextProperty,new Binding("Value"){Source=slider,StringFormat="F0"});
             row.Children.Add(value);panel.Children.Add(row);
         }
+        SliderField("GeographicLabelFontSize","地名の文字サイズ（8～40）",8,40);
         SliderField("FineMapLabelCount","画面内の最大表示数（10～1000）",10,1000);
         SliderField("FineMapLabelsUpdateIntervalSeconds","カメラ移動時の更新間隔（1～120秒）",1,120);
         Page("地名");
