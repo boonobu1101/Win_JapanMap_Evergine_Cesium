@@ -351,6 +351,7 @@ internal sealed partial class GeoPreview
     {
         StopPlaneOrbit();
         lastAirport=shot.Airport;planned=null;playingViews=false;
+        UpdateFlightAwareAirportSelection(latestInput, force:true);
         selecting=true;airports.SelectedItem=lastAirport;selecting=false;
         airportName.Text=lastAirport.Name;english.Text=lastAirport.EnglishName;
         Canvas.SetLeft(marker,(lastAirport.Longitude-122.2)*9-5.5);Canvas.SetTop(marker,(46.2-lastAirport.Latitude)*11-5.5);

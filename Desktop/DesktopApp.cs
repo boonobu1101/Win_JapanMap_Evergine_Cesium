@@ -78,6 +78,23 @@ internal sealed partial class GeoPreview
     private DateTime nextTour;
     private Window? settingsWindow;
     private int ticks;
+    private DateTime lastFlightAwareAirportSelection;
+    private string flightAwareAirportSelectionKey = "";
+
+    private void UpdateFlightAwareAirportSelection(IReadOnlyList<RenderedAircraft> aircraft, bool force = false)
+    {
+        var now = DateTime.UtcNow;
+        if (!force && now - lastFlightAwareAirportSelection < TimeSpan.FromSeconds(60)) return;
+        lastFlightAwareAirportSelection = now;
+        var selected = NationwideAirportTrafficSelector.SelectAirportCodes(aircraft, AirportTourPlanner.Airports);
+        var codes = new[] { "RJTT", lastAirport?.Code }
+            .OfType<string>().Concat(selected).Distinct(StringComparer.OrdinalIgnoreCase).Take(48).ToArray();
+        var key = string.Join(',', codes.Order(StringComparer.OrdinalIgnoreCase));
+        if (string.Equals(key, flightAwareAirportSelectionKey, StringComparison.Ordinal)) return;
+        flightAwareAirportSelectionKey = key;
+        vm.SetFlightAwareAirportCodes(codes);
+        DesktopApp.Log($"FlightAware airports={codes.Length}: {string.Join(',', codes)}");
+    }
 
     internal void Connect()
     {
@@ -107,7 +124,10 @@ internal sealed partial class GeoPreview
         }
         options.ApplySharedDataRequirements(vm.Settings);
         options.PropertyChanged+=(_,_)=>{options.ApplySharedDataRequirements(vm.Settings);Receive(latestInput);};
-        vm.RenderedAircraftUpdated+=(_,frame)=>Receive(frame);
+        vm.RenderedAircraftUpdated+=(_,frame)=>{
+            if (!stopping) UpdateFlightAwareAirportSelection(frame);
+            Receive(frame);
+        };
         vm.DataPlaybackFileBrowseRequested+=(_,_)=>Browse();
         vm.DataPlaybackFolderBrowseRequested+=(_,_)=>Folder(vm.SetDataPlaybackFile);
         vm.DataRecordingFolderBrowseRequested+=(_,_)=>Folder(vm.SetDataRecordingFolder);

@@ -2321,12 +2321,13 @@ public sealed class AircraftRepository
         // History is append-only apart from pruning/clearing. Endpoints and count detect
         // every such mutation, including a rolling window whose count stays constant.
         var history = state.DisplayTrackHistory;
+        var cutoff = now.AddSeconds(-settings.TrailRetentionSeconds);
+        history.RemoveAll(point => point.Time < cutoff);
         var first = history.Count == 0 ? null : history[0];
         var last = history.Count == 0 ? null : history[^1];
         if (state.CachedGeoTrail is not null && state.CachedTrailCount == history.Count
             && ReferenceEquals(state.CachedTrailFirst, first) && ReferenceEquals(state.CachedTrailLast, last))
             return state.CachedGeoTrail;
-        var cutoff = now.AddSeconds(-settings.TrailRetentionSeconds);
         var points = new List<RenderedTrackPoint>();
 
         foreach (var point in state.DisplayTrackHistory)

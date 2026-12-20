@@ -145,7 +145,7 @@ internal sealed partial class GeoAircraftAdapter
         bool scheduled = a.DisplayState is not (AircraftDisplayState.Ground or AircraftDisplayState.UnknownAirborne or AircraftDisplayState.FilteredOut);
         ITrail? Trail(IReadOnlyList<RenderedTrackPoint> points) => style.Trails && points.Count > 0
             ? new History(points,style,a.DisplayState,color,scheduled,a.VRateFtMin) : null;
-        return new(label?.Text ?? "",color,Trail(a.GeoTrackPoints),Trail(a.PatternGeoTrackPoints),
+        return new(label?.Text ?? "",color,Trail(a.GeoTrackPoints),null,
             new((float)layout.WingtipForwardRatio,(float)layout.WingtipHalfSpanRatio,
                 (float)layout.BeaconForwardRatio,(float)layout.FuselageHalfHeightRatio),
             phase,(float)Math.Clamp(a.DisplayOpacity,.1,1),model.IsHelicopterLabelOnly,label?.PrimaryRows ?? 1);
