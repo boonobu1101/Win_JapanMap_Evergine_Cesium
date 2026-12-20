@@ -36,9 +36,6 @@ internal sealed partial class GeoPreview
     private static string PlaybackPath=>Path.Combine(DesktopApp.Root,"view-playback.json");
     private sealed record Playback(bool Active,bool Row,int Start);
     private Playback playback=new(false,false,0);
-    private Window? settingsOwner;
-    private event Action? SettingsVisibilityChanged;
-    internal void SetSettingsOwner(Window? window) { settingsOwner = window; SettingsVisibilityChanged?.Invoke(); }
     private void StorePlayback()=>File.WriteAllText(PlaybackPath,System.Text.Json.JsonSerializer.Serialize(playback with{Active=playingViews}));
     private void ShowBookmark(int index){
         StopPlaneOrbit();
@@ -314,44 +311,41 @@ internal sealed partial class GeoPreview
         var caption=new StackPanel{Margin=new Thickness(0,40,48,0),VerticalAlignment=VerticalAlignment.Top,Children={clockText,airportName,english}};
         credit.VerticalAlignment=VerticalAlignment.Bottom;credit.Background=new SolidColorBrush(Color.FromArgb(190,10,18,20));
         credit.TextWrapping=TextWrapping.Wrap;
-        // Small surfaces avoid the WPF popup area limit on a 4K map.
-        Popup Layer(FrameworkElement content)=>new(){
-            PlacementTarget=wide,Placement=PlacementMode.Relative,AllowsTransparency=true,
-            IsHitTestVisible=false,StaysOpen=true,Child=new Grid{IsHitTestVisible=false,Children={content}}};
-        var title=Layer(caption);
-        var inset=Layer(locator);
-        var footer=Layer(credit);
-        void Hide(){title.IsOpen=inset.IsOpen=footer.IsOpen=false;}
-        void Place(){
-            var target=views.Children.OfType<GeoPane>().FirstOrDefault(p=>p.Visibility==Visibility.Visible && p.IsVisible);
-            bool settingsVisible=settingsOwner?.IsVisible==true;
-            if((!IsActive && !settingsVisible) || target is null || WindowState==WindowState.Minimized || target.ActualWidth<1){Hide();return;}
-            void Position(Popup layer,bool right,bool bottom){
-                layer.PlacementTarget=target;
-                var box=(Grid)layer.Child;
-                box.Measure(new Size(target.ActualWidth,target.ActualHeight));
-                double x=right?Math.Max(0,target.ActualWidth-box.DesiredSize.Width):0;
-                layer.HorizontalOffset=x+1;
-                layer.HorizontalOffset=x;
-                layer.VerticalOffset=bottom?Math.Max(0,target.ActualHeight-box.DesiredSize.Height):0;
-                layer.IsOpen=true;
-            }
-            credit.MaxWidth=Math.Min(1100,target.ActualWidth);
-            Position(title,true,false);
-            Position(inset,false,true);
-            Position(footer,true,true);
-        }
-        caption.SizeChanged+=(_,_)=>Place();credit.SizeChanged+=(_,_)=>Place();
-        locator.SizeChanged+=(_,_)=>Place();
-        LocationChanged+=(_,_)=>Place();Activated+=(_,_)=>Place();Deactivated+=(_,_)=>{if(settingsOwner?.IsVisible!=true)Hide();};
-        SettingsVisibilityChanged += Place;
-        foreach(var pane in views.Children.OfType<GeoPane>())
+        var layers = new FrameworkElement[] { new Grid { Children = { caption } }, new Grid { Children = { locator } }, new Grid { Children = { credit } } };
+        void Place()
         {
-            pane.SizeChanged+=(_,_)=>Place();
-            pane.IsVisibleChanged+=(_,_)=>Place();
+            var target = views.Children.OfType<GeoPane>().FirstOrDefault(p => p.Visibility == Visibility.Visible && p.IsVisible);
+            foreach (var pane in views.Children.OfType<GeoPane>())
+                if (pane != target) pane.SetScreenOverlays([]);
+            if (target is null || target.ActualWidth < 1 || target.ActualHeight < 1) return;
+            double width = target.ActualWidth, height = target.ActualHeight;
+            credit.MaxWidth = Math.Min(1100, width);
+            var overlays = new List<CommonGeoRenderer.Native.ScreenOverlay>();
+            for (int i = 0; i < layers.Length; i++)
+            {
+                var layer = layers[i];
+                layer.Measure(new Size(width,height));
+                int w = (int)Math.Ceiling(layer.DesiredSize.Width), h = (int)Math.Ceiling(layer.DesiredSize.Height);
+                if (w <= 0 || h <= 0) continue;
+                layer.Arrange(new Rect(0,0,w,h));
+                layer.UpdateLayout();
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
+                bitmap.Render(layer);
+                var pixels = new byte[w*h*4];
+                bitmap.CopyPixels(pixels,w*4,0);
+                overlays.Add(new(pixels,w,h,(float)(i==1?0:Math.Max(0,width-w)/width),
+                    (float)(i==0?0:Math.Max(0,height-h)/height),(float)(w/width),(float)(h/height)));
+            }
+            target.SetScreenOverlays(overlays);
         }
-        Closed+=(_,_)=>Hide();
+        refreshScreenOverlays = Place;
+        foreach (var pane in views.Children.OfType<GeoPane>())
+        {
+            pane.SizeChanged += (_,_) => Place();
+            pane.IsVisibleChanged += (_,_) => Place();
+        }
     }
+    private Action? refreshScreenOverlays;
     private void ShowShot(AirportTourShot shot)
     {
         StopPlaneOrbit();
@@ -382,6 +376,7 @@ internal sealed partial class GeoPreview
         metrics.Text=wide.Metrics;
         upcoming.Text=planned!=null?"  次の空港 "+planned.Airport.Name:tour.EnableBit?"  次の空港: 未選定（切替約15秒前に選定）":"";
         credit.Text=wide.Credit;
+        refreshScreenOverlays?.Invoke();
         info.Text=vm.StatusText;
     }
     private int preloadCycle=-1;

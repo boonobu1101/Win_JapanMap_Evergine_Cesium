@@ -45,6 +45,7 @@ public sealed partial class TileRenderer
         terrain.Configure(frame.Style, frame.SolarTime, frame.Seconds);
         chain.InitFrame();
         var result = terrain.Draw(frame.Yaw, frame.Tilt, frame.Distance, frame.Scale, frame.Verify, frame.East, frame.North, frame.Seconds);
+        terrain.DrawScreenOverlays(frame.Overlays);
         chain.Present();
         return result;
     }
@@ -355,6 +356,8 @@ internal sealed partial class TerrainPass : IDisposable
 
     public void Dispose()
     {
+        foreach(var overlay in screenTextures) overlay.Dispose();
+        screenTextures.Clear();
         dc?.ClearState();
         lampGroundView?.Dispose();
         lampView?.Dispose();

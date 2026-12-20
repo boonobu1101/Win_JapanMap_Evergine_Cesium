@@ -299,6 +299,13 @@ internal sealed partial class GeoPane : UserControl
             renderer.Draw(yaw, tilt, distance, scale, verify,
                 Math.Clamp(east, -limit, limit), Math.Clamp(north, -limit, limit), timestamp ?? Now);
     }
+    internal void SetScreenOverlays(IReadOnlyList<ScreenOverlay> overlays)
+    {
+        if (renderer.ScreenOverlays.Count == 0 && overlays.Count == 0) return;
+        renderer.ScreenOverlays = overlays;
+        drawPending = true;
+        Subscribe();
+    }
     internal Action<double>? ChangeScale;
     internal void ReloadTerrain(){
         if(closed || !initialized)return;
