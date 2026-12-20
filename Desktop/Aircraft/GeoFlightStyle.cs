@@ -33,6 +33,7 @@ internal sealed partial class GeoAircraftAdapter
             Ground = wide.ShowGroundEnableBit, Models = wide.ShowModelsEnableBit,
             Labels = wide.ShowLabelsEnableBit, StableLabels = wide.StableLabelsEnableBit,
             Readable = options.ReadableLabelsEnableBit, Lights = wide.AviationLightsEnableBit,
+            GeographicFont = app.GeographicLabelFontSize,
             Trails = wide.ShowTrailsEnableBit, Font = (float)(airport ? app.AirportInfoFontSize : app.WideInfoFontSize),
             TrailWidth = (float)(airport ? app.AirportTrailWidthScale : app.WideTrailWidthScale), TrailBrightness = (float)app.TrailBrightness,
             Amd = app.UseAmdCompatibleTrails, Departure = (float)app.DepartureTrailColorBlend,

@@ -16,6 +16,11 @@ internal sealed partial class GeoPane
     internal async void UpdatePlaceLabels(AppSettings settings)
     {
         if(!IsVisible || displayed==null)return;
+        if (renderer.Style.GeographicFont != settings.GeographicLabelFontSize)
+        {
+            renderer.Style = renderer.Style with { GeographicFont = settings.GeographicLabelFontSize };
+            drawPending = true; Subscribe();
+        }
         var config=(settings.EnableGeographicLabels,settings.FineMapLabelsEnableBit,settings.FineMapLabelCount,settings.GeographicLabelFontSize);
         if(!config.EnableGeographicLabels)
         {
@@ -33,7 +38,6 @@ internal sealed partial class GeoPane
             if(!closed && settings.EnableGeographicLabels)
             {
                 renderer.Places=labels;
-                renderer.Style=renderer.Style with { Font=config.GeographicLabelFontSize };
                 drawPending=true;Subscribe();
             }
         }

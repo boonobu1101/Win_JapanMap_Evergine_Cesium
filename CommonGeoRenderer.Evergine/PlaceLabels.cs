@@ -33,7 +33,7 @@ internal sealed partial class TerrainPass
             var state=new Vector4(position,0);
             var clip=Vector4.Transform(new Vector4(position,1),matrix);
             if(clip.W<=0||Math.Abs(clip.X)>clip.W||Math.Abs(clip.Y)>clip.W||clip.Z<0||clip.Z>clip.W)continue;
-            AddLabel("place:"+label.Name,new(label.Name,new(.90f,.96f,1,1),null,null,default,0,.9f,false),state,state,0,clip);
+            AddLabel("place:"+label.Name,new(label.Name,new(.90f,.96f,1,1),null,null,default,0,.9f,false),state,state,0,clip,geographic:true);
         }
     }
 }

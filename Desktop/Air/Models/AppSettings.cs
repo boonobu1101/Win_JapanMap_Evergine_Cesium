@@ -596,7 +596,7 @@ public sealed class AppSettings : ObservableObject
     public int GeographicLabelFontSize
     {
         get => _geographicLabelFontSize;
-        set => SetProperty(ref _geographicLabelFontSize, Math.Clamp(value, 8, 40));
+        set => SetProperty(ref _geographicLabelFontSize, Math.Clamp(value, 4, 40));
     }
 
     public int FineMapLabelsUpdateIntervalSeconds
