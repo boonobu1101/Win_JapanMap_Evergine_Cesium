@@ -285,7 +285,9 @@ internal sealed partial class GeoPreview
         lod.PropertyChanged+=(_,_)=>sceneryChanged=true;
         w.Configure(options,tour,scenery,lod,StartManualPlaneOrbit,StopManualPlaneOrbit);
         settingsWindow=w;
+        SetSettingsOwner(w);
         w.Closed+=(_,_)=>{
+            SetSettingsOwner(null);
             refresh.Stop();
             vm.Settings.PropertyChanged-=Changed;
             settingsWindow=null;

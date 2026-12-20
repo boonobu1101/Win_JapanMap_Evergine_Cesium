@@ -36,6 +36,9 @@ internal sealed partial class GeoPreview
     private static string PlaybackPath=>Path.Combine(DesktopApp.Root,"view-playback.json");
     private sealed record Playback(bool Active,bool Row,int Start);
     private Playback playback=new(false,false,0);
+    private Window? settingsOwner;
+    private event Action? SettingsVisibilityChanged;
+    internal void SetSettingsOwner(Window? window) { settingsOwner = window; SettingsVisibilityChanged?.Invoke(); }
     private void StorePlayback()=>File.WriteAllText(PlaybackPath,System.Text.Json.JsonSerializer.Serialize(playback with{Active=playingViews}));
     private void ShowBookmark(int index){
         StopPlaneOrbit();
@@ -321,7 +324,8 @@ internal sealed partial class GeoPreview
         void Hide(){title.IsOpen=inset.IsOpen=footer.IsOpen=false;}
         void Place(){
             var target=views.Children.OfType<GeoPane>().FirstOrDefault(p=>p.Visibility==Visibility.Visible && p.IsVisible);
-            if(!IsActive || target is null || WindowState==WindowState.Minimized || target.ActualWidth<1){Hide();return;}
+            bool settingsVisible=settingsOwner?.IsVisible==true;
+            if((!IsActive && !settingsVisible) || target is null || WindowState==WindowState.Minimized || target.ActualWidth<1){Hide();return;}
             void Position(Popup layer,bool right,bool bottom){
                 layer.PlacementTarget=target;
                 var box=(Grid)layer.Child;
@@ -339,7 +343,8 @@ internal sealed partial class GeoPreview
         }
         caption.SizeChanged+=(_,_)=>Place();credit.SizeChanged+=(_,_)=>Place();
         locator.SizeChanged+=(_,_)=>Place();
-        LocationChanged+=(_,_)=>Place();Activated+=(_,_)=>Place();Deactivated+=(_,_)=>Hide();
+        LocationChanged+=(_,_)=>Place();Activated+=(_,_)=>Place();Deactivated+=(_,_)=>{if(settingsOwner?.IsVisible!=true)Hide();};
+        SettingsVisibilityChanged += Place;
         foreach(var pane in views.Children.OfType<GeoPane>())
         {
             pane.SizeChanged+=(_,_)=>Place();
