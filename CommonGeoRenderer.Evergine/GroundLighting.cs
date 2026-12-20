@@ -63,7 +63,11 @@ internal sealed partial class TerrainPass
                     gain*=smoothstep(.9397,.9848,-side/max(.01,length(dir.xy)))*smoothstep(-.3,.3,angle);
                 }else gain*=smoothstep(-.08,.08,k==8?-side:side);
             }
-            gain*=1-smoothstep(25000,60000,length(eye.xyz-world));
+            float range=length(eye.xyz-world);
+            float distanceFade=smoothstep(25000,120000,range);
+            if(city) gain*=1-.25*distanceFade;
+            else gain*=1-smoothstep(25000,60000,range);
+            gain*=1-night.w*distanceFade;
             if(gain<.003)return v;
             bool white=k==7||k==18;
             float size=clamp(diameter[k]/mpp,white?2.25:2.8,white?5.5:(k==13?11:7))*(city?effects.x:effects.y);

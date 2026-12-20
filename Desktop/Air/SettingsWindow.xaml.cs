@@ -23,6 +23,8 @@ public partial class SettingsWindow : Window
         void Field(object source,string key,string title)
         {
             var bind=new Binding(key){Source=source,Mode=BindingMode.TwoWay,ValidatesOnExceptions=true};
+            if (key == nameof(Win_AirMap.Models.AppSettings.NightDistanceDimmingPercent))
+                bind.UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged;
             if(source.GetType().GetProperty(key)?.PropertyType==typeof(bool))
             {
                 var check=new CheckBox{Content=title,Margin=new Thickness(0,4,0,4)};

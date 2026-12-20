@@ -130,10 +130,15 @@ internal sealed partial class TerrainPass : IDisposable
                     lamps.SampleLevel(linearClamp,v.uv-float2(0,d.y),0))*.25;
                 float3 glow = bulb.rgb*lerp(night.y,night.z,bulb.w) +
                     halo.rgb*lerp(night.y,night.z,halo.w)*.5;
-                float fade = saturate(1-night.w*length(v.local.xy)/150000);
-                float unlit=layers.y>0?groundDarkness(v.lonlat,1.15470054/(effects.w*v.pos.w)):1-saturate(max(glow.r,glow.g));
+                float range=length(eye.xyz-v.local);
+                float distant=smoothstep(18000,55000,range);
+                float fade=1-night.w*smoothstep(25000,120000,range);
+                float metersPerPixel=max(.01,v.pos.w*1.15470054/effects.w);
+                float unlit=layers.y>0?groundDarkness(v.lonlat,metersPerPixel):1-saturate(max(glow.r,glow.g));
                 surface *= 1-saturate(night.x*sky.w)*unlit;
-                surface += glow * sky.w * fade * .45;
+                // The regional atlas supplements the individual lights as they become subpixel.
+                float3 regionalGlow=glow * lerp(.45,.85,distant);
+                surface += regionalGlow * sky.w * fade;
             }
             return float4(lerp(surface,sky.rgb,haze), settings.z > 0 && edge >= .495 ? 254.0/255.0 : 1);
         }

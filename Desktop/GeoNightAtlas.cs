@@ -104,7 +104,7 @@ internal static class GeoNightAtlas
                 int k = lamp.Kind;
                 if(k>=20 || (view.Level>=9 && k!=0))continue;
                 bool airport = k is >= 7 and <= 13 or 18 or 19;
-                if (k == 0 && view.Level > 12 || k != 0 && view.Level < 8 ||
+                if (k != 0 && view.Level < 8 ||
                     view.Level < 10 && k is >= 1 and <= 13 or 18 or 19) continue;
                 int x = (int)(lamp.X*factor)-left-start, y = (int)(lamp.Y*factor)-top-start;
                 if ((uint)x >= inverse.Length || (uint)y >= inverse.Length) continue;
