@@ -25,6 +25,7 @@ internal static partial class Program
         try
         {
             TestSettings(folder.FullName);
+            TestCitySkyline(folder.FullName);
             TestLayers();
             TestPreloadAsync().GetAwaiter().GetResult();
             TestAircraft();

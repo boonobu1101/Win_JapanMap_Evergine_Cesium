@@ -10,6 +10,43 @@ using Win_JapanMap.Settings;
 
 internal static partial class Program
 {
+    private static void TestCitySkyline(string directory)
+    {
+        // Two faces per building, with duplicated vertices on the shared edge.
+        // The third building is in a separate block. Its roof should survive
+        // before the second building in the already represented block.
+        var vertices = new List<Vector4>();
+        var indices = new List<uint>();
+        void Building(float east, float height, int id)
+        {
+            foreach (var x in new[] { 0, 1, 2, 0, 2, 3 })
+            {
+                indices.Add((uint)(vertices.Count / 2));
+                vertices.Add(new(east + (x % 2), 0, x >= 2 ? height : 0, 0xbcc0c3));
+                vertices.Add(new(x >= 2 ? height : 0, id, -1, 0));
+            }
+        }
+        Building(10, 90, 1);
+        Building(20, 80, 2);
+        Building(220, 65, 3);
+        var mesh = new SceneryMesh("test",139.78,35.55,vertices.ToArray(),indices.ToArray(),[],[new(-1,0,18)]);
+        var city = CityTiles.Reduce(mesh, 4096);
+        Check(city.Vertices.Length == 24 && city.Indices.Length == 18, "City vertex sharing");
+        var partial = city.Select("test", 2 * (4 * 32 + 6 * 4));
+        Check(partial != null && partial.Indices.Length == 12 && partial.Indices.All(i => i < 8) &&
+            partial.Vertices[1].Y == 1 && partial.Vertices[9].Y == 3, "City block and height priorities");
+        string file = Path.Combine(directory, "skyline");
+        CityTiles.WriteSkyline(file, 42, 3, city);
+        var cached = CityTiles.ReadSkyline(file, 42, 3);
+        Check(cached != null && cached.Vertices.SequenceEqual(city.Vertices) &&
+            cached.Indices.SequenceEqual(city.Indices) && cached.Ends.SequenceEqual(city.Ends), "Skyline round trip");
+        Check(CityTiles.ReadSkyline(file, 43, 3) == null && CityTiles.ReadSkyline(file, 42, 2) == null,
+            "Stale city source or height policy reused");
+        using (var stream = File.OpenWrite(file)) stream.SetLength(48);
+        Check(CityTiles.ReadSkyline(file, 42, 3) == null, "Truncated skyline cache");
+        Console.WriteLine("PASS city block coverage, whole buildings, vertex sharing and cache validation");
+    }
+
     private static void TestRenderingOptions(SettingsWindow window, RenderingSettings settings, string directory)
     {
         var page = window.Tabs.Items.OfType<TabItem>().Single(i => i.Header as string == "描画・負荷");

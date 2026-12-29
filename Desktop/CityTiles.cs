@@ -49,13 +49,17 @@ internal static partial class CityTiles
         using var stream=typeof(CityTiles).Assembly.GetManifestResourceStream("Win_JapanMap.Data.wards.json")!;
         return JsonSerializer.Deserialize<Dictionary<string,double[]>>(stream)!;
     });
-    private sealed record Tile(string Code,Uri Link,double Distance,double Longitude,double Latitude);
-    private static async Task<byte[]> Fetch(string code,Uri uri,CancellationToken ct)
+    private sealed record Tile(string Code,Uri Link,double Distance,double Longitude,double Latitude,string File,bool Cached);
+    private static string CachePath(string code,Uri uri)
     {
         if(uri.Scheme!="https" || !(uri.Host=="api.plateauview.mlit.go.jp" || uri.Host.EndsWith(".reearth.io",StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("PLATEAU host");
         var name=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(uri.AbsoluteUri)));
-        var file=Path.Combine(cache,code+"-"+name);
+        return Path.Combine(cache,code+"-"+name);
+    }
+    private static async Task<byte[]> Fetch(string code,Uri uri,CancellationToken ct)
+    {
+        var file=CachePath(code,uri);
         if(File.Exists(file) && DateTime.UtcNow-File.GetLastWriteTimeUtc(file)<TimeSpan.FromDays(14))
             return await File.ReadAllBytesAsync(file,ct);
         var data=await http.GetByteArrayAsync(uri,ct);
@@ -106,84 +110,139 @@ internal static partial class CityTiles
                 using var catalog=JsonDocument.Parse(catalogData);
                 var link=new Uri(catalog.RootElement.GetProperty("root").GetProperty("children")[0].GetProperty("content").GetProperty("uri").GetString()!);
                 using var tiles=JsonDocument.Parse(await Fetch(code,link,ct));
-                void Visit(JsonElement node){
+                void Visit(JsonElement node,int depth){
                     var b=node.GetProperty("boundingVolume").GetProperty("region");
                     const double deg=180/Math.PI;
                     var dist=Range(b[0].GetDouble()*deg,b[1].GetDouble()*deg,b[2].GetDouble()*deg,b[3].GetDouble()*deg);
                     if(dist>42000)return;
-                    if(node.TryGetProperty("children",out var children)&&children.GetArrayLength()>0){
-                        foreach(var child in children.EnumerateArray())Visit(child);
-                    }else if(node.TryGetProperty("content",out var content)){
-                        var url=new Uri(link,content.GetProperty("uri").GetString()!);
-                        if(url.AbsolutePath.EndsWith(".b3dm"))candidates.Add(new(code,url,dist,(b[0].GetDouble()+b[2].GetDouble())*deg/2,(b[1].GetDouble()+b[3].GetDouble())*deg/2));
+                    int start=candidates.Count;
+                    Uri? url=null;
+                    if(node.TryGetProperty("content",out var content) && content.TryGetProperty("uri",out var uri))
+                        url=new Uri(link,uri.GetString()!);
+                    bool supported=url!=null && (url.AbsolutePath.EndsWith(".b3dm") || url.AbsolutePath.EndsWith(".glb"));
+                    if(node.TryGetProperty("children",out var children) && children.GetArrayLength()>0)
+                    {
+                        foreach(var child in children.EnumerateArray())Visit(child,depth+(supported?1:0));
+                        // On a cold cache a REPLACE parent can cover its entire
+                        // subtree with a single request. Never draw both levels.
+                        if(!supported || depth<2 || dist<3000 || !node.TryGetProperty("refine",out var refine)
+                            || refine.GetString()!="REPLACE")return;
+                        for(int i=start;i<candidates.Count;i++)if(candidates[i].Cached)return;
+                        candidates.RemoveRange(start,candidates.Count-start);
                     }
+                    if(!supported)return;
+                    var file=CachePath(code,url!);
+                    candidates.Add(new(code,url!,dist,(b[0].GetDouble()+b[2].GetDouble())*deg/2,
+                        (b[1].GetDouble()+b[3].GetDouble())*deg/2,file,File.Exists(file)));
                 }
-                Visit(tiles.RootElement.GetProperty("root"));
+                Visit(tiles.RootElement.GetProperty("root"),0);
             }catch(Exception ex) when(!ct.IsCancellationRequested){DesktopApp.Log($"PLATEAU {code} {ex.GetType().Name}");}
         }
-        // Bound staging memory and HTTP concurrency independently from the GPU budget.
-        long budget=256L*1024*1024;
+        // A fixed number of whole leaf tiles left isolated patches across
+        // Tokyo. Share the same GPU budget between all districts instead.
+        var distinct=candidates.DistinctBy(t=>t.Link).ToArray();
+        if(distinct.Length==0)return;
+        // Publish a first pass across the skyline early, even on the first
+        // visit. Cached tiles must not wait for a distant network request.
+        var selected=distinct.GroupBy(t=>(Math.Floor(t.Longitude/.02),Math.Floor(t.Latitude/.016)))
+            .SelectMany(cell=>cell.OrderByDescending(t=>t.Cached).ThenBy(t=>t.Distance)
+                .Select((tile,index)=>(tile,index)))
+            .OrderByDescending(x=>x.tile.Cached)
+            .ThenBy(x=>x.tile.Distance<3000 ? -1 : x.index)
+            .ThenBy(x=>x.tile.Distance)
+            .Select(x=>x.tile).ToArray();
+        const long totalBudget=256L*1024*1024;
+        const int batchSize=4*1024*1024;
+        long budget=totalBudget;
         var batch=new List<SceneryMesh>();
         long bytes=0;
         int group=0;
-        async Task<byte[]?> Read(Tile tile){
-            try{return await Fetch(tile.Code,tile.Link,ct);}
-            catch(Exception e) when(!ct.IsCancellationRequested){
-                DesktopApp.Log($"PLATEAU {tile.Code} {e.GetType().Name}");
+        var directory=Path.Combine(cache,"skyline-v1");
+        Directory.CreateDirectory(directory);
+        static double Weight(Tile tile)=>tile.Distance<3000 ? 8 : 1.8/(1+tile.Distance/18000);
+        double remaining=selected.Sum(Weight);
+        int[] loadedBands=new int[9];
+        int cached=0;
+        bool doubleHeight=config.DoubleHeightEnableBit, jonan=config.JonanEnableBit;
+        bool ota=config.OtaEnableBit, keepDecoded=config.WardCacheEnableBit;
+        async Task<SceneryMesh?> Read(Tile tile,int limit)
+        {
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                string id=tile.Link.AbsolutePath;
+                bool masked=tile.Code=="13111" && maskHaneda;
+                int flags=(doubleHeight?1:0)|(masked?2:0)|(masked && jonan?4:0);
+                string file=Path.Combine(directory,Path.GetFileName(tile.File));
+                long stamp=File.GetLastWriteTimeUtc(tile.File).Ticks;
+                bool fresh=tile.Cached && DateTime.UtcNow.Ticks-stamp<TimeSpan.TicksPerDay*14;
+                if(limit<=PreviewBytes && fresh)
+                {
+                    var preview=ReadSkyline(file,stamp,flags);
+                    if(preview!=null)
+                    {
+                        Interlocked.Increment(ref cached);
+                        return preview.Select(id,limit);
+                    }
+                }
+                var raw=fresh && id.EndsWith(".b3dm") ? ReadBatchedMesh(tile.File)
+                    : await Fetch(tile.Code,tile.Link,ct);
+                ct.ThrowIfCancellationRequested();
+                var part=DecodeCached(raw,id,doubleHeight,keepDecoded);
+                if(part==null)return null;
+                if(masked)part=MaskHanedaCity(part,ota,!jonan);
+                ct.ThrowIfCancellationRequested();
+                if(limit>PreviewBytes && Size(part)<=limit)return part;
+                var reduced=Reduce(part,Math.Max(limit,PreviewBytes));
+                ct.ThrowIfCancellationRequested();
+                if(limit<=PreviewBytes)
+                    WriteSkyline(file,File.GetLastWriteTimeUtc(tile.File).Ticks,flags,reduced);
+                return reduced.Select(id,limit);
+            }
+            catch(Exception e) when(!ct.IsCancellationRequested)
+            {
+                DesktopApp.Log($"PLATEAU {tile.Code} {e.GetType().Name} {e.Message}");
                 return null;
             }
         }
-        async Task Send(){
+        static long Size(SceneryMesh m)=>m.Vertices.Length*16L+m.Indices.Length*4L;
+        async Task Send()
+        {
             if(batch.Count==0)return;
             var merged=Combine(view,terrain,batch,group++);
             int n=batch.Count;
             batch.Clear();
+            budget-=Size(merged)-bytes;
             bytes=0;
             await publish(merged,n);
         }
-        // Reserve coverage for every distance band and direction before filling in dense areas.
-        var distinct=candidates.DistinctBy(t=>t.Link).ToArray();
-        var bands=distinct.GroupBy(t=>(int)(t.Distance/5000)).OrderBy(g=>g.Key)
-            .Select(g=>new Queue<Tile>(g.GroupBy(t=>((int)Math.Floor(t.Longitude/.025),(int)Math.Floor(t.Latitude/.025)))
-                .SelectMany(cell=>cell.OrderBy(t=>t.Distance).Select((tile,index)=>(tile,index)))
-                .OrderBy(x=>x.index).ThenBy(x=>x.tile.Distance).Select(x=>x.tile))).ToArray();
-        var selected=new List<Tile>();
-        while(selected.Count<960 && bands.Any(q=>q.Count>0))
+        DesktopApp.Log($"PLATEAU coverage candidates={distinct.Length} local={selected.Count(t=>t.Cached)} farthest={selected.Max(t=>t.Distance)/1000:F1}km");
+        foreach(var chunk in selected.Chunk(config.SceneryStaggerEnableBit?3:6))
         {
-            foreach(var band in bands)
-            {
-                if(band.Count>0 && selected.Count<960)selected.Add(band.Dequeue());
-            }
-        }
-        DesktopApp.Log($"PLATEAU coverage candidates={distinct.Length} selected={selected.Count} farthest={selected.Select(t=>t.Distance).DefaultIfEmpty().Max()/1000:F1}km");
-        int[] loadedBands=new int[9];
-        foreach(var chunk in selected.Chunk(config.SceneryStaggerEnableBit?3:6)){
             ct.ThrowIfCancellationRequested();
-            var data=await Task.WhenAll(chunk.Select(Read));
-            for(int i=0;i<chunk.Length;i++){
+            // Leave space for final texture row alignment. Reallocate unused
+            // bytes from small tiles to later ones without growing the budget.
+            if(budget<=32768)break;
+            double share=(budget-32768)/Math.Max(remaining,0.01);
+            var parts=await Task.WhenAll(chunk.Select(t=>Task.Run(()=>Read(t,
+                (int)Math.Clamp(share*Weight(t),0,batchSize)),ct)));
+            for(int i=0;i<chunk.Length;i++)
+            {
                 ct.ThrowIfCancellationRequested();
-                if(data[i] is not {} raw)continue;
-                SceneryMesh? part;
-                try{part=DecodeCached(raw,chunk[i].Link.AbsolutePath,config.DoubleHeightEnableBit,config.WardCacheEnableBit);}
-                catch(Exception ex) when(!ct.IsCancellationRequested){DesktopApp.Log("PLATEAU decode "+ex.Message);continue;}
-                if(part==null)continue;
-                if(chunk[i].Code=="13111" && maskHaneda)
-                {
-                    part=MaskHanedaCity(part,config.OtaEnableBit,!config.JonanEnableBit);
-                    if(part.Indices.Length==0)continue;
-                }
-                long size=part.Vertices.Length*16L+part.Indices.Length*4L;
-                if(size>budget)continue;
-                if(bytes+size>6*1024*1024)await Send();
+                remaining-=Weight(chunk[i]);
+                if(parts[i] is not {} part || part.Indices.Length==0)continue;
+                long size=Size(part);
+                if(bytes+size>batchSize)await Send();
+                if(size+16384>budget)continue;
                 budget-=size;
                 loadedBands[Math.Min(8,(int)(chunk[i].Distance/5000))]++;
                 bytes+=size;
                 batch.Add(part);
-                if(batch.Count>=(config.SceneryStaggerEnableBit?12:24))await Send();
+                if(group==0 && bytes>=1024*1024)await Send();
             }
         }
         await Send();
-        DesktopApp.Log("PLATEAU uploaded per 5km band: "+string.Join(",",loadedBands));
+        DesktopApp.Log($"PLATEAU uploaded bytes={totalBudget-budget} previews={cached} per 5km band: "+string.Join(",",loadedBands));
     }
 
     // Reuse the old Ota municipal polygons which exclude the dedicated airport scenery.
@@ -225,7 +284,7 @@ internal static partial class CityTiles
     // Translate RTC tile origins into one ENU frame per draw, retaining curvature.
     private static SceneryMesh Combine(TerrainView view,Vector4[] terrain,List<SceneryMesh> batch,int group)
     {
-        var vertices=new Vector4[batch.Sum(m=>m.Vertices.Length)];
+        var vertices=new Vector4[(batch.Sum(m=>m.Vertices.Length)+1023)/1024*1024];
         var indices=new uint[batch.Sum(m=>m.Indices.Length)];
         var center=TileRenderer.Ecef(view.Camera,0);
         var (sl,cl)=Math.SinCos(view.Longitude*Math.PI/180);
@@ -304,20 +363,46 @@ internal static partial class CityTiles
         return mesh;
     }
 
+    // Most of a municipal B3DM file is a descriptive batch table. Only the
+    // embedded GLB is needed for geometry. Skip that table on local reads.
+    private static byte[] ReadBatchedMesh(string file)
+    {
+        using var stream=File.OpenRead(file);
+        Span<byte> header=stackalloc byte[28];
+        stream.ReadExactly(header);
+        if(!header[..4].SequenceEqual("b3dm"u8))throw new InvalidDataException("B3DM header");
+        long offset=28;
+        for(int i=12;i<28;i+=4)offset+=BitConverter.ToUInt32(header[i..]);
+        if(offset+20>stream.Length)throw new InvalidDataException("B3DM table length");
+        stream.Position=offset;
+        var data=new byte[checked((int)(stream.Length-offset)+28)];
+        header[..12].CopyTo(data);
+        stream.ReadExactly(data.AsSpan(28));
+        return data;
+    }
+
     private static SceneryMesh? Decode(byte[] data,string id,bool doubleHeight)
     {
+        if(data.AsSpan().StartsWith("glTF"u8))return DecodeGlb(data,id,doubleHeight);
+        if(data.Length<28 || !data.AsSpan().StartsWith("b3dm"u8))throw new InvalidDataException("B3DM header");
         int Int(int o)=>BitConverter.ToInt32(data,o);
         int glb=checked(28+Int(12)+Int(16)+Int(20)+Int(24));
         using var doc=JsonDocument.Parse(data.AsMemory(glb+20,Int(glb+12)));
         var root=doc.RootElement;
         var center=root.GetProperty("extensions").GetProperty("CESIUM_RTC").GetProperty("center");
         double x=center[0].GetDouble(),y=center[1].GetDouble(),z=center[2].GetDouble();
+        return DecodeDraco(data,id,doubleHeight,glb,root,x,y,z,"_BATCHID");
+    }
+
+    private static SceneryMesh? DecodeDraco(byte[] data,string id,bool doubleHeight,int glb,JsonElement root,
+        double x,double y,double z,string featureAttribute)
+    {
         double lon=Math.Atan2(y,x),lat=Math.Atan2(z,Math.Sqrt(x*x+y*y)*.99330562);
         var (sl,cl)=Math.SinCos(lon);var (sp,cp)=Math.SinCos(lat);
         var prim=root.GetProperty("meshes")[0].GetProperty("primitives")[0];
         var compressed=prim.GetProperty("extensions").GetProperty("KHR_draco_mesh_compression");
         var buf=root.GetProperty("bufferViews")[compressed.GetProperty("bufferView").GetInt32()];
-        int offset=glb+28+Int(glb+12)+(buf.TryGetProperty("byteOffset",out var start)?start.GetInt32():0);
+        int offset=glb+28+BitConverter.ToInt32(data,glb+12)+(buf.TryGetProperty("byteOffset",out var start)?start.GetInt32():0);
         int length=buf.GetProperty("byteLength").GetInt32();
         if(offset<0||length<=0||length>data.Length-offset)return null;
         var handle=GCHandle.Alloc(data,GCHandleType.Pinned);
@@ -351,12 +436,13 @@ internal static partial class CityTiles
             }
             // Scale each building from its own base, never from the tile's lowest point.
             var ids=new int[n];
-            if(compressed.GetProperty("attributes").TryGetProperty("_BATCHID",out var key)){
+            if(compressed.GetProperty("attributes").TryGetProperty(featureAttribute,out var key)){
                 var batchAttr=mesh.GetAttributeByUniqueId(key.GetUInt32());
                 var values=Draco.GetData(mesh,batchAttr);
                 try{
                     for(int i=0;i<n;i++)ids[i]=batchAttr.dataType switch{
                         Draco.DataType.DT_UINT8=>Marshal.ReadByte(values.data,i),
+                        Draco.DataType.DT_INT16=>Marshal.ReadInt16(values.data,2*i),
                         Draco.DataType.DT_UINT16=>(ushort)Marshal.ReadInt16(values.data,2*i),
                         Draco.DataType.DT_UINT32 or Draco.DataType.DT_INT32=>Marshal.ReadInt32(values.data,4*i),
                         _=>0};
