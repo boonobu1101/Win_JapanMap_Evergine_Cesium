@@ -31,11 +31,11 @@ internal static partial class CityTiles
     }
 
     private static async Task LoadLocalAirports(TerrainView view,Vector4[] terrain,CancellationToken ct,
-        Func<SceneryMesh,int,Task> publish,Func<string,bool> enabled)
+        Func<SceneryMesh,int,Task> publish,Settings.HanedaScenerySettings config)
     {
         double Distance(LocalTile tile)=>Math.Sqrt(Math.Pow((tile.lon+.01-view.Longitude)*90000,2)+Math.Pow((tile.lat+.01-view.Latitude)*111000,2));
         var candidates=localTiles.Value.Where(t=>Distance(t)<42000 &&
-            enabled(t.airport=="RJAA"?"NaritaEnableBit":"KansaiEnableBit")).OrderBy(Distance);
+            (t.airport=="RJAA"?config.NaritaEnableBit:config.KansaiEnableBit)).OrderBy(Distance);
         int group=1000,loadedBuildings=0;
         long totalBytes=0;
         foreach(var tile in candidates)
@@ -45,9 +45,9 @@ internal static partial class CityTiles
             {
                 var prefix=tile.airport=="RJAA"?"narita-":"kansai-";
                 var masks=airportMasks.Value.Where(p=>p.Key.StartsWith(prefix,StringComparison.Ordinal) &&
-                    enabled(p.Key.EndsWith("tower",StringComparison.Ordinal)?"Towers":"Terminals"))
+                    (p.Key.EndsWith("tower",StringComparison.Ordinal)?config.Towers:config.Terminals))
                     .SelectMany(p=>p.Value).ToArray();
-                var mesh=ReadLocalCity(tile,enabled("DoubleHeightEnableBit"),masks,out int loaded);
+                var mesh=ReadLocalCity(tile,config.DoubleHeightEnableBit,masks,out int loaded);
                 if(mesh.Indices.Length==0)continue;
                 totalBytes+=mesh.Vertices.Length*16L+mesh.Indices.Length*4L;
                 if(totalBytes>64L*1024*1024)break;

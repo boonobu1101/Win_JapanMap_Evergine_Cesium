@@ -8,6 +8,7 @@ public record SceneryGroup(int Texture,int First,int Count);
 public record SceneryImage(int Width,int Height,byte[] Pixels);
 public record SceneryMesh(string Id,double Lon,double Lat,Vector4[] Vertices,uint[] Indices,SceneryImage[] Images,SceneryGroup[] Groups)
 {
+    public bool SceneLocal {get;init;}
     public bool CastShadow {get;init;}
 }
 public sealed partial class TileRenderer
@@ -20,7 +21,7 @@ internal sealed partial class TerrainPass
 {
     private const string BuildingShader="""
         cbuffer Camera:register(b0){row_major float4x4 vp;float4 settings;float4 sky;float4 tone;float4 night;float4 effects;float4 eye;float4 detail;float4 layers;float4 shadow;float4 balance;float4 sunLight;float4 options;float4 orbit;}
-        """ + OrbitProjection + """
+        """ + OrbitProjection + MapFiltering + """
         cbuffer Origin:register(b4){float4 origin;}
         Texture2D<float4> vertices:register(t5);
         Texture2D<float4> image:register(t6);
@@ -34,12 +35,16 @@ internal sealed partial class TerrainPass
             o.uv=props.xyz;
             o.feature=props.w;
             o.local=a.xyz;
-            uint lamp=(uint)props.w;
+            // Airport signs use scene-local coordinates. For modes 3/4/5
+            // (lit face, frame, unlit face), w stores the local DEM elevation.
+            bool signVertex=props.z>2.5;
+            if(signVertex)o.uv.z=props.z==4 ? 0 : 2;
+            uint lamp=signVertex ? (props.z==3 ? 0x777777 : 0) : (uint)props.w;
             o.emission=float3(lamp>>16,(lamp>>8)&255,lamp&255)/255.;
             uint c=(uint)a.w;
             o.color=float3(c>>16,(c>>8)&255,c&255)/255.;
             float3 world=origin.xyz+a.xyz;
-            world.z+=(settings.y-1)*(origin.w+(props.z<-.5?props.y:0));
+            world.z+=(settings.y-1)*(signVertex ? props.w : origin.w+(props.z<-.5?props.y:0));
             o.p=ProjectOrbit(world);
             return o;
         }
@@ -74,8 +79,12 @@ internal sealed partial class TerrainPass
                 color=lerp(slate,concrete,depot?.85:smoothstep(.40,.62,toneSeed));
                 if(!depot && toneSeed<.09)color=lerp(color,float3(.34,.155,.11),.58);
                 float2 seam=smoothstep(.435-roofAA,.48+roofAA,abs(frac(roofUV)-.5));
+                // At subpixel periods converge to mean seam coverage instead
+                // of showing a moving stripe at the sampler's beat frequency.
+                if(mapQuality.x>0)seam=lerp(seam,.085,smoothstep(.18,.65,fwidth(roofUV)));
                 color*=1-detailWeight*.23*max(seam.x,seam.y);
-                color*=1+.035*detailWeight*(WardRandom(floor(p.xy/3))-.5);
+                float noiseWeight=mapQuality.x>0 ? 1-smoothstep(.6,2.4,max(fwidth(p.x),fwidth(p.y))) : 1;
+                color*=1+.035*detailWeight*(WardRandom(floor(p.xy/3))-.5)*noiseWeight;
             } else {
                 float3 paint=lerp(float3(.38,.405,.435),float3(.88,.86,.79),seed);
                 if(toneSeed<.19)paint*=float3(1,.78,.63);
@@ -87,12 +96,16 @@ internal sealed partial class TerrainPass
                 float pane=lerp(coverage,glass.x*glass.y,resolved);
                 float mullion=(1-smoothstep(.009,.024+aa.x,edge.x))*detailWeight;
                 float lintel=smoothstep(.38-aa.y,.45+aa.y,edge.y);
+                if(mapQuality.x>0) {
+                    mullion=lerp(mullion,.033*detailWeight,smoothstep(.025,.25,footprint.x));
+                    lintel=lerp(lintel,.17,smoothstep(.12,.62,footprint.y));
+                }
                 float3 towardCamera=normalize(eye.xyz-origin.xyz-p);
                 float3 reflection=reflect(-towardCamera,dot(n,towardCamera)>=0?n:-n);
                 float skyReflection=smoothstep(-.2,.42,reflection.z);
                 float3 tint=lerp(float3(.055,.093,.14),float3(.25,.39,.50),skyReflection);
                 float room=WardRandom(floor(uv)+floor(seed*113));
-                tint*=.8+.38*room;
+                tint*=.8+.38*(mapQuality.x>0 ? lerp(.5,room,resolved) : room);
                 color=lerp(paint,tint,pane*(1-.50*mullion));
                 color*=1-.23*lintel*detailWeight;
                 color*=lerp(.64,.93,smoothstep(36,68,elevation));
@@ -125,7 +138,11 @@ internal sealed partial class TerrainPass
         }
         float4 PS(V v):SV_Target{
             float3 base=v.color;
-            if(v.uv.z>.5) base*=image.SampleLevel(repeatSampler,v.uv.xy,0).rgb;
+            float2 dx=ddx(v.uv.xy),dy=ddy(v.uv.xy);
+            if(v.uv.z>.5) {
+                [branch] if(mapQuality.x>0)base*=image.SampleGrad(photoWrap,v.uv.xy,dx,dy).rgb;
+                else base*=image.SampleLevel(repeatSampler,v.uv.xy,0).rgb;
+            }
             float3 n=normalize(cross(ddx(v.local),ddy(v.local)));
             float range=length(origin.xyz+v.local-eye.xyz);
             float wall=1-smoothstep(.25,.85,abs(n.z));
@@ -140,6 +157,7 @@ internal sealed partial class TerrainPass
                 float wash=wall*smoothstep(0,3,h)*(.75+.25*cos(dot(v.local.xy,float2(.16,-.21))/(1+.018*max(h,0))));
                 wash*=lerp(1-.55*smoothstep(6,40,h),.85+.55*smoothstep(80,110,h),tower);
                 float3 lamp=v.emission;
+                if(v.uv.z>1.5) lamp*=base;
                 if(lamp.r>.99 && lamp.g<.06 && lamp.b<.03)lamp*=1-smoothstep(45,105,fmod(eye.w,500));
                 radiance=(lamp+base*lerp(float3(1,.8,.58),float3(1,.92,.78),tower)*wash*.32)
                     *sky.w*night.z*1.8*(1-smoothstep(4000,30000,range));
@@ -153,7 +171,7 @@ internal sealed partial class TerrainPass
         internal ID3D11ShaderResourceView Vertices=null!;
         internal ID3D11Buffer Indices=null!;
         internal ID3D11Buffer Origin=null!;
-        internal List<ID3D11ShaderResourceView> Images=[];
+        internal List<PhotoTexture> Images=[];
         internal SceneryGroup[] Groups=[];
         internal bool CastShadow;
         public void Dispose(){
@@ -193,13 +211,16 @@ internal sealed partial class TerrainPass
                     b.Indices=device.CreateBuffer(m.Indices,BindFlags.IndexBuffer,ResourceUsage.Immutable);
                     b.Origin=device.CreateBuffer(16,BindFlags.ConstantBuffer);
                     foreach(var image in m.Images){
-                        using var diffuse=device.CreateTexture2D<byte>(image.Pixels,Format.B8G8R8A8_UNorm,(uint)image.Width,(uint)image.Height,1,1);
-                        b.Images.Add(device.CreateShaderResourceView(diffuse));
+                        b.Images.Add(UploadPhoto(image.Pixels,(uint)image.Width,(uint)image.Height,Format.B8G8R8A8_UNorm));
                     }
                     buildings.Add(m.Id,b);
                 }catch{b.Dispose();throw;}
             }
             b.CastShadow=m.CastShadow;
+            if(m.SceneLocal){
+                dc.UpdateSubresource(new[]{Vector4.Zero},b.Origin);
+                continue;
+            }
             var (e,n)=TerrainExtent.Offset(mesh.View,new(m.Lon,m.Lat,mesh.View.Level));
             int ix=GridIndex(e),iy=GridIndex(-n);
             float ground=ix>=0&&iy>=0?mesh.Points[iy*mesh.Width+ix].W:0;
@@ -220,7 +241,7 @@ internal sealed partial class TerrainPass
             dc.PSSetConstantBuffer(4,b.Origin);
             dc.IASetIndexBuffer(b.Indices,Format.R32_UInt,0);
             foreach(var group in b.Groups){
-                if(!shadow && group.Texture>=0)dc.PSSetShaderResource(6,b.Images[group.Texture]);
+                if(!shadow && group.Texture>=0)dc.PSSetShaderResource(6,b.Images[group.Texture].ForFrame(this));
                 dc.DrawIndexed((uint)group.Count,(uint)group.First,0);
             }
         }

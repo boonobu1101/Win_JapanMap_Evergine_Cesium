@@ -247,10 +247,11 @@ internal sealed partial class GeoPane : UserControl
                 }
                 status.Text = $"取得中 {target.Latitude:F5}, {target.Longitude:F5}  z{target.Level}";
                 var resident = renderer.ResidentScenery();
+                var pavement = renderer.CachedPavement;
                 var prepared=preloadSource==tiles && preloadView?.Camera==target.Camera ? preloadedFrame : null;
                 var detail=prepared!=null?preloadedDetail:null;
                 CancelPreload();
-                var frame = prepared ?? await Task.Run(() => tiles.LoadAsync(target, request.Token,resident), request.Token);
+                var frame = prepared ?? await Task.Run(() => tiles.LoadAsync(target, request.Token,resident,pavement), request.Token);
                 if (closed || request.IsCancellationRequested) continue;
                 var (east, north) = TerrainExtent.Offset(target, view);
                 if (queued && (Math.Abs(target.Level-view.Level) > 1 || Math.Max(Math.Abs(east),Math.Abs(north)) > 640))
@@ -309,6 +310,7 @@ internal sealed partial class GeoPane : UserControl
     internal Action<double>? ChangeScale;
     internal void ReloadTerrain(){
         if(closed || !initialized)return;
+        CancelPreload();
         cityRequest?.Cancel();detailRequest?.Cancel();pending?.Cancel();
         displayed=null;
         if(IsVisible)Navigate(view);

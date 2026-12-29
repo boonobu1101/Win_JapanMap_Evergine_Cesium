@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CommonGeoRenderer;
 using CommonGeoRenderer.Native;
+using Win_JapanMap.Settings;
 
 namespace Win_JapanMap;
 
@@ -15,41 +16,80 @@ internal static class AirportAssets
         using var stream=typeof(AirportAssets).Assembly.GetManifestResourceStream("Win_JapanMap.Data.sites.json")!;
         return JsonSerializer.Deserialize<Dictionary<string,double[]>>(stream)!;
     });
-    internal static SceneryMesh[] For(TerrainView view,CancellationToken token,IReadOnlySet<string>? resident)
+    // The two overlays are independent. Keep their large assets out of other
+    // airports and the nationwide overview, including during tour preloading.
+    internal static bool NearHaneda(TerrainView view)
     {
-        if(view.Level<10)return [];
-        var path=Path.Combine(DesktopApp.Root,"haneda-scenery.json");
-        var flags=File.Exists(path)?JsonSerializer.Deserialize<Dictionary<string,bool>>(File.ReadAllText(path)):null;
-        bool On(string key)=>flags?.GetValueOrDefault(key,true)??true;
+        if (view.Level < 10) return false;
+        var (east, north) = TerrainExtent.Offset(view, new(139.78, 35.55, view.Level));
+        return Math.Max(Math.Abs(east), Math.Abs(north)) <= Math.Min(1500, 30000 / view.Resolution);
+    }
 
-        var output=new List<SceneryMesh>();
-        foreach(var (file,xy) in Sites.Value)
+    internal static TerrainMesh Attach(TerrainMesh mesh, HanedaScenerySettings options, CancellationToken token,
+        IReadOnlySet<string>? resident = null, PavementLayer? cachedPavement = null)
+    {
+        if (mesh.View.Level < 10) return mesh;
+        bool near = NearHaneda(mesh.View);
+        bool detail = near && options.HanedaDetailEnableBit;
+        var output = new List<SceneryMesh>();
+        foreach (var (file,xy) in Sites.Value)
         {
             token.ThrowIfCancellationRequested();
-            string id=file.Split('-')[1].Split('.')[0];
-            string setting=id switch{"narita"=>"NaritaEnableBit","kansai"=>"KansaiEnableBit","jonan"=>"JonanEnableBit",
-                "sodegaura" or "kimitsu"=>"KisarazuEnableBit","aquabridge" or "umihotaru" or "kazenoto"=>"AquaLineEnableBit",
-                _=>char.ToUpperInvariant(id[0])+id[1..]};
-            if(file.StartsWith("haneda-",StringComparison.Ordinal) && id is not ("jonan" or "sodegaura" or "kimitsu" or "aquabridge" or "umihotaru" or "kazenoto") && !On("EnableBit"))continue;
-            if(!On(setting))continue;
-            if(id is "narita" or "kansai"){
-                if(file.Contains("bridges")&&!On("Bridges"))continue;
-                if(file.Contains("tower")&&!On("Towers"))continue;
-                if(file.Contains("-t")&&!file.Contains("tower")&&!On("Terminals"))continue;
+            string id = file.Split('-')[1].Split('.')[0];
+            bool enabled = id switch
+            {
+                "narita" => options.NaritaEnableBit,
+                "kansai" => options.KansaiEnableBit,
+                "jonan" => options.JonanEnableBit,
+                "sodegaura" or "kimitsu" => options.KisarazuEnableBit,
+                "aquabridge" or "umihotaru" or "kazenoto" => options.AquaLineEnableBit,
+                "terminals" => (options.EnableBit || detail) && options.Terminals,
+                "service" => (options.EnableBit || detail) && options.Service,
+                "tanks" => (options.EnableBit || detail) && options.Tanks,
+                // Detailed scenery supplies its own bridges, towers and central district.
+                "bridges" => options.EnableBit && !detail && options.Bridges,
+                "towers" => options.EnableBit && !detail && options.Towers,
+                "central" => options.EnableBit && !detail && options.Central,
+                _ => options.EnableBit
+            };
+            if (!enabled) continue;
+            if (id is "narita" or "kansai")
+            {
+                if (file.Contains("bridges") && !options.Bridges) continue;
+                if (file.Contains("tower") && !options.Towers) continue;
+                if (file.Contains("-t") && !file.Contains("tower") && !options.Terminals) continue;
             }
-            var (e,n)=TerrainExtent.Offset(view,new(xy[0],xy[1],view.Level));
-            if(Math.Max(Math.Abs(e),Math.Abs(n))>1500)continue;
-            string local=Path.Combine(AppContext.BaseDirectory,"JapanMap",file);
-            if(!File.Exists(local))continue;
-            float scale=On("DoubleHeightEnableBit")?2:1;
-            string key=local+"#"+scale+"#"+On("Lighting");
-            // Reuse immutable GPU buffers. Only the terrain-relative anchor changes.
-            var part=resident?.Contains(key)==true
-                ? new SceneryMesh(key,xy[0],xy[1],[],[],[],[])
-                : Read(local,xy,scale,On("Lighting")) with {Id=key};
-            output.Add(part with {CastShadow=On("Shadows")});
+            var (e,n) = TerrainExtent.Offset(mesh.View,new(xy[0],xy[1],mesh.View.Level));
+            if (Math.Max(Math.Abs(e),Math.Abs(n)) > 1500) continue;
+            string local = Path.Combine(AppContext.BaseDirectory,"JapanMap",file);
+            if (!File.Exists(local)) continue;
+            float scale = options.DoubleHeightEnableBit ? 2 : 1;
+            bool replaceNorth = detail && id == "service" && options.Terminals;
+            bool fitService = detail && id == "service" && options.Central;
+            bool garden = detail && id == "terminals";
+            bool fitRoads = garden && options.Central;
+            string key = local+"#"+scale+"#"+options.Lighting+(replaceNorth?"#north-2025":"")
+                +(fitService?"#bayshore":"")+(garden?"#garden":"")+(fitRoads?"#forecourts":"");
+            SceneryMesh part;
+            if (resident?.Contains(key) == true)
+                part = new(key,xy[0],xy[1],[],[],[],[]);
+            else
+            {
+                part = Read(local,xy,scale,options.Lighting) with { Id=key };
+                if (replaceNorth) part = HanedaTerminalDetail.RemoveFormerSatellite(part);
+                if (fitService) HanedaTerminalDetail.AlignServiceBuildings(part);
+                if (garden) part = HanedaTerminalDetail.FitGardenParking(part);
+                if (fitRoads) part = HanedaTerminalDetail.FitTerminalForecourts(part,scale);
+            }
+            output.Add(part with { CastShadow=options.Shadows });
         }
-        return output.ToArray();
+        if (detail) output.AddRange(HanedaTerminalDetail.Build(options,token,resident));
+        if (near && options.HanedaPavementEnableBit)
+        {
+            mesh = mesh with { Pavement=HanedaAirfield.LoadPavement(token,cachedPavement) };
+            output.Add(HanedaAirfield.BuildSigns(mesh,options,token));
+        }
+        return mesh with { Scenery=output.ToArray() };
     }
 
     private static SceneryMesh Read(string path,double[] origin,float heightScale,bool OnLights)

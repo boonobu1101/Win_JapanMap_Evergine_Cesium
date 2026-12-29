@@ -6,6 +6,7 @@ namespace CommonGeoRenderer.Native;
 public sealed record TerrainMesh(TerrainView View, Vector4[] Points, int Width, float Min, float Max)
 {
     public SceneryMesh[] Scenery {get;init;}=[];
+    public PavementLayer? Pavement {get;init;}
     public byte[]? MidPhoto {get;init;}
     public byte[]? FarPhoto {get;init;}
     public float[] LampGround {get;init;}=[];

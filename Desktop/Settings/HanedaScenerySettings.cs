@@ -8,6 +8,16 @@ internal sealed class HanedaScenerySettings : ObservableObject
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HighResolution3DMapEnableBit {get;set;}=true;
+    private bool _hanedaDetail, _hanedaPavement, _mapQuality;
+    private int _ssaaPercent = 150;
+    public bool HanedaDetailEnableBit { get => _hanedaDetail; set => SetProperty(ref _hanedaDetail, value); }
+    public bool HanedaPavementEnableBit { get => _hanedaPavement; set => SetProperty(ref _hanedaPavement, value); }
+    public bool MapQualityEnableBit { get => _mapQuality; set => SetProperty(ref _mapQuality, value); }
+    public int SsaaPercent
+    {
+        get => _ssaaPercent;
+        set => SetProperty(ref _ssaaPercent, value is 100 or 125 or 150 or 200 ? value : 150);
+    }
     private bool _wardCache;
     public bool WardCacheEnableBit { get => _wardCache; set => SetProperty(ref _wardCache, value); }
     private bool _wardThrottle;

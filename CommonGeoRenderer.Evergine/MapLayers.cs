@@ -13,8 +13,8 @@ public sealed partial class TileRenderer
 
 internal sealed partial class TerrainPass
 {
-    private ID3D11Texture2D? gridCoords,midMap,midLargeMap,farMap,farLargeMap;
-    private ID3D11ShaderResourceView? midMapView,midLargeMapView,farMapView,farLargeMapView;
+    private ID3D11Texture2D? gridCoords;
+    private PhotoTexture? midMap,midLargeMap,farMap,farLargeMap,activeMid,activeFar;
     private int coverageBits;
     internal bool CoverageReady=>coverageBits==15;
     internal void SetCoverage(int index,byte[] pixels,int w,int h)
@@ -57,18 +57,17 @@ internal sealed partial class TerrainPass
             dc.VSSetShaderResource(9,Keep(device.CreateShaderResourceView(gridCoords)));
         }else dc.UpdateSubresource(coords,gridCoords,0,width*16);
         constants[11].X=0;
+        activeMid=activeFar=null;
         if(mesh.MidPhoto==null || mesh.FarPhoto==null)return;
-        void Upload(ref ID3D11Texture2D? tex,ref ID3D11ShaderResourceView? srv,byte[] data,uint slot,int side){
-            if(tex==null){
-                tex=Keep(device.CreateTexture2D<byte>(data,Format.R8G8B8A8_UNorm,(uint)side,(uint)side,1,1));
-                srv=Keep(device.CreateShaderResourceView(tex));
-            }else dc.UpdateSubresource(data,tex,0,(uint)side*4);
-            dc.PSSetShaderResource(slot,srv!);
+        PhotoTexture Upload(ref PhotoTexture? tex,byte[] data,int side){
+            if(tex==null)tex=Keep(UploadPhoto(data,(uint)side,(uint)side));
+            else tex.Update(dc,data);
+            return tex;
         }
-        if(middleSize>TerrainView.Size)Upload(ref midLargeMap,ref midLargeMapView,mesh.MidPhoto,10,middleSize);
-        else Upload(ref midMap,ref midMapView,mesh.MidPhoto,10,middleSize);
-        if(farSize>TerrainView.Size)Upload(ref farLargeMap,ref farLargeMapView,mesh.FarPhoto,11,farSize);
-        else Upload(ref farMap,ref farMapView,mesh.FarPhoto,11,farSize);
+        activeMid=middleSize>TerrainView.Size ? Upload(ref midLargeMap,mesh.MidPhoto,middleSize)
+            : Upload(ref midMap,mesh.MidPhoto,middleSize);
+        activeFar=farSize>TerrainView.Size ? Upload(ref farLargeMap,mesh.FarPhoto,farSize)
+            : Upload(ref farMap,mesh.FarPhoto,farSize);
         constants[11].X=1;
     }
 

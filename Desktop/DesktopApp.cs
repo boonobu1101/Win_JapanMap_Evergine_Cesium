@@ -298,8 +298,14 @@ internal sealed partial class GeoPreview
         var sceneryPath=Path.Combine(DesktopApp.Root,"haneda-scenery.json");
         var scenery=HanedaScenerySettings.Load(sceneryPath);
         scenery.HighResolution3DMapEnableBit=DesktopApp.FineMap;
-        bool sceneryChanged=false;
-        scenery.PropertyChanged+=(_,_)=>sceneryChanged=true;
+        bool sceneryChanged=false, qualityChanged=false;
+        void SceneryChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
+        {
+            if(change.PropertyName is nameof(scenery.MapQualityEnableBit) or nameof(scenery.SsaaPercent))
+                qualityChanged=true;
+            else sceneryChanged=true;
+        }
+        scenery.PropertyChanged+=SceneryChanged;
         var lodPath=Path.Combine(DesktopApp.Root,"plateau-lod.json");
         var lod=PlateauLodSettings.Load(lodPath);
         lod.PropertyChanged+=(_,_)=>sceneryChanged=true;
@@ -308,6 +314,7 @@ internal sealed partial class GeoPreview
         w.Closed+=(_,_)=>{
             refresh.Stop();
             vm.Settings.PropertyChanged-=Changed;
+            scenery.PropertyChanged-=SceneryChanged;
             settingsWindow=null;
             planned=null;
             nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
@@ -317,8 +324,14 @@ internal sealed partial class GeoPreview
                 if(mode.SelectedIndex is not (3 or 4 or 5))mode.SelectedIndex=1;
             }else if(mode.SelectedIndex==1)mode.SelectedIndex=0;
             Save();
+            // Quality changes are applied to resident textures by RefreshScene.
+            // They do not invalidate a prepared airport or require another tile download.
+            if(sceneryChanged || qualityChanged){
+                scenery.Save(sceneryPath);
+                DesktopApp.Scenery=scenery;
+                if(sceneryChanged)lod.Save(lodPath);
+            }
             if(sceneryChanged || scenery.HighResolution3DMapEnableBit!=DesktopApp.FineMap){
-                if(sceneryChanged){scenery.Save(sceneryPath);lod.Save(lodPath);DesktopApp.Scenery=scenery;}
                 if(scenery.HighResolution3DMapEnableBit!=DesktopApp.FineMap){
                     DesktopApp.FineMap=scenery.HighResolution3DMapEnableBit;
                     var cfg=System.Text.Json.Nodes.JsonNode.Parse(File.Exists(DesktopApp.ResolutionPath)

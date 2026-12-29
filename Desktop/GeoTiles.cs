@@ -133,7 +133,7 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
         return (heights, pixels, maps, dems);
     }
 
-    public async Task<(TerrainMesh Mesh, byte[] Pixels, int MapsMissing, int DemMissing)> LoadAsync(TerrainView view, CancellationToken token,IReadOnlySet<string>? resident=null)
+    public async Task<(TerrainMesh Mesh, byte[] Pixels, int MapsMissing, int DemMissing)> LoadAsync(TerrainView view, CancellationToken token,IReadOnlySet<string>? resident=null, PavementLayer? cachedPavement=null)
     {
         await gate.WaitAsync(token);
         try
@@ -187,7 +187,11 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
                 }
             }
             var mesh = TerrainMesh.Build(view, heights, width, token) with { MidPhoto=mid.Pixels,FarPhoto=far.Pixels };
-            if (IncludeNightAtlas) mesh = mesh with { Emission = GeoNightAtlas.Build(view, token), Lamps=GeoNightAtlas.Lamps(view,token,out var bases),LampGround=bases, Scenery=AirportAssets.For(view,token,resident) };
+            if (IncludeNightAtlas)
+            {
+                mesh = mesh with { Emission = GeoNightAtlas.Build(view, token), Lamps=GeoNightAtlas.Lamps(view,token,out var bases), LampGround=bases };
+                mesh = AirportAssets.Attach(mesh, DesktopApp.Scenery, token, resident, cachedPavement);
+            }
             return (mesh, pixels,
                 near.MapsMissing + far.MapsMissing + (extend?mid.MapsMissing:0), near.DemMissing + far.DemMissing + (extend?mid.DemMissing:0));
         }

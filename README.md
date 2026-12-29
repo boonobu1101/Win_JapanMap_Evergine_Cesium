@@ -28,4 +28,20 @@ Desktop 以下の bin/Release/net10.0-windows10.0.17763/Win_JapanMap_Evergine_Ce
 - 空港ツアーは Wide に加えて Detail と Airport にも反映されます。手動操作で追従が解除された場合は「ツアー追従」を有効にします。旋回は画面中央を中心とします。
 - 各視点は独立した DX11 デバイスを使います。Wide は選択した解像度、Detail と Airport は 768×768 で描画します。スマートフォン遠隔操作、YouTube チャット操作、航空機を追う自動 Orbit は未接続です。
 
+## 羽田の詳細表示と斜め線のちらつき対策
+
+「航空機と地図の設定」→「高精細3D」で個別に切り替えます。初期状態はすべて OFF です。設定を閉じると反映され、`haneda-scenery.json` に保存されます。
+
+| 項目 | 保存する設定 | ON のときの動作 |
+| --- | --- | --- |
+| 羽田空港の路面・標識 | `HanedaPavementEnableBit` | 滑走路・誘導路・駐機場の舗装、路面標示、案内標識を描画 |
+| 羽田空港の詳細3D | `HanedaDetailEnableBit` | 旅客施設、搭乗橋、管制塔、整備地区、駐車場、周辺道路などを既存の地区別設定に合わせて表示 |
+| 斜め線のギザつき・ちらつきを抑える | `MapQualityEnableBit` | Wide・Detail・Airport 共通で地図と建物のフィルター、細線・灯火の補正を有効化 |
+
+羽田の2項目は従来の「羽田空港・周辺の高精細3Dモデル」と独立しており、羽田周辺にズームした時に有効です。[詳細表示の範囲と出典](Desktop/Map/scenery/haneda-detail/README.md) を参照してください。
+
+内部描画倍率（`SsaaPercent`）は等倍、1.25倍、1.5倍（初期値）、2倍から選択します。等倍ではミップマップと16倍異方性フィルターなどの補正のみを使います。1.25倍以上では大きく描いてから縮小する SSAA も使い、斜めの輪郭を滑らかにします。倍率が高いほど GPU 負荷が上がります。出力解像度は変わりません。
+
+設定と描画の動作確認は、DirectX 11 が利用できる Windows 上で `dotnet run --project tools/HanedaChecks -c Release` を実行します。テストには一時設定と同梱モデルを使います。
+
 共通ライブラリは [開発・統合ガイド](CommonGeoRenderer.Benchmark/README.md) を参照してください。

@@ -67,9 +67,8 @@ internal static partial class CityTiles
     }
     internal static async Task Load(TerrainView view,Vector4[] terrain,CancellationToken ct,Func<SceneryMesh,int,Task> publish)
     {
-        var path=Path.Combine(DesktopApp.Root,"haneda-scenery.json");
-        var config=File.Exists(path)?JsonSerializer.Deserialize<Dictionary<string,bool>>(File.ReadAllText(path)):null;
-        bool Enabled(string key)=>config?.GetValueOrDefault(key,true)??true;
+        var config=DesktopApp.Scenery;
+        bool maskHaneda=config.EnableBit || (config.HanedaDetailEnableBit && AirportAssets.NearHaneda(view));
 
         Directory.CreateDirectory(cache);
         double Range(double a,double b,double c,double d)=>Math.Sqrt(
@@ -77,11 +76,18 @@ internal static partial class CityTiles
             Math.Pow((Math.Clamp(view.Latitude,b,d)-view.Latitude)*111000,2));
         var lod=PlateauLodSettings.Load(Path.Combine(DesktopApp.Root,"plateau-lod.json"));
         var candidates=new List<Tile>();
-        await LoadLocalAirports(view,terrain,ct,publish,Enabled);
+        await LoadLocalAirports(view,terrain,ct,publish,config);
         foreach(var (code,box) in wards.Value.OrderBy(p=>Range(p.Value[0],p.Value[1],p.Value[2],p.Value[3])).Take(32))
         {
             if(Range(box[0],box[1],box[2],box[3])>40000)break;
-            if(!Enabled(code switch{"13111"=>"OtaEnableBit","13109"=>"ShinagawaEnableBit","12206"=>"KisarazuEnableBit",_=>code.StartsWith("14")?"KawasakiEnableBit":"TokyoEnableBit"}))continue;
+            bool enabled = code switch
+            {
+                "13111" => config.OtaEnableBit,
+                "13109" => config.ShinagawaEnableBit,
+                "12206" => config.KisarazuEnableBit,
+                _ => code.StartsWith("14") ? config.KawasakiEnableBit : config.TokyoEnableBit
+            };
+            if (!enabled) continue;
             try{
                 var baseUrl=$"https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/{code}-bldg-";
                 byte[]? catalogData=null;
@@ -150,19 +156,19 @@ internal static partial class CityTiles
         }
         DesktopApp.Log($"PLATEAU coverage candidates={distinct.Length} selected={selected.Count} farthest={selected.Select(t=>t.Distance).DefaultIfEmpty().Max()/1000:F1}km");
         int[] loadedBands=new int[9];
-        foreach(var chunk in selected.Chunk(Enabled("SceneryStaggerEnableBit")?3:6)){
+        foreach(var chunk in selected.Chunk(config.SceneryStaggerEnableBit?3:6)){
             ct.ThrowIfCancellationRequested();
             var data=await Task.WhenAll(chunk.Select(Read));
             for(int i=0;i<chunk.Length;i++){
                 ct.ThrowIfCancellationRequested();
                 if(data[i] is not {} raw)continue;
                 SceneryMesh? part;
-                try{part=DecodeCached(raw,chunk[i].Link.AbsolutePath,Enabled("DoubleHeightEnableBit"),Enabled("WardCacheEnableBit"));}
+                try{part=DecodeCached(raw,chunk[i].Link.AbsolutePath,config.DoubleHeightEnableBit,config.WardCacheEnableBit);}
                 catch(Exception ex) when(!ct.IsCancellationRequested){DesktopApp.Log("PLATEAU decode "+ex.Message);continue;}
                 if(part==null)continue;
-                if(chunk[i].Code=="13111" && Enabled("EnableBit"))
+                if(chunk[i].Code=="13111" && maskHaneda)
                 {
-                    part=MaskHanedaCity(part,Enabled("OtaEnableBit"),!Enabled("JonanEnableBit"));
+                    part=MaskHanedaCity(part,config.OtaEnableBit,!config.JonanEnableBit);
                     if(part.Indices.Length==0)continue;
                 }
                 long size=part.Vertices.Length*16L+part.Indices.Length*4L;
@@ -172,7 +178,7 @@ internal static partial class CityTiles
                 loadedBands[Math.Min(8,(int)(chunk[i].Distance/5000))]++;
                 bytes+=size;
                 batch.Add(part);
-                if(batch.Count>=(Enabled("SceneryStaggerEnableBit")?12:24))await Send();
+                if(batch.Count>=(config.SceneryStaggerEnableBit?12:24))await Send();
             }
         }
         await Send();

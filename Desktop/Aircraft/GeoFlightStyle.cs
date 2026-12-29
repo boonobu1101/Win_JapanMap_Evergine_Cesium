@@ -17,6 +17,7 @@ internal sealed partial class GeoAircraftAdapter
             AircraftSize=(float)(airport?app.AirportAircraftSize:app.WideAircraftSize),
             GroundSize=(float)(airport?app.AirportGroundAircraftSize:app.WideGroundAircraftSize),
             FarPixels=(float)(airport?app.AirportAircraftFarSizePixels:app.WideAircraftFarSizePixels),
+            MapQualityPercent=DesktopApp.Scenery.MapQualityEnableBit ? DesktopApp.Scenery.SsaaPercent : 0,
             BatchGroundLights=DesktopApp.Scenery.AviationLightBatchEnableBit,
             AircraftFadeStartMetres=(float)Math.Min(app.AircraftFadeStartKm,app.AircraftFadeEndKm-1)*1000,
             AircraftFadeEndMetres=(float)app.AircraftFadeEndKm*1000,

@@ -84,6 +84,18 @@ public partial class SettingsWindow : Window
         }
         Page("色調整");
         Heading("地図と建物（設定を閉じた時に反映）");
+        Field(scenery, nameof(scenery.MapQualityEnableBit), "斜め線のギザつき・ちらつきを抑える（全空港・GPU）");
+        var qualityLine = new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(20,2,0,8) };
+        qualityLine.SetBinding(IsEnabledProperty, new Binding(nameof(scenery.MapQualityEnableBit)) { Source=scenery });
+        qualityLine.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), Text="内部描画倍率（SSAA）", VerticalAlignment=VerticalAlignment.Center, Width=180 });
+        var quality = new ComboBox { Style=(Style)FindResource("ReadabilityCombo"), Width=245, SelectedValuePath=nameof(ComboBoxItem.Tag) };
+        foreach (int percent in new[] { 100, 125, 150, 200 })
+            quality.Items.Add(new ComboBoxItem { Tag=percent, Content=percent == 100 ? "等倍（GPUフィルターのみ）" : $"{percent / 100.0:0.##} 倍" });
+        quality.SetBinding(ComboBox.SelectedValueProperty, new Binding(nameof(scenery.SsaaPercent)) { Source=scenery, Mode=BindingMode.TwoWay });
+        qualityLine.Children.Add(quality);
+        panel.Children.Add(qualityLine);
+        Field(scenery, nameof(scenery.HanedaPavementEnableBit), "羽田空港の路面・標識（滑走路、誘導路、駐機場）");
+        Field(scenery, nameof(scenery.HanedaDetailEnableBit), "羽田空港の詳細3D（ターミナル、搭乗橋、道路、駐車場）");
         Field(lod,"PlateauLod2EnableBit","PLATEAU LOD2");
         Field(lod,"PlateauLod3EnableBit","PLATEAU LOD3（優先）");
         Field(scenery,"HighResolution3DMapEnableBit","地図の中心部を高精細で描画");

@@ -28,6 +28,7 @@ internal sealed partial class TerrainPass
         }
         """ + OrbitProjection + """
         cbuffer LampBatch:register(b5){uint4 lampOffset;}
+        cbuffer MapQuality:register(b9){float4 mapQuality;}
         Texture2D<uint4> lights:register(t7);
         Texture2D<float> ground:register(t17);
         Texture2D<float4> protection:register(t15);
@@ -89,8 +90,19 @@ internal sealed partial class TerrainPass
         float4 PS(V v):SV_Target{
             float r=dot(v.uv,v.uv);
             float radius=r*v.falloff.x;
-            float core=exp(-15*radius);
-            float halo=exp(-4.8*radius)*(1-smoothstep(.72,1,radius));
+            // Convolve the two Gaussian lobes with a pixel-sized kernel of
+            // variance 1/12. Scale the peak by the inverse area increase so
+            // a lamp moving between pixel centres keeps its integrated light.
+            // UV gradients already account for supersampling and halo extent.
+            float2 dx=ddx(v.uv);
+            float variance=mapQuality.x>0?dot(dx,dx)*v.falloff.x/6:0;
+            float2 norm=rcp(1+float2(15,4.8)*variance);
+            float core=norm.x*exp(-15*radius*norm.x);
+            float halo=norm.y*exp(-4.8*radius*norm.y)*(1-smoothstep(.72,1,radius));
+            // The outer taper cuts off some of the broadened halo. Approximate
+            // its support at the midpoint of the taper (squared radius .86).
+            if(mapQuality.x>0)
+                halo*=(1-exp(-4.8*.86))/max(.01,1-exp(-4.8*.86*norm.y));
             float intensity=saturate(v.color.a*(.72*halo+.28*core));
             intensity+=(1-intensity)*saturate(v.color.a*v.falloff.y*exp(-2.8*r)*(1-smoothstep(.45,1,r)));
             return float4(lerp(v.color.rgb,1,.24*core)*intensity,intensity);

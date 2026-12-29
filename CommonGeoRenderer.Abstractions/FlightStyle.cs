@@ -13,6 +13,8 @@ public sealed record AircraftDecoration(string Label, Vector4 Colour, ITrail? Hi
 public readonly record struct GlyphBitmap(byte[] Alpha, float Advance);
 public sealed record FlightStyle
 {
+    // Zero keeps native sampling. 100 enables filtering at native resolution.
+    public int MapQualityPercent {get;init;}
     public float AircraftSize {get;init;}=1;
     public float GroundSize {get;init;}=1;
     public float FarPixels {get;init;}=19;

@@ -56,7 +56,7 @@ internal sealed partial class TerrainPass
         dc.RSSetViewport(0,0,4096,4096);
         DrawBuildings(true);
         dc.OMSetRenderTargets(target,depth);
-        dc.RSSetViewport(0,0,size,height);
+        dc.RSSetViewport(0,0,SceneWidth,SceneHeight);
         dc.PSSetShaderResource(16,shadowMap);
         shadowDirty=false;
     }

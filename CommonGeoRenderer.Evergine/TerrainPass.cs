@@ -64,7 +64,7 @@ internal sealed partial class TerrainPass : IDisposable
         """;
     private const string Shader = """
         cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; float4 options; float4 orbit; }
-        """ + OrbitProjection + """
+        """ + OrbitProjection + MapFiltering + """
         Texture2D<float4> points : register(t0);
         Texture2D<float4> lamps : register(t3);
         Texture2D<float4> photo : register(t1);
@@ -74,7 +74,7 @@ internal sealed partial class TerrainPass : IDisposable
         Texture2D<float4> gridCoords : register(t9);
         Texture2D<float4> middle : register(t10);
         Texture2D<float4> farMap : register(t11);
-        """ + CoverageShader + """
+        """ + CoverageShader + PavementShader + """
         struct Vertex {float4 pos:SV_Position; float2 uv:TEXCOORD0; float3 local:POSITION;
                        float2 lonlat:TEXCOORD1; float4 outer:TEXCOORD2;};
         Vertex VS(uint id:SV_VertexID) {
@@ -91,6 +91,10 @@ internal sealed partial class TerrainPass : IDisposable
             v.outer=float4(x.z,y.w,gridCoords.Load(int3(xy.x,1,0)).x,gridCoords.Load(int3(xy.y,1,0)).y);
             return v;
         }
+        float4 ReadPhoto(Texture2D<float4> tex,float2 uv,float2 dx,float2 dy) {
+            [branch] if(mapQuality.x>0) return tex.SampleGrad(photoClamp,uv,dx,dy);
+            return tex.SampleLevel(linearClamp,uv,0);
+        }
         float4 PS(Vertex v):SV_Target {
             float3 n = normalize(cross(ddy(v.local),ddx(v.local)));
             if(n.z < 0) n = -n;
@@ -99,19 +103,25 @@ internal sealed partial class TerrainPass : IDisposable
             float haze = smoothstep(.464,.495,edge);
             float air = (1-exp(-length(v.local.xy)*.0000025))*(1-.78*sky.w);
             haze=lerp(air,1,haze);
-            float3 rgb = photo.Sample(linearClamp,v.uv).rgb;
+            // Compute footprints before branching across texture boundaries.
+            float2 dx=ddx(v.uv),dy=ddy(v.uv);
+            float4 outerDx=ddx(v.outer),outerDy=ddy(v.outer);
+            float3 rgb = ReadPhoto(photo,v.uv,dx,dy).rgb;
             if(layers.x>0 && edge>.35){
                 float2 m=abs(v.outer.xy-.5);
-                float3 outer=lerp(middle.SampleLevel(linearClamp,v.outer.xy,0).rgb,
-                    farMap.SampleLevel(linearClamp,v.outer.zw,0).rgb,smoothstep(.44,.5,max(m.x,m.y)));
+                float3 outer=lerp(ReadPhoto(middle,v.outer.xy,outerDx.xy,outerDy.xy).rgb,
+                    ReadPhoto(farMap,v.outer.zw,outerDx.zw,outerDy.zw).rgb,smoothstep(.44,.5,max(m.x,m.y)));
                 rgb=lerp(rgb,outer,smoothstep(.35,.375,edge));
             }
             float2 uv=(v.uv-.5)*2+detail.xy;
             float r=max(abs(uv.x-.5),abs(uv.y-.5));
             if(detail.z>0 && r<.5){
-                float4 fine=finePhoto.SampleLevel(linearClamp,uv,0);
+                float4 fine=ReadPhoto(finePhoto,uv,dx*2,dy*2);
                 rgb=lerp(rgb,fine.rgb/max(.001,fine.a),fine.a*(1-smoothstep(.46,.5,r)));
             }
+            #ifdef AIRFIELD
+            rgb = ApplyPavement(rgb,v.local.xy);
+            #endif
             rgb = saturate(rgb*balance.rgb);
             rgb = lerp(dot(rgb,float3(.299,.587,.114)).xxx,rgb,tone.z);
             rgb = saturate((rgb-.5)*tone.y+.5);
@@ -150,28 +160,28 @@ internal sealed partial class TerrainPass : IDisposable
     private ID3D11DeviceContext dc = null!;
     private ID3D11Buffer camera = null!;
     private ID3D11Texture2D back = null!;
-    private ID3D11RenderTargetView target = null!;
-    private ID3D11DepthStencilView depth = null!;
+    private ID3D11RenderTargetView nativeTarget = null!;
+    private ID3D11DepthStencilView? nativeDepth;
     private uint size, width, height;
     internal float Aspect=1,LookUp;
     internal float? FocusHeight;
-    private ID3D11Texture2D positions = null!, imagery = null!;
+    private ID3D11Texture2D positions = null!;
+    private PhotoTexture imagery = null!;
     private float centerHeight, spacing;
 
-    private ID3D11Texture2D? finePhoto;
+    private PhotoTexture? finePhoto;
     internal void Refine(byte[] data,int x,int y)
     {
         if(data.Length!=2048*2048*4)throw new ArgumentException(nameof(data));
-        if(finePhoto==null){
-            finePhoto=Keep(device.CreateTexture2D<byte>(data,Format.R8G8B8A8_UNorm,2048,2048,1,1));
-            dc.PSSetShaderResource(8,Keep(device.CreateShaderResourceView(finePhoto)));
-        }else dc.UpdateSubresource(data,finePhoto,0,8192);
+        if(finePhoto==null)finePhoto=Keep(UploadPhoto(data,2048,2048));
+        else finePhoto.Update(dc,data);
         constants[10]=new(x/2048f,y/2048f,1,0);
     }
 
     private void SetMetrics(TerrainMesh mesh)
     {
         constants[10]=default;
+        SetPavement(mesh);
         surface = mesh;
         dirtyAircraft = true;
         int i = (int)(width / 2 * (width + 1));
@@ -183,12 +193,12 @@ internal sealed partial class TerrainPass : IDisposable
     {
         if (mesh.Width != width || pixels.Length != width * width * 4) throw new ArgumentException();
         dc.UpdateSubresource(mesh.Points, positions, 0, width * 16);
-        dc.UpdateSubresource(pixels, imagery, 0, width * 4);
+        imagery.Update(dc,pixels);
         SetMetrics(mesh);
         UpdatePhotos(mesh);
         UpdateEmission(mesh);
         SetBuildings(mesh);
-        surface=mesh with{Scenery=[],Lamps=[],LampGround=[],Emission=null,MidPhoto=null,FarPhoto=null};
+        surface=mesh with{Pavement=null,Scenery=[],Lamps=[],LampGround=[],Emission=null,MidPhoto=null,FarPhoto=null};
     }
     private readonly Vector4[] constants = new Vector4[17];
 
@@ -202,19 +212,16 @@ internal sealed partial class TerrainPass : IDisposable
         using var chain = new IDXGISwapChain(swap);
         dc = Keep(device.ImmediateContext);
         back = Keep(chain.GetBuffer<ID3D11Texture2D>(0));
-        target = Keep(device.CreateRenderTargetView(back));
-        var z = Keep(device.CreateTexture2D(new Texture2DDescription(Format.D32_Float_S8X24_UInt, side, rows, 1, 1, BindFlags.DepthStencil)));
-        depth = Keep(device.CreateDepthStencilView(z));
+        nativeTarget = Keep(device.CreateRenderTargetView(back));
         constants[13]=Vector4.One;
         SetMetrics(mesh);
         UpdatePhotos(mesh);
         UpdateEmission(mesh);
         SetBuildings(mesh);
-        surface=mesh with{Scenery=[],Lamps=[],LampGround=[],Emission=null,MidPhoto=null,FarPhoto=null};
+        surface=mesh with{Pavement=null,Scenery=[],Lamps=[],LampGround=[],Emission=null,MidPhoto=null,FarPhoto=null};
         positions = Keep(device.CreateTexture2D<Vector4>(mesh.Points, Format.R32G32B32A32_Float, width, width, 1, 1));
-        imagery = Keep(device.CreateTexture2D<byte>(pixels, Format.R8G8B8A8_UNorm, width, width, 1, 1));
+        imagery = Keep(UploadPhoto(pixels,width,width));
         dc.VSSetShaderResource(0, Keep(device.CreateShaderResourceView(positions)));
-        dc.PSSetShaderResource(1, Keep(device.CreateShaderResourceView(imagery)));
         dc.PSSetSampler(0, Keep(device.CreateSamplerState(SamplerDescription.LinearClamp)));
         var vs = Compiler.Compile(Shader, "VS", "GsiTerrain", "vs_5_0");
         var ps = Compiler.Compile(Shader, "PS", "GsiTerrain", "ps_5_0");
@@ -223,7 +230,6 @@ internal sealed partial class TerrainPass : IDisposable
         camera = Keep(device.CreateBuffer(constants, BindFlags.ConstantBuffer));
         dc.VSSetConstantBuffer(0, camera);
         dc.PSSetConstantBuffer(0, camera);
-        dc.RSSetViewport(0, 0, side, rows);
         dc.RSSetState(Keep(device.CreateRasterizerState(RasterizerDescription.CullNone)));
         dc.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
         CreateGrids();
@@ -269,6 +275,14 @@ internal sealed partial class TerrainPass : IDisposable
     }
     public int Draw(float yaw, float tilt, float distance, float scale, bool verify, int east = 0, int north = 0, double seconds = 0)
     {
+        ConfigureSceneQuality(verify);
+        BindPhotoSamplers();
+        dc.PSSetShaderResource(1, imagery.ForFrame(this));
+        dc.PSSetShaderResource(8, finePhoto?.ForFrame(this)!);
+        dc.PSSetShaderResource(10, activeMid?.ForFrame(this)!);
+        dc.PSSetShaderResource(11, activeFar?.ForFrame(this)!);
+        BindPavement();
+        dc.RSSetViewport(0, 0, SceneWidth, SceneHeight);
         var grid = grids[distance > spacing * 760 ? 2 : distance > spacing * 550 ? 1 : 0];
         var focus = new Vector3(east * spacing, north * spacing, FocusHeight ?? centerHeight * scale);
         var eye = focus + distance * new Vector3(MathF.Sin(yaw)*MathF.Cos(tilt),
@@ -296,7 +310,7 @@ internal sealed partial class TerrainPass : IDisposable
         dc.ClearRenderTargetView(target, new Color4(constants[5].X,constants[5].Y,constants[5].Z,0));
         dc.ClearDepthStencilView(depth, DepthStencilClearFlags.Depth | DepthStencilClearFlags.Stencil, 1, 0);
         dc.VSSetShader(terrainVs);
-        dc.PSSetShader(terrainPs);
+        dc.PSSetShader(pavementMask is null ? terrainPs : pavementPs!);
         dc.DrawIndexed(grid.Count, grid.Offset, 0);
 
         // Overlay blending preserves the terrain alpha marker but changes its RGB.
@@ -305,6 +319,7 @@ internal sealed partial class TerrainPass : IDisposable
         if (constants[5].W>0) DrawGround();
         DrawAircraft(matrix, scale);
         DrawFade();
+        ResolveScene();
         return verify ? ReadPixels(checkEdges: false) : 0;
     }
 
@@ -361,6 +376,9 @@ internal sealed partial class TerrainPass : IDisposable
 
     public void Dispose()
     {
+        ReleasePavement();
+        ReleaseSceneQuality();
+        nativeDepth?.Dispose();
         foreach(var overlay in screenTextures) overlay.Dispose();
         screenTextures.Clear();
         dc?.ClearState();
