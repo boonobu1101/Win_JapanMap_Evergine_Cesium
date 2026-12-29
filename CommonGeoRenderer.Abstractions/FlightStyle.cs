@@ -50,6 +50,7 @@ public sealed record FlightStyle
     public bool Readable { get; init; } = true;
     public float Font { get; init; } = 13;
     public float GeographicFont { get; init; } = 13;
+    public int GeographicLabelLimit { get; init; } = 100;
     public float TrailWidth { get; init; } = 1;
     public float TrailBrightness { get; init; } = 1;
     public float Departure { get; init; } = .65f;

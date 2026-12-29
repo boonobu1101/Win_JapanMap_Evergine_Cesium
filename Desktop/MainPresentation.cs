@@ -404,7 +404,9 @@ internal sealed partial class GeoPreview
     private int preloadCycle=-1;
     private void TickMain(){
         TickLabels();
-        wide.UpdatePlaceLabels(vm.Settings);
+        wide.UpdatePlaceLabels();
+        detail?.UpdatePlaceLabels();
+        airport?.UpdatePlaceLabels();
         wide.UpdateSolarTime(vm.IsDataPlaying?vm.DataPlaybackTime:null);
         if(!tour.EnableBit || playingViews)return;
         if(DateTime.Now>=nextTour)NextAirport();

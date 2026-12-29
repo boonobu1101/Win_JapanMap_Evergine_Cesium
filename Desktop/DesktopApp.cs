@@ -107,6 +107,7 @@ internal sealed partial class GeoPreview
         detail!.InitBookmarks(vm.Settings.WideViewpoints);
         airport!.InitBookmarks(vm.Settings.AirportViewpoints);
         foreach(var pane in new[]{wide,detail,airport}){
+            pane.PlaceSettings=vm.Settings;
             pane.OrbitSeconds=()=>vm.Settings.ViewpointOrbitSeconds;
             pane.ChangeScale=delta=>{
                 vm.Settings.TerrainExaggeration+=delta;

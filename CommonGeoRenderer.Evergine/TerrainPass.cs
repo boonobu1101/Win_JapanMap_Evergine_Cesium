@@ -223,6 +223,7 @@ internal sealed partial class TerrainPass : IDisposable
         constants[10]=default;
         SetPavement(mesh);
         surface = mesh;
+        placesPrepared = false;
         dirtyAircraft = true;
         int i = (int)(width / 2 * (width + 1));
         centerHeight = mesh.Points[i].W;

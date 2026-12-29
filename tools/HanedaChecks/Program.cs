@@ -128,5 +128,6 @@ internal static partial class Program
         }
         Console.WriteLine("PASS DX11 Haneda layers, day/night, resident reload, OFF restoration and geographic isolation");
         TestRegionalLighting(renderer);
+        TestPlaceLabels(renderer);
     }
 }

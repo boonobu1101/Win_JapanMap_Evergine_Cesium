@@ -10,6 +10,44 @@ using Win_JapanMap.Settings;
 
 internal static partial class Program
 {
+    private static void TestPlaceLabels(TileRenderer renderer)
+    {
+        var catalog=new PlaceCatalog();
+        var view=new TerrainView(139.75,35.68,9);
+        var wide=catalog.Near(view,false,100);
+        Check(wide.Any(p=>p.Name=="東京" && p.Priority==PlaceRank.MajorCity) &&
+            wide.Count(p=>p.Name=="横浜市")==1 && !wide.Any(p=>p.Name.EndsWith('区')),"Regional city grouping");
+        Check(wide.Any(p=>p.Name=="鎌倉市" && p.Priority==PlaceRank.Featured) &&
+            wide.SequenceEqual(wide.OrderBy(p=>p.Priority)),"Geographic priorities");
+        var close=catalog.Near(view with { Zoom=13 },true,100);
+        Check(close.Any(p=>p.Name=="新宿区") && close.Any(p=>p.Name=="銀座" && p.Priority==PlaceRank.Featured),
+            "Close wards and priority districts");
+
+        const int n=TerrainExtent.Width;
+        renderer.Upload(TerrainMesh.Build(view,new float[n*n],n,default),new byte[n*n*4]);
+        renderer.Style=new() { GeographicFont=7 };
+        renderer.Rasterize=_=>new(Enumerable.Repeat((byte)255,1024).ToArray(),22);
+        void Draw()=>renderer.Draw(0,1.54f,view.Distance,1,true);
+        Draw();
+        var blank=renderer.VerifiedPixels.ToArray();
+        renderer.Places=wide;
+        Draw();
+        var regions=new HashSet<(int,int)>();
+        for(int i=0;i<blank.Length;i++)
+            if(blank[i]!=renderer.VerifiedPixels[i])regions.Add((i%640*6/640,i/640*4/360));
+        Check(regions.Count>=15 && renderer.Labels is >10 and <=100,"Place labels concentrated in the centre");
+        renderer.Style=renderer.Style with { GeographicLabelLimit=10 };
+        Draw();
+        Check(renderer.Labels is >0 and <=10,"Visible place limit");
+        renderer.Places=[new("東京",35.68,139.75),new("隣",35.681,139.751),new("東京",35.8,139.4)];
+        Draw();
+        Check(renderer.Labels==1,"Duplicate or crowded place anchors");
+        renderer.Places=[];
+        Draw();
+        Check(renderer.Labels==0 && renderer.VerifiedPixels.SequenceEqual(blank),"Place layer removal");
+        Console.WriteLine($"PASS Place priorities, zoom, spacing, limit and removal, {regions.Count}/24 regions");
+    }
+
     private static void TestRegionalLighting(TileRenderer renderer)
     {
         // Wide, looking north over Kanto. A black surface isolates the NL01 layer.

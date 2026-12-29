@@ -280,7 +280,7 @@ internal sealed partial class GeoPane
 
         // Isolate each layer from the same moving model and compare changed screen pixels.
         var sample = poses[0] with { Ground=false, HeightMetres=650, TrackDegrees=0 };
-        var decoration = sample.Decoration! with { Label="羽田 NH123★\nAlt: 2133 ft", Phase=0 };
+        var decoration = sample.Decoration! with { Label="羽田 NH123★\n2133ft 179kt", Phase=0 };
         sample = sample with { Decoration=decoration };
         renderer.TransitionAircraft([sample with { Longitude=sample.Longitude-.007 }],0,0);
         renderer.TransitionAircraft([sample with { Longitude=sample.Longitude+.007 }],.5,.2);

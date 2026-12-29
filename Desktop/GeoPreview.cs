@@ -79,6 +79,7 @@ internal sealed partial class GeoPane : UserControl
         owner.ContentRendered += (_,_)=>InitializeView();
         IsVisibleChanged+=(_,_)=>{
             if(!owner.IsLoaded || !IsVisible)return;
+            UpdatePlaceLabels();
             if(initialized && displayed==null && pending==null)Navigate(view);
             else Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(InitializeView));
         };
@@ -276,6 +277,7 @@ internal sealed partial class GeoPane : UserControl
 
                 displayed = target;
                 uploads++;
+                UpdatePlaceLabels();
                 if(role==GeoRole.Wide){
                     LoadCity(target,uploads,frame.Mesh.Points);
                     if(detail is {Loaded:>0} refined)renderer.Refine(refined.Data,refined.X,refined.Y);

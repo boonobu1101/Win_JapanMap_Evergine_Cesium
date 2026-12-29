@@ -6,8 +6,35 @@ using Win_JapanMap.Aircraft;
 
 internal static partial class Program
 {
+    private static void TestAircraftLabels()
+    {
+        foreach (bool readable in new[] { false, true })
+        foreach (bool byType in new[] { false, true })
+        {
+            var adapter = new GeoAircraftAdapter();
+            var style = new FlightStyle { Labels = true, Readable = readable, Ground = true };
+            AircraftDecoration Label(string details, bool ground = false, bool fallback = false) =>
+                adapter.ConvertFrame([new RenderedAircraft
+                {
+                    Key = "test", Flight = "JAL123", Lat = 35.55, Lon = 139.78, IsGround = ground,
+                    AltitudeFt = ground ? 0 : 2210, DetailsText = fallback ? "" : details, Label = details
+                }], byType, style).Single().Decoration!;
+
+            var flight = Label("JAL123\nPUS->羽田\nAlt: 2210 ft\nSpd: 179 kt");
+            Check(flight.Label == "JAL123\nPUS->羽田\n2210ft 179kt", "Compact aircraft label");
+            Check(!readable || flight.PrimaryRows == 1, "Label header styling");
+            Check(Label("JAL123\nAlt: 2210 ft\nSpd: --").Label == "JAL123\n2210ft", "Unknown speed");
+            Check(Label("JAL123\nSpd: 0 kt", ground:true).Label == "JAL123\n0kt", "Ground speed only");
+            Check(Label("JAL123\nAlt: --\nSpd: --").Label == "JAL123", "No empty measurement row");
+            Check(Label("FR24: JAL123\r\nSpd: 179 kt\r\nAlt: 2210 ft", fallback:true).Label ==
+                "JAL123\n2210ft 179kt", "Recorded label fallback");
+        }
+        Console.WriteLine("PASS one-line altitude and speed, readable and standard labels, ground and playback");
+    }
+
     private static void TestAircraft()
     {
+        TestAircraftLabels();
         const int width = TerrainExtent.Width;
         var mesh = TerrainMesh.Build(new(139.78,35.55,14),new float[width*width],width,default);
         using var surface = new HwndSource(new HwndSourceParameters("AircraftChecks",768,512) { WindowStyle=0 });

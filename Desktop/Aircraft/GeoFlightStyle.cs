@@ -47,6 +47,7 @@ internal sealed partial class GeoAircraftAdapter
             Labels = wide.ShowLabelsEnableBit, StableLabels = wide.StableLabelsEnableBit,
             Readable = options.ReadableLabelsEnableBit, Lights = wide.AviationLightsEnableBit,
             GeographicFont = app.GeographicLabelFontSize,
+            GeographicLabelLimit = app.FineMapLabelCount,
             Trails = wide.ShowTrailsEnableBit, Font = (float)(airport ? app.AirportInfoFontSize : app.WideInfoFontSize),
             TrailWidth = (float)(airport ? app.AirportTrailWidthScale : app.WideTrailWidthScale), TrailBrightness = (float)app.TrailBrightness,
             Amd = app.UseAmdCompatibleTrails, Departure = (float)app.DepartureTrailColorBlend,
@@ -114,6 +115,14 @@ internal sealed partial class GeoAircraftAdapter
                 || string.Equals(line, aircraft.TypeCode + "（予定）", StringComparison.OrdinalIgnoreCase) ? typeName + "★" : line));
     }
 
+    // Live data and older recordings both use separate "Alt:" and "Spd:" lines.
+    private static string? CompactMeasurement(string line, string? cached)
+    {
+        var value = line.AsSpan(4).Trim();
+        if (value.IsEmpty || value.SequenceEqual("--")) return null;
+        return cached ?? value.ToString().Replace(" ", "");
+    }
+
     private Label LabelFor(RenderedAircraft a, bool readable, uint phase)
     {
         long slot = (Environment.TickCount64 + phase*61)/1000;
@@ -122,7 +131,7 @@ internal sealed partial class GeoAircraftAdapter
         labels.TryGetValue(a.Key,out var old);
         if (old?.Slot != slot || old.Identity != identity || old.Readable != readable) old = null;
         if (old?.Source == raw && old != null) return old;
-        string? alt=old?.Altitude, spd=old?.Speed;
+        string? alt=null, spd=null;
         var source = readable && !string.IsNullOrWhiteSpace(a.DetailsText)
             ? BuildReadableAircraftDetails(a) : raw;
         var primary = new List<string>();
@@ -134,17 +143,22 @@ internal sealed partial class GeoAircraftAdapter
             if (line.Length == 0) continue;
             bool isAlt=line.StartsWith("Alt:",StringComparison.OrdinalIgnoreCase);
             bool isSpeed=line.StartsWith("Spd:",StringComparison.OrdinalIgnoreCase);
-            if (isAlt) line=alt ??= line;
-            if (isSpeed) line=spd ??= line;
+            if (isAlt || isSpeed)
+            {
+                header=false;
+                if (isAlt) alt=CompactMeasurement(line,old?.Altitude);
+                else spd=CompactMeasurement(line,old?.Speed);
+                continue;
+            }
             if (!readable) { primary.Add(line); continue; }
             if (Operational(line,a.DisplayStateText)) { header=false; continue; }
-            if (isAlt || isSpeed || line.Contains("->") || line.Contains('[')) header=false;
+            if (line.Contains("->") || line.Contains('[')) header=false;
             if (header && primary.Count < (primary.FirstOrDefault()=="政府専用機" ? 3 : 2)) primary.Add(line);
-            else if (!isAlt && !isSpeed && details.Count==0) details.Add(line);
+            else if (details.Count==0) details.Add(line);
         }
         if (primary.Count==0) primary.Add(StripSource(identity));
-        if (readable && alt!=null) details.Add(alt);
-        if (readable && spd!=null) details.Add(spd);
+        var measurements = alt == null ? spd : spd == null ? alt : $"{alt} {spd}";
+        if (measurements != null) (readable ? details : primary).Add(measurements);
         if (labels.Count>=4096) labels.Clear();
         return labels[a.Key]=new(slot,raw,identity,readable,string.Join('\n',primary.Concat(details)),primary.Count,alt,spd);
     }
