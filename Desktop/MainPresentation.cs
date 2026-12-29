@@ -70,6 +70,10 @@ internal sealed partial class GeoPreview
         legSeconds=vm.Settings.ViewpointPlaybackSeconds;
     }
     private void StopViews(){
+        StopFixedTour();
+        StopOtherViews();
+    }
+    private void StopOtherViews(){
         playingViews=tour.EnableBit=wide.Orbit=false;planned=null;StopPlaneOrbit();resumeAirportTour=false;preloadCycle=-1;tourTransition?.Cancel();wide.CancelPreload();
     }
     private double legStart,legSeconds;
@@ -124,7 +128,8 @@ internal sealed partial class GeoPreview
         Item("航空機・地図設定",Settings);Item("記録ファイルを選択",Browse);
         Item("記録フォルダーを選択",()=>Folder(vm.SetDataPlaybackFile));
         Item("過去データを再生",async ()=>{await Stop();if(!stopping)vm.PlayDataCommand.Execute(null);});
-        foreach(var label in new[]{"Manual","空港巡回","保存視点","3画面","Detail","Airport"})mode.Items.Add(label);
+        foreach(var label in new[]{"Manual","空港巡回","保存視点","3画面","Detail","Airport","固定カメラ巡回"})mode.Items.Add(label);
+        int bookmarkStart=mode.Items.Count;
         foreach(var name in wide.CameraNames)mode.Items.Add(name);
         mode.SelectedIndex=tour.EnableBit?1:0;
         Item("現在の視点を保存",()=>{wide.SaveCamera();mode.Items.Add(wide.CameraNames[^1]);});
@@ -177,7 +182,10 @@ internal sealed partial class GeoPreview
         right.Children.Add(sizes);
         Label(right,"View");right.Children.Add(mode);
         var seconds=new TextBox{Text=vm.Settings.ViewpointPlaybackSeconds.ToString("0"),Width=42,TextAlignment=TextAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
-        right.Children.Add(seconds);Label(right,"s");
+        var duration=new StackPanel{Orientation=Orientation.Horizontal};
+        duration.Children.Add(seconds);Label(duration,"s");
+        right.Children.Add(duration);
+        right.Children.Add(fixedStatus);
         void Layout(int index){
             views.Columns=index==3?3:1;
             for(int i=0;i<3;i++)views.Children[i].Visibility=index==3 || i==(index is 4 or 5?index-3:0)?Visibility.Visible:Visibility.Collapsed;
@@ -185,6 +193,10 @@ internal sealed partial class GeoPreview
             RefreshScene();
         }
         void BindSeconds(){
+            bool fixedMode=mode.SelectedIndex==FixedMode;
+            duration.Visibility=fixedMode?Visibility.Collapsed:Visibility.Visible;
+            fixedStatus.Visibility=fixedMode?Visibility.Visible:Visibility.Collapsed;
+            if(fixedMode)return;
             bool airportMode=mode.SelectedIndex==1;
             seconds.ToolTip=airportMode?"空港ごとの滞在時間（秒）":"保存視点間の移動時間（秒）";
             seconds.SetBinding(TextBox.TextProperty,new System.Windows.Data.Binding(airportMode?"StaySeconds":"ViewpointPlaybackSeconds"){
@@ -194,14 +206,16 @@ internal sealed partial class GeoPreview
             BindSeconds();
             int selected=mode.SelectedIndex;
             Layout(selected);
-            if(selected>=6){StopViews();ShowBookmark(selected-6);}
+            if(selected>=bookmarkStart){StopViews();ShowBookmark(selected-bookmarkStart);}
             else if(selected==0)StopViews();
+            else if(selected!=FixedMode)StopFixedTour();
         };
         Layout(0);
         BindSeconds();
         Add(right,"ViewStart",()=>{
             int selected=mode.SelectedIndex;
-            if(selected!=1){PlayViews(Math.Max(0,selected-6),false);return;}
+            if(selected==FixedMode){StartFixedTour(restart:true);return;}
+            if(selected!=1){PlayViews(Math.Max(0,selected-bookmarkStart),false);return;}
             playingViews=false;
             tour.EnableBit=true;
             planned=null;cycle=0;preloadCycle=-1;
@@ -209,9 +223,9 @@ internal sealed partial class GeoPreview
             wide.Orbit=tour.AirportOrbitEnableBit;
             NextAirport();
         });
-        var rowButton=Add(right,"PlayRow",()=>PlayViews(Math.Max(0,mode.SelectedIndex-6),true));
-        rowButton.IsEnabled=mode.SelectedIndex>=6;
-        mode.SelectionChanged+=(_,_)=>rowButton.IsEnabled=mode.SelectedIndex>=6;
+        var rowButton=Add(right,"PlayRow",()=>PlayViews(Math.Max(0,mode.SelectedIndex-bookmarkStart),true));
+        rowButton.IsEnabled=mode.SelectedIndex>=bookmarkStart;
+        mode.SelectionChanged+=(_,_)=>rowButton.IsEnabled=mode.SelectedIndex>=bookmarkStart;
         Add(right,"ViewStop",StopViews);
         Add(right,"次空港",()=>NextAirport());
         Add(right,"主要空港",()=>{
@@ -230,11 +244,15 @@ internal sealed partial class GeoPreview
         SourceInitialized+=(_,_)=>{ ((HwndSource)PresentationSource.FromVisual(this)).AddHook(ExtendWindowTrackSize); ApplyResolution(DesktopApp.RenderHeight); };
         var first=AirportTourPlanner.NextSpecifiedAirport(tour.AirportCodes,null)??AirportTourPlanner.Airports.First(a=>a.Code=="RJTT");
         ShowShot(first.Code=="RJTT"?new(first,0,-20.9,5228,0,false,10215):planner.PlanManualShot(first,tour));
-        if(!tour.EnableBit && File.Exists(PlaybackPath)){
+        if(fixedTour.EnableBit){
+            // The render host can begin loading terrain before the window's Loaded event.
+            wide.ShowSaved(fixedRoute[0].Camera);
+            Loaded+=(_,_)=>{if(fixedTour.EnableBit)StartFixedTour();};
+        }else if(!tour.EnableBit && File.Exists(PlaybackPath)){
             try{
                 var config=System.Text.Json.JsonSerializer.Deserialize<Playback>(File.ReadAllText(PlaybackPath));
                 if(config is {Active:true} && config.Start>=0 && config.Start<wide.CameraNames.Length){
-                    mode.SelectedIndex=6+config.Start;
+                    mode.SelectedIndex=bookmarkStart+config.Start;
                     PlayViews(config.Start,config.Row);
                 }
             }catch(System.Text.Json.JsonException){DesktopApp.Log("view-playback.json format");}
@@ -349,6 +367,7 @@ internal sealed partial class GeoPreview
     private Action? refreshScreenOverlays;
     private void ShowShot(AirportTourShot shot)
     {
+        LeaveFixedTour();
         StopPlaneOrbit();
         lastAirport=shot.Airport;planned=null;playingViews=false;
         UpdateFlightAwareAirportSelection(latestInput, force:true);
@@ -374,7 +393,8 @@ internal sealed partial class GeoPreview
     }
     private void TickLabels(){
         clockText.Text=DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss");
-        locator.Visibility=options.AirportLocationMapEnableBit?Visibility.Visible:Visibility.Collapsed;
+        locator.Visibility=options.AirportLocationMapEnableBit && fixedRun==null?Visibility.Visible:Visibility.Collapsed;
+        UpdateFixedStatus();
         metrics.Text=wide.Metrics;
         upcoming.Text=planned!=null?"  次の空港 "+planned.Airport.Name:tour.EnableBit?"  次の空港: 未選定（切替約15秒前に選定）":"";
         credit.Text=wide.Credit;

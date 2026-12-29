@@ -10,6 +10,44 @@ using Win_JapanMap.Settings;
 
 internal static partial class Program
 {
+    private static void TestRegionalLighting(TileRenderer renderer)
+    {
+        // Wide, looking north over Kanto. A black surface isolates the NL01 layer.
+        const int n = TerrainExtent.Width;
+        var view = new TerrainView(139.3224, 35.1411, 9.351);
+        var mesh = TerrainMesh.Build(view, new float[n*n], n, default);
+        var black = new byte[n*n*4];
+        var atlas = GeoNightAtlas.RegionalLights;
+        Check(ReferenceEquals(atlas, GeoNightAtlas.RegionalLights), "Regional map was rebuilt");
+        Check(GeoNightAtlas.Build(view, default) == null, "Wide regional samples still use terrain texels");
+        var night = mesh with { RegionalLights = atlas };
+        renderer.Aspect = 640f / 360;
+        renderer.LookUp = 0;
+        uint[] Capture(float city)
+        {
+            renderer.Style = new() { Night=true, ForceNight=true, City=city, Dimming=.5f, MapQualityPercent=200 };
+            renderer.CaptureResolved(-.30017f, .4099f, view.Distance, 1);
+            return renderer.VerifiedPixels.ToArray();
+        }
+        renderer.Upload(night, black);
+        var on = Capture(1);
+        var off = Capture(0);
+        int Glow(int i) => (int)(on[i] & 255) - (int)(off[i] & 255);
+        int lit = 0, spikes = 0;
+        for (int y = 5; y < 85; y++)
+        for (int i = y * 640 + 100; i < y * 640 + 540; i++)
+        {
+            if (Glow(i) >= 3) lit++;
+            if (Glow(i) - Math.Max(Glow(i-1), Glow(i+1)) >= 8) spikes++;
+        }
+        Check(lit > 200 && spikes < 10, $"Regional lights lost or striped: {lit} lit, {spikes} spikes");
+        renderer.Upload(mesh, black);
+        Check(Capture(1).SequenceEqual(off), "Regional light bound after removal");
+        renderer.Upload(night, black);
+        Check(Capture(1).SequenceEqual(on), "Regional light not restored");
+        Console.WriteLine($"PASS Wide night light interpolation, {lit} lit pixels, {spikes} spikes, layer restoration");
+    }
+
     private static void TestCitySkyline(string directory)
     {
         // Two faces per building, with duplicated vertices on the shared edge.

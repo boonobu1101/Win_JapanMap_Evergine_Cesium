@@ -11,7 +11,9 @@ public partial class SettingsWindow : Window
 {
     public SettingsWindow(MainViewModel vm){InitializeComponent();DataContext=vm;}
 
-    internal void Configure(AircraftDisplayOptions options,AirportTourSettings tour,HanedaScenerySettings scenery,PlateauLodSettings lod,RenderingSettings rendering,Action<string,double,double,double,string> startOrbit,Action stopOrbit)
+    internal void Configure(AircraftDisplayOptions options,AirportTourSettings tour,HanedaScenerySettings scenery,PlateauLodSettings lod,RenderingSettings rendering,
+        Action<string,double,double,double,string> startOrbit,Action stopOrbit,
+        FixedCameraTourSettings? fixedTour=null,IReadOnlyList<string>? fixedCameraLabels=null)
     {
         var panel=new StackPanel{Margin=new Thickness(18)};
         int pageIndex=0;
@@ -219,6 +221,9 @@ public partial class SettingsWindow : Window
         Field(tour,"MajorAirportZoomMinimumCameraDistanceMeters","主要空港ズームの距離下限");
         Field(tour,"MajorAirportZoomMaximumCameraDistanceMeters","主要空港ズームの距離上限");
         Page("視点・空港巡回");
+        Heading("固定カメラ巡回（Wide）");
+        AddFixedCameraControls(panel, fixedTour ?? new(), fixedCameraLabels ?? []);
+        Page("固定カメラ巡回");
         Heading("駅・川・名所・町名の詳細地名（全国）");
         Field(settings,"EnableGeographicLabels","地名表示");
         Field(settings,"FineMapLabelsEnableBit","詳細地名を表示");

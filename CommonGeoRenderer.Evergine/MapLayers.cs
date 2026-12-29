@@ -46,12 +46,14 @@ internal sealed partial class TerrainPass
         fx-=(farSize-TerrainView.Size)/2;fy-=(farSize-TerrainView.Size)/2;
         float m=1<<(v.Level-mid.Level),f=1<<(v.Level-far.Level);
         var coords=new Vector4[mesh.Width*2];
+        var regional = mesh.RegionalLights?.UvTransform ?? default;
         for(int i=0;i<mesh.Width;i++){
             int p=TerrainExtent.Sample(i,v.Level);
             var loc=GsiDem.Pixel(0,0,v.Level,left+p,top+p);
             float x=left+p+.5f,y=top+p+.5f;
             coords[i]=new((float)loc.Longitude,(float)loc.Latitude,(x/m-mx)/middleSize,(y/m-my)/middleSize);
-            coords[i+mesh.Width]=new((x/f-fx)/farSize,(y/f-fy)/farSize,0,0);
+            coords[i+mesh.Width]=new((x/f-fx)/farSize,(y/f-fy)/farSize,
+                (float)(loc.Longitude*regional.X+regional.Z),(float)(loc.Latitude*regional.Y+regional.W));
         }
         if(gridCoords==null){
             gridCoords=Keep(device.CreateTexture2D<Vector4>(coords,Format.R32G32B32A32_Float,width,2,1,1));

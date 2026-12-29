@@ -238,7 +238,8 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
             var mesh = TerrainMesh.Build(view, heights, width, token) with { MidPhoto=mid.Pixels,FarPhoto=far.Pixels };
             if (IncludeNightAtlas)
             {
-                mesh = mesh with { Emission = GeoNightAtlas.Build(view, token), Lamps=GeoNightAtlas.Lamps(view,token,out var bases), LampGround=bases };
+                mesh = mesh with { Emission = GeoNightAtlas.Build(view, token), RegionalLights = GeoNightAtlas.RegionalLights,
+                    Lamps=GeoNightAtlas.Lamps(view,token,out var bases), LampGround=bases };
                 mesh = AirportAssets.Attach(mesh, DesktopApp.Scenery, token, resident, cachedPavement);
                 if (DesktopApp.Rendering.BuildingCullingEnableBit)
                     for (int i=0; i<mesh.Scenery.Length; ++i)

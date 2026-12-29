@@ -69,7 +69,12 @@ internal sealed partial class GeoPane : UserControl
         home.Click += (_, _) => { follow.IsChecked = false; tilt = 1.54f; Navigate(new(137, 34, 4)); };
         PreviewKeyDown += MoveCamera;
         host.MouseInput+=MapMouse;
-        PreviewMouseWheel += (_, e) => { follow.IsChecked=false; Zoom(Math.Sign(e.Delta) * .5); };
+        PreviewMouseWheel += (_, e) =>
+        {
+            if (owner is GeoPreview { IsFixedTourActive: true }) ManualMapInput?.Invoke();
+            follow.IsChecked=false;
+            Zoom(Math.Sign(e.Delta) * .5);
+        };
         sessions.StatusChanged += (_,_)=>{if(useEsri) SessionChanged(smoke);};
         owner.ContentRendered += (_,_)=>InitializeView();
         IsVisibleChanged+=(_,_)=>{
@@ -361,7 +366,10 @@ internal sealed partial class GeoPane : UserControl
             return;
         }
         if (e.Key is Key.W or Key.S or Key.D or Key.A or Key.Left or Key.Right or Key.Up or Key.Down or Key.PageUp or Key.PageDown)
+        {
+            if (owner is GeoPreview { IsFixedTourActive: true }) ManualMapInput?.Invoke();
             follow.IsChecked=false;
+        }
         e.Handled = true;
         switch (e.Key)
         {

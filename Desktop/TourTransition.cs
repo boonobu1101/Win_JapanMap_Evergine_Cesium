@@ -20,6 +20,15 @@ internal sealed partial class GeoPane
         float tilt=Math.Min(1.55f,pitch+(float)Math.Atan(Math.Tan(Math.PI/6)*9/16/3));
         double horizontal=shot.CameraDistanceMeters??shot.CameraHeightMeters/Math.Tan(pitch);
         var target=(center with{Zoom=9+Math.Log2(center.Distance/Math.Max(1,horizontal/Math.Cos(tilt)))}).Clamp();
+        PreloadView(target,shot.Airport.Code);
+    }
+    internal void PreloadBookmark(int index)
+    {
+        var bookmark=(Bookmark)saved.Items[index];
+        PreloadView(bookmark.View,bookmark.Name);
+    }
+    private void PreloadView(TerrainView target,string name)
+    {
         if(preloadSource==tiles && preloadView?.Camera==target.Camera && (preloadedFrame!=null || preloadTask is {IsCompleted:false}))return;
         CancelPreload();
         var source=tiles;
@@ -33,7 +42,7 @@ internal sealed partial class GeoPane
                 await Dispatcher.InvokeAsync(()=>{if(preloadCancellation==request && !request.IsCancellationRequested)preloadedFrame=frame;});
                 if(DesktopApp.FineMap && target.Level>=8){
                     var detail=await source.Detail(target,request.Token,budget);
-                    await Dispatcher.InvokeAsync(()=>{if(preloadCancellation==request && !request.IsCancellationRequested){preloadedDetail=detail;DesktopApp.Log($"Tour preload {shot.Airport.Code} z={target.Level+2} detail={detail.Loaded}/64");}});
+                    await Dispatcher.InvokeAsync(()=>{if(preloadCancellation==request && !request.IsCancellationRequested){preloadedDetail=detail;DesktopApp.Log($"Tour preload {name} z={target.Level+2} detail={detail.Loaded}/64");}});
                 }
             }
             catch(OperationCanceledException){}
@@ -58,6 +67,7 @@ internal sealed partial class GeoPane
             await Task.Delay(25,ct);
         DesktopApp.Log($"Tour destination ready={displayed?.Camera==view.Camera && pending==null}");
     }
+    internal bool IsFaded => renderer.Fade > 0;
     internal void SetFade(float opacity)
     {
         renderer.Fade=opacity;
@@ -73,6 +83,7 @@ internal sealed partial class GeoPane
             SetFade(float.Lerp(start,end,(float)((Now-time)/seconds)));
             await Task.Delay(16,ct);
         }
+        ct.ThrowIfCancellationRequested();
         SetFade(end);
         Draw();
         DesktopApp.Log($"Tour fade={end} camera={view.Camera} displayed={displayed?.Camera} match={view.Camera==displayed?.Camera}");

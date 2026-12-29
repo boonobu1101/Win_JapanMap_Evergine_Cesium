@@ -1,5 +1,6 @@
 #if GEO_PREVIEW
 using CommonGeoRenderer;
+using CommonGeoRenderer.Native;
 using System.IO;
 using System.Numerics;
 
@@ -10,6 +11,35 @@ internal static class GeoNightAtlas
 {
     private readonly record struct Lamp(float X, float Y, float Lon, float Lat, short Terrain, short Height, byte Kind, byte Energy, ushort Phase);
     private static readonly Lazy<Dictionary<(int,int),List<Lamp>>> Cells = new(Read);
+    private static readonly Lazy<RegionalLightMap> Regional = new(BuildRegional);
+    internal static RegionalLightMap RegionalLights => Regional.Value;
+
+    // NL01 kind 0 is a raster sampled at cell centres, not individual street lamps.
+    // Keep its native 9/256 degree spacing independent of the terrain's stretched margins.
+    private static RegionalLightMap BuildRegional()
+    {
+        const int side = 1024;
+        const float west = 117, south = 18, span = side * (9f / 256);
+        var energy = new byte[side * side];
+        foreach (var cell in Cells.Value.Values)
+        foreach (var lamp in cell)
+        {
+            if (lamp.Kind != 0) continue;
+            int x = (int)((lamp.Lon - west) * side / span);
+            int y = (int)((lamp.Lat - south) * side / span);
+            if (x <= 0 || x >= side - 1 || y <= 0 || y >= side - 1) continue;
+            energy[y * side + x] = lamp.Energy;
+        }
+        // A small, energy-preserving tent reduces the square footprint of isolated samples.
+        int Row(int p) => energy[p - 1] + 2 * energy[p] + energy[p + 1];
+        var filtered = new byte[energy.Length];
+        for (int y = 1; y < side - 1; y++)
+        for (int i = y * side + 1; i < (y + 1) * side - 1; i++)
+        {
+            filtered[i] = (byte)((Row(i - side) + 2 * Row(i) + Row(i + side) + 8) / 16);
+        }
+        return new(filtered, side, side, new(1 / span, 1 / span, -west / span, -south / span));
+    }
     private static readonly uint[] Colours = [0xd9ad68,0xcdb67c,0xddd8ce,0xd2bb85,0xddd8ce,0x6eaec8,
         0xed718f,0xfff8ee,0x69ff9d,0xff5347,0x245bff,0x38ef93,0xffdf9c,0xfff9ef,
         0x6eaec8,0xed718f,0xcdb67c,0xf0d5a3,0xfff8ee,0xfff8ee];
@@ -81,42 +111,35 @@ internal static class GeoNightAtlas
         return result.ToArray();
     }
 
-    internal static byte[] Build(TerrainView view, CancellationToken token)
+    internal static byte[]? Build(TerrainView view, CancellationToken token)
     {
-        const int width = TerrainExtent.Width;
+        // At z8 the local layer contains roads and buildings. At z9 and
+        // above these are rendered as individual lamps by Lamps().
+        bool local = view.Level == 8;
+        if (!local && view.Level < 10) return null;
+        const int width = TerrainExtent.Width, size = TerrainView.Size;
         var rgba = new byte[width*width*4];
         var (left,top) = view.Origin();
-        int start = TerrainExtent.Sample(0,view.Level), end = TerrainExtent.Sample(width-1,view.Level);
-        var inverse = new int[end-start+1];
-        for (int i=0,j=0;i<inverse.Length;i++)
-        {
-            while (j<width-1 && 2*(i+start)>TerrainExtent.Sample(j,view.Level)+TerrainExtent.Sample(j+1,view.Level)) j++;
-            inverse[i] = j;
-        }
         int factor = 1 << view.Level;
         foreach (var (cell,lamps) in Cells.Value)
         {
             token.ThrowIfCancellationRequested();
-            if ((cell.Item1+1)*factor < left+start || cell.Item1*factor > left+end ||
-                (cell.Item2+1)*factor < top+start || cell.Item2*factor > top+end) continue;
+            if ((cell.Item1+1)*factor < left || cell.Item1*factor >= left+size ||
+                (cell.Item2+1)*factor < top || cell.Item2*factor >= top+size) continue;
             foreach (var lamp in lamps)
             {
                 int k = lamp.Kind;
-                if(k>=20 || (view.Level>=9 && k!=0))continue;
-                bool airport = k is >= 7 and <= 13 or 18 or 19;
-                if (k != 0 && view.Level < 8 ||
-                    view.Level < 10 && k is >= 1 and <= 13 or 18 or 19) continue;
-                int x = (int)(lamp.X*factor)-left-start, y = (int)(lamp.Y*factor)-top-start;
-                if ((uint)x >= inverse.Length || (uint)y >= inverse.Length) continue;
-                int pos = (inverse[y]*width+inverse[x])*4;
+                if (local ? k is < 14 or > 17 : k != 0) continue;
+                int x = (int)(lamp.X*factor)-left, y = (int)(lamp.Y*factor)-top;
+                if ((uint)x >= size || (uint)y >= size) continue;
+                int pos = ((y+TerrainExtent.Margin)*width+x+TerrainExtent.Margin)*4;
                 uint color = Colours[k];
-                float amount = lamp.Energy / 255f * (k == 0 ? 1 : airport ? .92f : .52f);
+                float amount = lamp.Energy / 255f * (local ? .52f : 1);
                 for (int c = 0;c < 3;c++)
                 {
                     int value = (int)(((color >> (16-8*c)) & 255)*amount);
                     rgba[pos+c] = (byte)Math.Min(255, Math.Max(value,rgba[pos+c]) + Math.Min(value,rgba[pos+c])/5);
                 }
-                if (airport) rgba[pos+3] = 255;
             }
         }
         return rgba;

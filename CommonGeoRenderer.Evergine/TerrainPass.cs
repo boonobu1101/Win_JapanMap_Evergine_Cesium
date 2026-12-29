@@ -81,6 +81,7 @@ internal sealed partial class TerrainPass : IDisposable
         """ + OrbitProjection + AtmosphereShader + SkyFunctions + MapFiltering + """
         Texture2D<float4> points : register(t0);
         Texture2D<float4> lamps : register(t3);
+        Texture2D<float> regionalLight : register(t24);
         Texture2D<float4> photo : register(t1);
         Texture2D<float4> finePhoto : register(t8);
         Texture2D<float> groundShadow : register(t16);
@@ -89,7 +90,7 @@ internal sealed partial class TerrainPass : IDisposable
         Texture2D<float4> farMap : register(t11);
         """ + CoverageShader + PavementShader + """
         struct Vertex {float4 pos:SV_Position; float2 uv:TEXCOORD0; float3 local:POSITION;
-                       float2 lonlat:TEXCOORD1; float4 outer:TEXCOORD2;};
+                       float2 lonlat:TEXCOORD1; float4 outer:TEXCOORD2; float2 regionalUv:TEXCOORD3;};
         Vertex VS(uint id:SV_VertexID) {
             uint w = (uint)settings.x;
             uint2 xy = uint2(id % w, id / w);
@@ -101,7 +102,9 @@ internal sealed partial class TerrainPass : IDisposable
             float4 x=gridCoords.Load(int3(xy.x,0,0));
             float4 y=gridCoords.Load(int3(xy.y,0,0));
             v.lonlat=float2(x.x,y.y);
-            v.outer=float4(x.z,y.w,gridCoords.Load(int3(xy.x,1,0)).x,gridCoords.Load(int3(xy.y,1,0)).y);
+            float4 fx=gridCoords.Load(int3(xy.x,1,0)),fy=gridCoords.Load(int3(xy.y,1,0));
+            v.outer=float4(x.z,y.w,fx.x,fy.y);
+            v.regionalUv=float2(fx.z,fy.w);
             return v;
         }
         float4 ReadPhoto(Texture2D<float4> tex,float2 uv,float2 dx,float2 dy) {
@@ -153,6 +156,20 @@ internal sealed partial class TerrainPass : IDisposable
                 float3 glow = bulb.rgb*lerp(night.y,night.z,bulb.w) +
                     halo.rgb*lerp(night.y,night.z,halo.w)*.5;
                 float range=length(eye.xyz-v.local);
+                // Finish the handoff before the central 768 samples end. In the
+                // margins one terrain texel can cover kilometres along just one axis.
+                if (options.w > 0) {
+                    float radiance=regionalLight.Sample(linearClamp,v.regionalUv);
+                    float3 city=radiance * (float3(217,173,104)/255.) * night.y;
+                    float outer=smoothstep(.25,.375,edge);
+                    float gain=lerp(.018,.29,smoothstep(70000,215000,range));
+                    // At wide zooms the local layer has no regional samples.
+                    // Keep its independent road lights in the undistorted centre.
+                    if (options.w < 10)
+                        glow=glow*(1-outer)+city*lerp(.018,gain,max(outer,smoothstep(240000,500000,range)));
+                    else
+                        glow=lerp(glow,city*gain,max(outer,smoothstep(35000,60000,range)));
+                }
                 float distant=smoothstep(18000,55000,range);
                 float fade=1-night.w*smoothstep(25000,120000,range);
                 float metersPerPixel=max(.01,v.pos.w*1.15470054/effects.w);
@@ -440,6 +457,7 @@ internal sealed partial class TerrainPass : IDisposable
         foreach(var overlay in screenTextures) overlay.Dispose();
         screenTextures.Clear();
         dc?.ClearState();
+        regionalView?.Dispose();
         lampGroundView?.Dispose();
         lampView?.Dispose();
         foreach(var item in buildings.Values)item.Dispose();

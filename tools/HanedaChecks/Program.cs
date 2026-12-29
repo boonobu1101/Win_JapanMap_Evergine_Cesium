@@ -44,7 +44,9 @@ internal static partial class Program
         var window = new SettingsWindow(vm);
         var aircraft = new AircraftDisplayOptions();
         var rendering = RenderingSettings.Load(Path.Combine(directory,"rendering.json"));
-        window.Configure(aircraft,new(),settings,new(),rendering,(_,_,_,_,_)=>{},()=>{});
+        var fixedTour = new FixedCameraTourSettings();
+        window.Configure(aircraft,new(),settings,new(),rendering,(_,_,_,_,_)=>{},()=>{},fixedTour,["A1","A2","A3","C2"]);
+        TestFixedCameraTour(window, fixedTour, directory);
         TestRenderingOptions(window, rendering, directory);
         var page = window.Tabs.Items.OfType<TabItem>().Single(i => i.Header as string == "高精細3D");
         var panel = (StackPanel)((ScrollViewer)page.Content).Content;
@@ -125,5 +127,6 @@ internal static partial class Program
             Check(other.Pavement == null && !other.Scenery.Any(p=>p.SceneLocal || p.Id.StartsWith("haneda-terminal-detail#")), "Area isolation");
         }
         Console.WriteLine("PASS DX11 Haneda layers, day/night, resident reload, OFF restoration and geographic isolation");
+        TestRegionalLighting(renderer);
     }
 }

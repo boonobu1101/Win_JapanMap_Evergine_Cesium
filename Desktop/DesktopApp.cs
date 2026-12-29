@@ -118,6 +118,7 @@ internal sealed partial class GeoPreview
             {LandingRunways=LandingAltitudeProfileCatalog.RunwaysFor(a.Code)}));
         options=AircraftDisplayOptions.Load(displayPath,vm.Settings);
         tour=AirportTourSettings.Load(tourPath);
+        InitializeFixedTour();
         var legacy=Path.Combine(@"D:\_codex\Win_JapanMap","aircraft-display.json");
         if(!File.Exists(Path.Combine(DesktopApp.Root,"layout-v2")) && File.Exists(legacy))
         {
@@ -148,6 +149,7 @@ internal sealed partial class GeoPreview
             if(stopping)return;
             stopping=true;
             timer.Stop();
+            CancelFixedTour();
             tourTransition?.Cancel();wide.CancelPreload();
             settingsWindow?.Close();
             try {await Stop();Save();}
@@ -215,7 +217,7 @@ internal sealed partial class GeoPreview
         incoming=null;
         if(!stopping)RefreshScene();
     }
-    private void Save(){StorePlayback();vm.SaveSettings();options.Save(displayPath);tour.Save(tourPath);}
+    private void Save(){StorePlayback();vm.SaveSettings();options.Save(displayPath);tour.Save(tourPath);fixedTour.Save(FixedTourPath);}
     private AirportTourShot? PlanNext()
     {
         var targets=GetOrbitTargets();
@@ -242,6 +244,7 @@ internal sealed partial class GeoPreview
     private bool tourCameraLocked;
     private async void NextAirport()
     {
+        LeaveFixedTour();
         if(tourTransition!=null)return;
         var shot=planned??PlanNext();
         planned=null;
@@ -326,7 +329,8 @@ internal sealed partial class GeoPreview
         bool renderingChanged = false;
         void MarkRenderingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change) => renderingChanged = true;
         rendering.PropertyChanged += MarkRenderingChanged;
-        w.Configure(options,tour,scenery,lod,rendering,StartManualPlaneOrbit,StopManualPlaneOrbit);
+        w.Configure(options,tour,scenery,lod,rendering,StartManualPlaneOrbit,StopManualPlaneOrbit,
+            fixedTour,wide.CameraNames);
         settingsWindow=w;
         w.Closed+=(_,_)=>{
             refresh.Stop();
@@ -342,11 +346,13 @@ internal sealed partial class GeoPreview
             settingsWindow=null;
             planned=null;
             nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
-            if(tour.EnableBit){
+            if(fixedTour.EnableBit){
+                if(!stopping)StartFixedTour();
+            }else if(tour.EnableBit){
                 playingViews=false;
                 wide.Orbit=tour.AirportOrbitEnableBit;
                 if(mode.SelectedIndex is not (3 or 4 or 5))mode.SelectedIndex=1;
-            }else if(mode.SelectedIndex==1)mode.SelectedIndex=0;
+            }else if(mode.SelectedIndex==1 || fixedRun!=null)mode.SelectedIndex=0;
             Save();
             // Quality changes are applied to resident textures by RefreshScene.
             // They do not invalidate a prepared airport or require another tile download.

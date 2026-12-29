@@ -20,6 +20,9 @@ internal sealed partial class TerrainPass
     public FlightStyle Style { get; private set; } = new();
     public Func<char,GlyphBitmap>? Rasterize { get; set; }
     private ID3D11Texture2D? emission;
+    private ID3D11ShaderResourceView? emissionView;
+    private RegionalLightMap? regionalSource;
+    private ID3D11ShaderResourceView? regionalView;
     private DateTimeOffset lastSolar = DateTimeOffset.MinValue;
     private double elevation;
     private Vector2 sunDirection;
@@ -119,14 +122,31 @@ internal sealed partial class TerrainPass
 
     private void UpdateEmission(TerrainMesh mesh)
     {
-        UploadGround(mesh.Lamps,mesh.LampGround);
-        if (mesh.Emission == null) return;
-        if (emission == null)
+        var regional = mesh.RegionalLights;
+        constants[15].W = regional == null ? 0 : mesh.View.Level;
+        if (regional != null && !ReferenceEquals(regional, regionalSource))
         {
-            emission = Keep(device.CreateTexture2D<byte>(mesh.Emission,Format.R8G8B8A8_UNorm,width,width,1,1));
-            dc.PSSetShaderResource(3,Keep(device.CreateShaderResourceView(emission)));
+            uint w = (uint)regional.Width, h = (uint)regional.Height;
+            if (regional.Intensity.Length != checked(regional.Width * regional.Height)) throw new ArgumentException(nameof(mesh));
+            using var texture = device.CreateTexture2D(PhotoDescription(Format.R8_UNorm, w, h, true));
+            dc.UpdateSubresource(regional.Intensity, texture, 0, w);
+            regionalView?.Dispose();
+            regionalView = device.CreateShaderResourceView(texture);
+            dc.GenerateMips(regionalView);
+            regionalSource = regional;
         }
-        else dc.UpdateSubresource(mesh.Emission,emission,0,width*4);
+        dc.PSSetShaderResource(24, regional == null ? null! : regionalView!);
+        UploadGround(mesh.Lamps,mesh.LampGround);
+        if (mesh.Emission != null)
+        {
+            if (emission == null)
+            {
+                emission = Keep(device.CreateTexture2D<byte>(mesh.Emission,Format.R8G8B8A8_UNorm,width,width,1,1));
+                emissionView = Keep(device.CreateShaderResourceView(emission));
+            }
+            else dc.UpdateSubresource(mesh.Emission,emission,0,width*4);
+        }
+        dc.PSSetShaderResource(3, mesh.Emission == null ? null! : emissionView!);
     }
 
     public void Configure(FlightStyle style, DateTimeOffset time, double seconds)

@@ -3,6 +3,9 @@ using Evergine.Bindings.CesiumNative;
 
 namespace CommonGeoRenderer.Native;
 
+// North increases with the row index. The border is dark for clamped sampling.
+public sealed record RegionalLightMap(byte[] Intensity, int Width, int Height, Vector4 UvTransform);
+
 public sealed record TerrainMesh(TerrainView View, Vector4[] Points, int Width, float Min, float Max)
 {
     public SceneryMesh[] Scenery {get;init;}=[];
@@ -12,6 +15,7 @@ public sealed record TerrainMesh(TerrainView View, Vector4[] Points, int Width, 
     public float[] LampGround {get;init;}=[];
     public Vector4[] Lamps { get; init; }=[];
     public byte[]? Emission { get; init; }
+    public RegionalLightMap? RegionalLights { get; init; }
     public static TerrainMesh Build(TerrainView view, float[] heights, int width, CancellationToken token)
     {
         if (width != TerrainExtent.Width || heights.Length != checked(width * width))
