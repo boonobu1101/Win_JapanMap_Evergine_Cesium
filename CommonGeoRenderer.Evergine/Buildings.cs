@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.D3DCompiler;
@@ -8,20 +9,24 @@ public record SceneryGroup(int Texture,int First,int Count);
 public record SceneryImage(int Width,int Height,byte[] Pixels);
 public record SceneryMesh(string Id,double Lon,double Lat,Vector4[] Vertices,uint[] Indices,SceneryImage[] Images,SceneryGroup[] Groups)
 {
+    internal TerrainPass.BuildingBatch[]? Batches { get; init; }
+    // Build bounds on the loading thread, before the CPU arrays are released.
+    public SceneryMesh WithVisibilityBounds() => Vertices.Length == 0 ? this
+        : this with { Batches=TerrainPass.BuildingBatch.Capture(this, Vertices) };
     public bool SceneLocal {get;init;}
     public bool CastShadow {get;init;}
 }
 public sealed partial class TileRenderer
 {
     public void AddCity(SceneryMesh[] parts) { lock (renderGate) terrain?.Append(parts); }
-    public IReadOnlySet<string>? ResidentScenery() { lock (renderGate) return terrain?.ResidentIds(); }
+    public IReadOnlySet<string>? ResidentScenery(bool requireBounds=false) { lock (renderGate) return terrain?.ResidentIds(requireBounds); }
     public int SceneryCount=>terrain?.BuildingCount??0;
 }
 internal sealed partial class TerrainPass
 {
     private const string BuildingShader="""
         cbuffer Camera:register(b0){row_major float4x4 vp;float4 settings;float4 sky;float4 tone;float4 night;float4 effects;float4 eye;float4 detail;float4 layers;float4 shadow;float4 balance;float4 sunLight;float4 options;float4 orbit;}
-        """ + OrbitProjection + MapFiltering + """
+        """ + OrbitProjection + AtmosphereShader + MapFiltering + """
         cbuffer Origin:register(b4){float4 origin;}
         Texture2D<float4> vertices:register(t5);
         Texture2D<float4> image:register(t6);
@@ -163,7 +168,10 @@ internal sealed partial class TerrainPass
                     *sky.w*night.z*1.8*(1-smoothstep(4000,30000,range));
             }
             float3 shaded=base*lerp(float3(1,1,1),float3(.055,.072,.105),sky.w)*tone.x;
-            return float4(lerp(shaded+radiance,sky.rgb,smoothstep(22000,110000,range)*.72),1);
+            float3 ray=origin.xyz+v.local-eye.xyz;
+            shaded=AtmosphereSurfaceLight(dot(n,ray)>0?-n:n,shaded);
+            float hazeRange=AtmosphereHazeDistance(ray,range,0);
+            return float4(lerp(shaded+radiance,AtmosphereHaze(ray,sky.rgb),smoothstep(22000,110000,hazeRange)*.72),1);
         }
     """;
     private sealed class Resident : IDisposable
@@ -173,6 +181,8 @@ internal sealed partial class TerrainPass
         internal ID3D11Buffer Origin=null!;
         internal List<PhotoTexture> Images=[];
         internal SceneryGroup[] Groups=[];
+        internal BuildingBatch[]? Batches;
+        internal Vector4 Offset;
         internal bool CastShadow;
         public void Dispose(){
             Vertices?.Dispose();Indices?.Dispose();Origin?.Dispose();
@@ -180,7 +190,9 @@ internal sealed partial class TerrainPass
         }
     }
     private readonly Dictionary<string,Resident> buildings=[];
-    internal HashSet<string> ResidentIds()=>buildings.Keys.ToHashSet();
+    internal HashSet<string> ResidentIds(bool requireBounds)=>requireBounds
+        ? buildings.Where(pair=>pair.Value.Batches!=null).Select(pair=>pair.Key).ToHashSet()
+        : buildings.Keys.ToHashSet();
     internal int BuildingCount=>buildings.Count;
     private ID3D11Buffer terrainIndices=null!;
     private ID3D11VertexShader? buildingVs;
@@ -188,6 +200,7 @@ internal sealed partial class TerrainPass
     internal void Append(SceneryMesh[] parts)=>SetBuildings(surface with{Scenery=parts},true);
     private void SetBuildings(TerrainMesh mesh,bool append=false)
     {
+        InvalidateBackground();
         var required=mesh.Scenery.Select(m=>m.Id).ToHashSet();
         if(!append || mesh.Scenery.Any(m=>m.CastShadow))shadowDirty=true;
         if(!append)foreach(var key in buildings.Keys.Where(k=>!required.Contains(k)).ToArray()){
@@ -216,6 +229,7 @@ internal sealed partial class TerrainPass
                     buildings.Add(m.Id,b);
                 }catch{b.Dispose();throw;}
             }
+            b.Batches ??= m.Batches;
             b.CastShadow=m.CastShadow;
             if(m.SceneLocal){
                 dc.UpdateSubresource(new[]{Vector4.Zero},b.Origin);
@@ -227,6 +241,7 @@ internal sealed partial class TerrainPass
             var p=TileRenderer.Ecef(new(m.Lon,m.Lat,mesh.View.Level),ground);
             double x=p.X-center.X,y=p.Y-center.Y,z=p.Z-center.Z,r=cl*x+sl*y;
             Vector4[] offset=[new((float)(cl*y-sl*x),(float)(cp*z-sp*r),(float)(cp*r+sp*z),ground)];
+            b.Offset=offset[0];
             dc.UpdateSubresource(offset,b.Origin);
         }
     }
@@ -234,12 +249,28 @@ internal sealed partial class TerrainPass
         if(buildings.Count==0)return;
         dc.VSSetShader(shadow?shadowVs!:buildingVs!);
         dc.PSSetShader(shadow?shadowPs:buildingPs);
+        // Shadow casters outside the camera can still affect the visible ground.
+        bool cull = Style.BuildingCulling && !shadow;
+        var view = cull ? new BuildingView(MemoryMarshal.Read<Matrix4x4>(
+            MemoryMarshal.AsBytes(constants.AsSpan())), constants[4].Y, constants[16]) : default;
         foreach(var b in buildings.Values){
             if(shadow && !b.CastShadow)continue;
+            int index=0, first=0, count=0, texture=0;
+            var batches = cull ? b.Batches : null;
+            if (batches != null && !view.Next(batches,b.Offset,ref index,out first,out count,out texture)) continue;
             dc.VSSetShaderResource(5,b.Vertices);
             dc.VSSetConstantBuffer(4,b.Origin);
             dc.PSSetConstantBuffer(4,b.Origin);
             dc.IASetIndexBuffer(b.Indices,Format.R32_UInt,0);
+            if (batches != null)
+            {
+                do
+                {
+                    if (texture >= 0) dc.PSSetShaderResource(6,b.Images[texture].ForFrame(this));
+                    dc.DrawIndexed((uint)count,(uint)first,0);
+                } while (view.Next(batches,b.Offset,ref index,out first,out count,out texture));
+                continue;
+            }
             foreach(var group in b.Groups){
                 if(!shadow && group.Texture>=0)dc.PSSetShaderResource(6,b.Images[group.Texture].ForFrame(this));
                 dc.DrawIndexed((uint)group.Count,(uint)group.First,0);

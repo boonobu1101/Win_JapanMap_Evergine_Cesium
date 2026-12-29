@@ -220,7 +220,7 @@ internal sealed partial class GeoPane : UserControl
         finally{if(detailRequest==request)detailRequest=null;}
     }
 
-    private async void Navigate(TerrainView next)
+    private async void Navigate(TerrainView next, bool trackingFlight = false)
     {
         if (closed) return;
         view = next.Clamp();
@@ -229,13 +229,23 @@ internal sealed partial class GeoPane : UserControl
         if (useEsri && !sessionReady) return;
         queued = true;
         Draw();
-        if (pending != null) return;
+        if (pending != null)
+        {
+            // A completed tour frame takes priority over an older in-flight map load.
+            if (preloadedFrame != null && preloadSource == tiles && preloadView?.Camera == view.Camera)
+                pending.Cancel();
+            return;
+        }
         while (queued && !closed && (!useEsri || sessionReady))
         {
             queued = false;
             using var request = new CancellationTokenSource();
             pending = request;
             var target = view;
+            // TrackFlight only calls Navigate when no request is pending. A
+            // newly queued destination must still consume its prepared frame.
+            bool keepPreload = trackingFlight;
+            trackingFlight = false;
             try
             {
                 if (displayed?.Camera == target.Camera)
@@ -246,11 +256,11 @@ internal sealed partial class GeoPane : UserControl
                     continue;
                 }
                 status.Text = $"取得中 {target.Latitude:F5}, {target.Longitude:F5}  z{target.Level}";
-                var resident = renderer.ResidentScenery();
+                var resident = renderer.ResidentScenery(DesktopApp.Rendering.BuildingCullingEnableBit);
                 var pavement = renderer.CachedPavement;
-                var prepared=preloadSource==tiles && preloadView?.Camera==target.Camera ? preloadedFrame : null;
+                var prepared=!keepPreload && preloadSource==tiles && preloadView?.Camera==target.Camera ? preloadedFrame : null;
                 var detail=prepared!=null?preloadedDetail:null;
-                CancelPreload();
+                if (!keepPreload) CancelPreload();
                 var frame = prepared ?? await Task.Run(() => tiles.LoadAsync(target, request.Token,resident,pavement), request.Token);
                 if (closed || request.IsCancellationRequested) continue;
                 var (east, north) = TerrainExtent.Offset(target, view);

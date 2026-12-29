@@ -20,6 +20,8 @@ internal static class DesktopApp
     internal static int Extra=26;
     internal static bool FineMap=true;
     internal static HanedaScenerySettings Scenery=new();
+    internal static RenderingSettings Rendering=new();
+    internal static string RenderingPath => Path.Combine(Root,"rendering.json");
     internal static string ResolutionPath=>Path.Combine(Root,"display-resolution.json");
     internal static uint RenderWidth=>RenderHeight*16/9;
     internal static string Map = "航空写真";
@@ -42,6 +44,7 @@ internal static class DesktopApp
             }
             // Always start with GSI imagery.
             Map="航空写真";
+            Rendering=RenderingSettings.Load(RenderingPath);
             Scenery=HanedaScenerySettings.Load(Path.Combine(Root,"haneda-scenery.json"));
             var resolution=ResolutionPath;
             if(File.Exists(resolution)){
@@ -233,7 +236,10 @@ internal sealed partial class GeoPreview
             priorityRegionalAirportInterval:tour.MajorAirportPriorityRegionalInterval,
             automaticSelectionIndex:cycle,requiredOrbitTargets:required,zoomSettings:airportCamera?tour:null);
     }
+    // A pending load blocks duplicate visits, but the camera can keep following
+    // the current view until the fade actually starts.
     private CancellationTokenSource? tourTransition;
+    private bool tourCameraLocked;
     private async void NextAirport()
     {
         if(tourTransition!=null)return;
@@ -253,7 +259,9 @@ internal sealed partial class GeoPreview
                     return;
                 }
             }
-            if(tour.FadeOutBeforeCameraChangeEnableBit)await wide.FadeTo(1,tour.FadeSeconds,transition.Token);
+            transition.Token.ThrowIfCancellationRequested();
+            tourCameraLocked=tour.FadeOutBeforeCameraChangeEnableBit;
+            if(tourCameraLocked)await wide.FadeTo(1,tour.FadeSeconds,transition.Token);
             planner.CommitPlanned(shot);
             cycle++;
             var intermission=tour.IntermissionViewpoints.Where(s=>!string.IsNullOrEmpty(s)).ToArray();
@@ -264,7 +272,7 @@ internal sealed partial class GeoPreview
                 nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
             }
             else ShowShot(shot);
-            if(tour.FadeOutBeforeCameraChangeEnableBit)
+            if(tourCameraLocked)
             {
                 await wide.WaitDestination(transition.Token);
                 await wide.FadeTo(0,tour.FadeSeconds,transition.Token);
@@ -272,7 +280,12 @@ internal sealed partial class GeoPreview
             }
         }
         catch(OperationCanceledException){}
-        finally{wide.SetFade(0);tourTransition=null;}
+        finally
+        {
+            if(tourCameraLocked)wide.SetFade(0);
+            tourCameraLocked=false;
+            tourTransition=null;
+        }
     }
     private void Browse()
     {
@@ -309,12 +322,23 @@ internal sealed partial class GeoPreview
         var lodPath=Path.Combine(DesktopApp.Root,"plateau-lod.json");
         var lod=PlateauLodSettings.Load(lodPath);
         lod.PropertyChanged+=(_,_)=>sceneryChanged=true;
-        w.Configure(options,tour,scenery,lod,StartManualPlaneOrbit,StopManualPlaneOrbit);
+        var rendering = RenderingSettings.Load(DesktopApp.RenderingPath);
+        bool renderingChanged = false;
+        void MarkRenderingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change) => renderingChanged = true;
+        rendering.PropertyChanged += MarkRenderingChanged;
+        w.Configure(options,tour,scenery,lod,rendering,StartManualPlaneOrbit,StopManualPlaneOrbit);
         settingsWindow=w;
         w.Closed+=(_,_)=>{
             refresh.Stop();
             vm.Settings.PropertyChanged-=Changed;
             scenery.PropertyChanged-=SceneryChanged;
+            rendering.PropertyChanged -= MarkRenderingChanged;
+            bool needBounds = rendering.BuildingCullingEnableBit && !DesktopApp.Rendering.BuildingCullingEnableBit;
+            if (renderingChanged)
+            {
+                rendering.Save(DesktopApp.RenderingPath);
+                DesktopApp.Rendering = rendering;
+            }
             settingsWindow=null;
             planned=null;
             nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
@@ -331,7 +355,7 @@ internal sealed partial class GeoPreview
                 DesktopApp.Scenery=scenery;
                 if(sceneryChanged)lod.Save(lodPath);
             }
-            if(sceneryChanged || scenery.HighResolution3DMapEnableBit!=DesktopApp.FineMap){
+            if(needBounds || sceneryChanged || scenery.HighResolution3DMapEnableBit!=DesktopApp.FineMap){
                 if(scenery.HighResolution3DMapEnableBit!=DesktopApp.FineMap){
                     DesktopApp.FineMap=scenery.HighResolution3DMapEnableBit;
                     var cfg=System.Text.Json.Nodes.JsonNode.Parse(File.Exists(DesktopApp.ResolutionPath)

@@ -98,7 +98,56 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
         finally{gate.Release();}
     }
 
-    private async Task<(float[] Heights, byte[] Pixels, int MapsMissing, int DemMissing)> LayerAsync(TerrainView view, CancellationToken token,int size=Size)
+    // One producer changes the number of in-flight downloads between tiles.
+    // A lower limit never aborts an active tile or skips any requested imagery.
+    internal static async Task ForEachTileAsync<T>(IEnumerable<T> tiles, PreloadBudget? budget,
+        CancellationToken token, Func<T,CancellationToken,ValueTask> load)
+    {
+        if (budget == null)
+        {
+            await Parallel.ForEachAsync(tiles, new ParallelOptions { MaxDegreeOfParallelism=3, CancellationToken=token }, load);
+            return;
+        }
+
+        var active = new List<Task>(3);
+        using var batch = CancellationTokenSource.CreateLinkedTokenSource(token);
+        try
+        {
+            foreach (var tile in tiles)
+            {
+                token.ThrowIfCancellationRequested();
+                var policy = budget.Sample();
+                if (active.Count >= policy.Loads)
+                {
+                    // Pace bursts, not each individual download. Reap every
+                    // completed request so the whole budget can be reused.
+                    await Task.Delay(policy.DelayMs,token);
+                    do
+                    {
+                        await Task.WhenAny(active);
+                        for (int i=active.Count-1; i>=0; --i)
+                        {
+                            if (!active[i].IsCompleted) continue;
+                            await active[i];
+                            active.RemoveAt(i);
+                        }
+                    } while (active.Count >= policy.Loads);
+                }
+                active.Add(load(tile,batch.Token).AsTask());
+            }
+            await Task.WhenAll(active);
+        }
+        catch
+        {
+            batch.Cancel();
+            // Wait for all writers before releasing the terrain gate.
+            try { await Task.WhenAll(active); } catch { /* preserve the initial error */ }
+            throw;
+        }
+    }
+
+    private async Task<(float[] Heights, byte[] Pixels, int MapsMissing, int DemMissing)> LayerAsync(
+        TerrainView view, CancellationToken token,int size=Size, PreloadBudget? budget=null)
     {
         var (left, top) = view.Origin();
         left-=(size-Size)/2;top-=(size-Size)/2;
@@ -113,7 +162,7 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
                      from y in Enumerable.Range(top >> 8, size/256+1)
                      where y >= 0 && y < (1 << view.Level) && x*256 < left+size && y*256 < top+size select (x,y)).ToArray();
         int maps = 0, dems = 0;
-        await Parallel.ForEachAsync(tiles, new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = token },
+        await ForEachTileAsync(tiles, budget, token,
             async (xy, ct) =>
             {
                 var (x, y) = xy;
@@ -133,19 +182,19 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
         return (heights, pixels, maps, dems);
     }
 
-    public async Task<(TerrainMesh Mesh, byte[] Pixels, int MapsMissing, int DemMissing)> LoadAsync(TerrainView view, CancellationToken token,IReadOnlySet<string>? resident=null, PavementLayer? cachedPavement=null)
+    public async Task<(TerrainMesh Mesh, byte[] Pixels, int MapsMissing, int DemMissing)> LoadAsync(TerrainView view, CancellationToken token,IReadOnlySet<string>? resident=null, PavementLayer? cachedPavement=null, PreloadBudget? budget=null)
     {
         await gate.WaitAsync(token);
         try
         {
             var parent = view with { Zoom = TerrainExtent.ParentLevel(view.Level) };
-            var near = await LayerAsync(view, token);
+            var near = await LayerAsync(view, token,budget:budget);
             var middle = view with { Zoom = TerrainExtent.MiddleLevel(view.Level) };
             int middleSize=TerrainExtent.MiddleSize(view.Level);
-            var mid = await LayerAsync(middle,token,middleSize);
+            var mid = await LayerAsync(middle,token,middleSize,budget);
             bool extend=parent.Level!=middle.Level;
             int farSize=TerrainExtent.ParentSize(view.Level);
-            var far = extend ? await LayerAsync(parent,token,farSize) : mid;
+            var far = extend ? await LayerAsync(parent,token,farSize,budget) : mid;
             var (mx,my)=middle.Origin();
             mx-=(middleSize-Size)/2;my-=(middleSize-Size)/2;
             int middleShift=view.Level-middle.Level;
@@ -191,6 +240,12 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
             {
                 mesh = mesh with { Emission = GeoNightAtlas.Build(view, token), Lamps=GeoNightAtlas.Lamps(view,token,out var bases), LampGround=bases };
                 mesh = AirportAssets.Attach(mesh, DesktopApp.Scenery, token, resident, cachedPavement);
+                if (DesktopApp.Rendering.BuildingCullingEnableBit)
+                    for (int i=0; i<mesh.Scenery.Length; ++i)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        mesh.Scenery[i] = mesh.Scenery[i].WithVisibilityBounds();
+                    }
             }
             return (mesh, pixels,
                 near.MapsMissing + far.MapsMissing + (extend?mid.MapsMissing:0), near.DemMissing + far.DemMissing + (extend?mid.DemMissing:0));
@@ -199,7 +254,7 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
     }
 
     // Refine the inner ~8 km at Haneda. Do not request DEM above its native zoom.
-    internal async Task<(byte[] Data,int X,int Y,int Loaded)> Detail(TerrainView view,CancellationToken ct)
+    internal async Task<(byte[] Data,int X,int Y,int Loaded)> Detail(TerrainView view,CancellationToken ct,PreloadBudget? budget=null)
     {
         const int size=2048;
         var current=session;
@@ -208,7 +263,7 @@ internal sealed class GeoTiles(bool photo, HttpMessageHandler? handler = null) :
         int y0=((top+384)*4+128)/256-4;
         var rgba=new byte[size*size*4];
         int loaded=0;
-        await Parallel.ForEachAsync(Enumerable.Range(0,64),new ParallelOptions{MaxDegreeOfParallelism=3,CancellationToken=ct},async (i,token)=>{
+        await ForEachTileAsync(Enumerable.Range(0,64),budget,ct,async (i,token)=>{
             int x=i%8,y=i/8;
             string key=$"{view.Level+2}/{x0+x}/{y0+y}";
             byte[]? image;

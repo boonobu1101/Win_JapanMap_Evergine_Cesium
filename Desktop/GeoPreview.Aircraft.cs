@@ -107,7 +107,7 @@ internal sealed partial class GeoPane
         {
             int flash = FlightLighting.Flashes(now);
             bool ambient = renderer.ApproachActive && now-lastApproachFrame>=.045 || renderer.Lights > 0 && flash != lastFlash ||
-                (renderer.Style.Night || renderer.Style.Auto) && now-lastSolarDraw >= 30;
+                (renderer.Style.Night || renderer.Style.Auto || renderer.Style.Atmosphere) && now-lastSolarDraw >= 30;
             if ((orbitActive || drawPending || ambient) && displayed != null)
             {
                 long builds = renderer.AircraftBatchBuilds;
@@ -133,7 +133,7 @@ internal sealed partial class GeoPane
                     aircraftStatus.Text = $"航空機　受信 {sourceCount}　モデル対象 {modelCount}　描画要求 {renderer.AircraftInstances}　ラベル {renderer.Labels}　航跡区間 {renderer.Segments}　灯火 {renderer.Lights}";
                 }
             }
-            if (BeforeOrbitFrame == null && !converting && nextAircraft == null && !drawPending && renderer.Lights == 0 && !renderer.Style.Night && !renderer.Style.Auto) StopAircraftFrames();
+            if (BeforeOrbitFrame == null && !converting && nextAircraft == null && !drawPending && renderer.Lights == 0 && !renderer.Style.Night && !renderer.Style.Auto && !renderer.Style.Atmosphere) StopAircraftFrames();
         }
         catch (Exception ex)
         {

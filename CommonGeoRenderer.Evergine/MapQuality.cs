@@ -1,5 +1,6 @@
 using System.Numerics;
 using Vortice.D3DCompiler;
+using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 
@@ -15,10 +16,42 @@ internal sealed partial class TerrainPass
     private ID3D11PixelShader? resolvePs;
     private int qualityPercent;
     private bool MapQualityEnabled => qualityPercent != 0;
+    // An unbound state is the standard D3D11 less-than depth test.
+    private ID3D11DepthStencilState? reverseWrite;
+    private ID3D11DepthStencilState? SceneWriteDepth => !MapQualityEnabled ? null :
+        reverseWrite ??= Keep(device.CreateDepthStencilState(new DepthStencilDescription {
+            DepthEnable = true, DepthWriteMask = DepthWriteMask.All, DepthFunc = ComparisonFunction.Greater
+        }));
+
+    private readonly record struct DepthPair(ID3D11DepthStencilState Forward, ID3D11DepthStencilState Reverse);
+    private ID3D11DepthStencilState SelectDepth(DepthPair pair) => MapQualityEnabled ? pair.Reverse : pair.Forward;
+
+    private DepthPair CreateReadDepth(DepthStencilDescription desc)
+    {
+        var forward = Keep(device.CreateDepthStencilState(desc));
+        desc.DepthFunc = desc.DepthFunc == ComparisonFunction.Less ? ComparisonFunction.Greater : ComparisonFunction.GreaterEqual;
+        return new(forward, Keep(device.CreateDepthStencilState(desc)));
+    }
+
     private uint SceneWidth => supersampled?.Width ?? size;
     private uint SceneHeight => supersampled?.Height ?? height;
     private ID3D11RenderTargetView target => supersampled?.Target ?? nativeTarget;
     private ID3D11DepthStencilView depth => supersampled?.Depth ?? nativeDepth!;
+
+    private ID3D11Texture2D? nativeDepthTexture;
+    private ID3D11ShaderResourceView? nativeDepthRead;
+    private ID3D11Texture2D sceneDepthTexture => supersampled?.DepthTexture ?? nativeDepthTexture!;
+    private ID3D11ShaderResourceView sceneDepthRead => supersampled?.DepthRead ?? nativeDepthRead!;
+
+    private static ID3D11Texture2D CreateSceneDepth(ID3D11Device device, uint w, uint h) =>
+        device.CreateTexture2D(new Texture2DDescription(Format.R32G8X24_Typeless,
+            w, h, 1, 1, BindFlags.DepthStencil | BindFlags.ShaderResource));
+    private static ID3D11DepthStencilView CreateDepthTarget(ID3D11Device device, ID3D11Texture2D source) =>
+        device.CreateDepthStencilView(source, new DepthStencilViewDescription(
+            DepthStencilViewDimension.Texture2D, Format.D32_Float_S8X24_UInt));
+    private static ID3D11ShaderResourceView CreateDepthReader(ID3D11Device device, ID3D11Texture2D source) =>
+        device.CreateShaderResourceView(source, new ShaderResourceViewDescription(
+            ShaderResourceViewDimension.Texture2D, Format.R32_Float_X8X24_Typeless, 0, 1));
 
     private sealed class SupersampledScene : IDisposable
     {
@@ -26,7 +59,7 @@ internal sealed partial class TerrainPass
         internal readonly ID3D11Texture2D Color, DepthTexture;
         internal readonly ID3D11RenderTargetView Target;
         internal readonly ID3D11DepthStencilView Depth;
-        internal readonly ID3D11ShaderResourceView Source;
+        internal readonly ID3D11ShaderResourceView Source, DepthRead;
 
         internal SupersampledScene(ID3D11Device device, uint w, uint h)
         {
@@ -38,15 +71,16 @@ internal sealed partial class TerrainPass
                     w, h, 1, 1, BindFlags.RenderTarget | BindFlags.ShaderResource));
                 Target = device.CreateRenderTargetView(Color);
                 Source = device.CreateShaderResourceView(Color);
-                DepthTexture = device.CreateTexture2D(new Texture2DDescription(Format.D32_Float_S8X24_UInt,
-                    w, h, 1, 1, BindFlags.DepthStencil));
-                Depth = device.CreateDepthStencilView(DepthTexture);
+                DepthTexture = CreateSceneDepth(device, w, h);
+                Depth = CreateDepthTarget(device, DepthTexture);
+                DepthRead = CreateDepthReader(device, DepthTexture);
             }
             catch { Dispose(); throw; }
         }
 
         public void Dispose()
         {
+            DepthRead?.Dispose();
             Depth?.Dispose();
             DepthTexture?.Dispose();
             Source?.Dispose();
@@ -81,11 +115,16 @@ internal sealed partial class TerrainPass
         int requested = verify ? 0 : SceneQuality(Style.MapQualityPercent, size, height);
         if (requested != qualityPercent)
         {
+            ReleaseBackground();
             ReleaseSceneQuality();
             if (requested != 0)
             {
                 if (requested > 100)
                 {
+                    nativeDepthRead?.Dispose();
+                    nativeDepthRead = null;
+                    nativeDepthTexture?.Dispose();
+                    nativeDepthTexture = null;
                     nativeDepth?.Dispose();
                     nativeDepth = null;
                     supersampled = new SupersampledScene(device, ScaledSize(size, requested), ScaledSize(height, requested));
@@ -98,9 +137,9 @@ internal sealed partial class TerrainPass
         }
         if (supersampled == null && nativeDepth == null)
         {
-            using var z = device.CreateTexture2D(new Texture2DDescription(Format.D32_Float_S8X24_UInt,
-                size, height, 1, 1, BindFlags.DepthStencil));
-            nativeDepth = device.CreateDepthStencilView(z);
+            nativeDepthTexture = CreateSceneDepth(device, size, height);
+            nativeDepth = CreateDepthTarget(device, nativeDepthTexture);
+            nativeDepthRead = CreateDepthReader(device, nativeDepthTexture);
         }
         // D3D11 reads an unbound constant buffer as zero when filtering is off.
         dc.PSSetConstantBuffer(9, qualityBuffer!);

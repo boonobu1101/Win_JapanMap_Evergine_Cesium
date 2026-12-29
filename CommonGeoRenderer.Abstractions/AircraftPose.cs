@@ -2,14 +2,42 @@ using System.Numerics;
 
 namespace CommonGeoRenderer;
 
-// Model axes: X right, Y up, Z nose. W indexes the seven profile colours.
-public sealed record AircraftGeometry(Vector4[] Triangles, float Length, float Bottom);
+// All instances in one scene share the same BGRA atlas. The offset is in texels.
+public sealed record AircraftPaintAtlas(byte[] Pixels, int Width, int Height)
+{
+    // A file-backed atlas has no resident pixel array. Keep in-memory sources
+    // available to callers that supply their own pixels.
+    public string? BgraPath { get; private init; }
+    public static AircraftPaintAtlas FromBgraFile(string path, int width, int height) =>
+        new([], width, height) { BgraPath = path };
+}
+public sealed record AircraftLivery(AircraftPaintAtlas Atlas, Vector2 Offset);
+
+// Model axes: X right, Y up, Z nose. W indexes the seven profile colours or 7 for fan metal.
+public sealed record AircraftGeometry(Vector4[] Triangles, float Length, float Bottom)
+{
+    // Optional per-vertex coordinates relative to the aircraft's livery tile.
+    // Zero denotes an untextured surface (windows, lights, engines, etc.).
+    public Vector2[]? PaintTexels { get; init; }
+    // Starboard navigation light in model axes, as a fraction of fuselage length.
+    public Vector3? WingLampRatio { get; init; }
+    // Starboard leading edge and nose-gear lens in the same coordinate system.
+    public Vector3? LandingLampRatio { get; init; }
+    public Vector3? TaxiLampRatio { get; init; }
+    // Triangle-list offsets for cabin glazing only. The cockpit and intakes stay dark.
+    public (int Start, int End, int Stride) CabinWindows { get; init; }
+}
+
+public enum AircraftForwardLight { Off, Taxi, Landing }
 
 public readonly record struct AircraftPose(string Key, double Longitude, double Latitude,
     double HeightMetres, double TrackDegrees, bool Ground, AircraftGeometry Model, Vector4[] Palette)
 {
+    public AircraftLivery? Livery { get; init; }
+    public double? GroundOffset {get;init;}
     public double? RunwayMetres {get;init;}
     public AircraftDecoration? Decoration { get; init; }
+    public AircraftForwardLight ForwardLight { get; init; }
     public Vector2 Forward
     {
         get

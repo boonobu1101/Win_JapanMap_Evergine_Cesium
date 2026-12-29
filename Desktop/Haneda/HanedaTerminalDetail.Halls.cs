@@ -23,9 +23,9 @@ internal static partial class HanedaTerminalDetail
 
             // T2: staggered north pier and three-storey link. The raised top
             // pane strip on the apron side represents the photovoltaic glass.
-            Gallery(new(765, 102), new(765, 396), 24, 16.4f, timber: false);
-            Gallery(new(765, 392), new(743, 469), 22, 16.4f, timber: false);
-            Gallery(new(743, 462), new(743, 639), 24, 16.4f, timber: false);
+            Gallery(new(765, 102), new(765, 396), 24, 16.4f, timber: false, trimOverhang: .02f);
+            Gallery(new(765, 392), new(743, 469), 22, 16.4f, timber: false, trimOverhang: .02f);
+            Gallery(new(743, 462), new(743, 639), 24, 16.4f, timber: false, trimOverhang: .02f);
             var link = Vector2.Normalize(new Vector2(-22, 77));
             for (int i = 0; i < 8; ++i)
             {
@@ -90,13 +90,17 @@ internal static partial class HanedaTerminalDetail
             InternationalHall();
         }
 
-        private void Gallery(Vector2 a, Vector2 b, float width, float roof, bool timber)
+        private void Gallery(Vector2 a, Vector2 b, float width, float roof, bool timber, float trimOverhang = 0)
         {
-            var side = Left(Vector2.Normalize(b - a));
+            var direction = Vector2.Normalize(b - a);
+            var side = Left(direction);
             var edge = side * (width / 2 + .05f);
             int bays = (int)MathF.Round(Vector2.Distance(a, b) / 4.5f);
             Strip(a, b, width, 5.32f, roof - 5.32f, Ink);
-            Strip(a, b, width + .95f, 5.3f, .79f, Pearl);
+            // Keep the light fascia end caps clear of the dark wall ends.
+            // Their planes otherwise coincide even with reversed depth.
+            var overhang = direction * trimOverhang;
+            Strip(a - overhang, b + overhang, width + .95f, 5.3f, .79f, Pearl);
             Strip(a, b, width + 2.3f, roof, .42f, 0xa9b0af);
             for (int i = 0; i < bays; ++i)
             {

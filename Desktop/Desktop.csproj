@@ -21,5 +21,20 @@
 <Content Include="Map/place-labels/*" Link="JapanMap/place-labels/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
 <Content Include="Map/scenery/haneda-detail/*" Link="JapanMap/scenery/haneda-detail/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
 <Content Include="Map/local-city/*" Link="JapanMap/local-city/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+<Content Include="Assets/airline-paint.png" CopyToOutputDirectory="PreserveNewest"/>
 </ItemGroup>
+  <!-- Keep the uncompressed upload file in obj. It is mapped only for the duration
+       of a texture upload, including when an airport view or device is recreated. -->
+  <Target Name="ExpandAirlinePaint" BeforeTargets="AssignTargetPaths"
+          Inputs="Assets\airline-paint.png;..\tools\liveries\Expand-AirlinePaint.ps1"
+          Outputs="$(IntermediateOutputPath)airline-paint.bgra">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+          Command="powershell.exe -NoProfile -NonInteractive -File &quot;..\tools\liveries\Expand-AirlinePaint.ps1&quot; -Source &quot;Assets\airline-paint.png&quot; -Destination &quot;$(IntermediateOutputPath)airline-paint.bgra&quot;" />
+    <ItemGroup>
+      <Content Include="$(IntermediateOutputPath)airline-paint.bgra" Link="Assets\airline-paint.bgra"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <FileWrites Include="$(IntermediateOutputPath)airline-paint.bgra" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -11,7 +11,7 @@ using Win_JapanMap;
 using Win_JapanMap.Aircraft;
 using Win_JapanMap.Settings;
 
-internal static class Program
+internal static partial class Program
 {
     private static void Check(bool result, string name)
     {
@@ -26,6 +26,8 @@ internal static class Program
         {
             TestSettings(folder.FullName);
             TestLayers();
+            TestPreloadAsync().GetAwaiter().GetResult();
+            TestAircraft();
         }
         finally { folder.Delete(recursive: true); }
     }
@@ -40,7 +42,9 @@ internal static class Program
         var vm = new MainViewModel(Dispatcher.CurrentDispatcher, Path.Combine(directory, "settings.json"));
         var window = new SettingsWindow(vm);
         var aircraft = new AircraftDisplayOptions();
-        window.Configure(aircraft,new(),settings,new(),(_,_,_,_,_)=>{},()=>{});
+        var rendering = RenderingSettings.Load(Path.Combine(directory,"rendering.json"));
+        window.Configure(aircraft,new(),settings,new(),rendering,(_,_,_,_,_)=>{},()=>{});
+        TestRenderingOptions(window, rendering, directory);
         var page = window.Tabs.Items.OfType<TabItem>().Single(i => i.Header as string == "高精細3D");
         var panel = (StackPanel)((ScrollViewer)page.Content).Content;
         var flags = panel.Children.OfType<CheckBox>().ToDictionary(
@@ -65,6 +69,7 @@ internal static class Program
         }
         DesktopApp.Scenery.MapQualityEnableBit = false;
         Check(GeoAircraftAdapter.Style(aircraft,vm.Settings).MapQualityPercent == 0, "Quality disabled");
+        DesktopApp.Scenery = new();
         window.Close();
         Console.WriteLine("PASS WPF bindings, legacy defaults, independent flags and four SSAA levels");
     }
@@ -111,6 +116,8 @@ internal static class Program
         options.EnableBit = false;
         var independent = AirportAssets.Attach(mesh,options,default);
         Check(independent.Pavement != null && independent.Scenery.Any(p=>p.Id.Contains("haneda-terminals.glb")), "Independent layers");
+        TestGalleryEnds(independent, options.DoubleHeightEnableBit);
+        TestRendering(renderer,independent,pixels);
         foreach (var away in new[] { new TerrainView(140.39,35.77,14), new(135.24,34.43,14), new(139.78,35.55,8) })
         {
             var other = AirportAssets.Attach(mesh with { View=away },options,default);

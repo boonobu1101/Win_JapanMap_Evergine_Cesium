@@ -25,6 +25,98 @@ internal sealed partial class TerrainPass
     private Vector2 sunDirection;
     private TerrainView lastView;
 
+    private AtmosphereState solarAtmosphere;
+    private float skyBrightness;
+    private bool worldAtmosphere;
+    private bool drawSky;
+
+    internal const int AtmosphereRegister = 6;
+    internal const int AtmosphereVectorCount = 13;
+    private readonly Vector4[] atmosphereConstants = new Vector4[AtmosphereVectorCount];
+    private ID3D11Buffer? atmosphereBuffer;
+    private (Matrix4x4 Matrix, Vector3 Eye)? atmosphereCamera;
+    private (Vector3 Forward, Vector3 Right, Vector3 Up) atmosphereRay;
+    private Vector4 localHorizon;
+    private float atmosphericHeight, atmosphericDensity, mieDensity, hazeRangeScale;
+    private float daylight, hazeIllumination, directExposure, refractionAtSeaLevel;
+
+    private void BindAtmosphere(Matrix4x4 matrix, Vector3 eye)
+    {
+        // Unbound D3D11 constant buffers read as zero. Keep the legacy lighting
+        // path and skip all atmosphere resources unless this feature is enabled.
+        drawSky = Style.Atmosphere;
+        if (!drawSky)
+        {
+            if (atmosphereBuffer is not null)
+            {
+                dc.VSSetConstantBuffer(AtmosphereRegister, null!);
+                dc.PSSetConstantBuffer(AtmosphereRegister, null!);
+            }
+            return;
+        }
+        if (atmosphereCamera != (matrix, eye))
+        {
+            atmosphereCamera = (matrix, eye);
+            var right = new Vector3(matrix.M11, matrix.M21, matrix.M31);
+            var up = new Vector3(matrix.M12, matrix.M22, matrix.M32);
+            var forward = new Vector3(matrix.M14, matrix.M24, matrix.M34);
+            if (forward.LengthSquared() < 1e-8f)
+                atmosphereRay = (Vector3.Normalize(Vector3.Cross(up, right)), Vector3.Zero, Vector3.Zero);
+            else
+                atmosphereRay = (forward, right / right.LengthSquared(), up / up.LengthSquared());
+
+            // The mesh origin is tangent to the Earth. Recover the radial height and
+            // local vertical even when the camera has moved well away from that origin.
+            const float radius = AtmosphereState.PlanetRadiusMetres;
+            var relative = eye + new Vector3(0, 0, radius);
+            var radialUp = Vector3.Normalize(relative);
+            float lateralCorrection = (eye.X * eye.X + eye.Y * eye.Y) / (relative.Length() + relative.Z);
+            atmosphericHeight = Math.Max(0, eye.Z + lateralCorrection);
+            atmosphericDensity = MathF.Exp(-atmosphericHeight / AtmosphereState.RayleighScaleHeightMetres);
+            mieDensity = MathF.Exp(-atmosphericHeight / AtmosphereState.MieScaleHeightMetres);
+            hazeRangeScale = float.Lerp(.23f, 1, MathF.Sqrt(atmosphericDensity));
+            float horizonSine = -MathF.Sqrt(atmosphericHeight * (2 * radius + atmosphericHeight)) / (radius + atmosphericHeight);
+            localHorizon = new(radialUp, horizonSine);
+        }
+
+        var cameraUp = new Vector3(localHorizon.X, localHorizon.Y, localHorizon.Z);
+        bool sunVisible = worldAtmosphere &&
+            Vector3.Dot(solarAtmosphere.SunDirection, cameraUp) > localHorizon.W - .07f;
+        // Apply the near-horizon component of standard astronomical refraction.
+        var apparent = sunVisible
+            ? new Vector4(Vector3.Normalize(solarAtmosphere.SunDirection + cameraUp * (refractionAtSeaLevel * atmosphericDensity)),
+                Math.Max(.00005f, 1.2f * atmosphereRay.Up.Length() / height))
+            : Vector4.Zero;
+        Span<Vector4> next = stackalloc Vector4[AtmosphereVectorCount]
+        {
+            new(solarAtmosphere.SunDirection, solarAtmosphere.SunElevationDegrees),
+            new(solarAtmosphere.Sunlight, daylight),
+            new(solarAtmosphere.AmbientLight, worldAtmosphere ? 1 : 0),
+            new(solarAtmosphere.RayleighScattering, solarAtmosphere.MieScattering),
+            new(solarAtmosphere.MieAnisotropy, atmosphericHeight, atmosphericDensity, solarAtmosphere.Twilight),
+            new(Style.Sky, worldAtmosphere ? 1 : 0),
+            localHorizon,
+            new(atmosphereRay.Forward, 1),
+            new(atmosphereRay.Right, sunVisible ? 1 : 0),
+            new(atmosphereRay.Up, 1f / SceneWidth),
+            new(1f / SceneHeight, skyBrightness, solarAtmosphere.SunAzimuthDegrees, 0),
+            apparent,
+            new(mieDensity, hazeIllumination, hazeRangeScale, directExposure)
+        };
+        if (atmosphereBuffer is null)
+        {
+            next.CopyTo(atmosphereConstants);
+            atmosphereBuffer = Keep(device.CreateBuffer(atmosphereConstants, BindFlags.ConstantBuffer));
+        }
+        else if (!next.SequenceEqual(atmosphereConstants))
+        {
+            next.CopyTo(atmosphereConstants);
+            dc.UpdateSubresource(atmosphereConstants, atmosphereBuffer);
+        }
+        dc.VSSetConstantBuffer(AtmosphereRegister, atmosphereBuffer);
+        dc.PSSetConstantBuffer(AtmosphereRegister, atmosphereBuffer);
+    }
+
     private void UpdateEmission(TerrainMesh mesh)
     {
         UploadGround(mesh.Lamps,mesh.LampGround);
@@ -48,21 +140,34 @@ internal sealed partial class TerrainPass
             dirtyAircraft = true;
         }
         var v = surface.View;
-        if (lastView != v || Math.Abs((time-lastSolar).TotalSeconds) >= 30)
+        if (lastView != v || Math.Abs((time-lastSolar).TotalSeconds) >= 30
+            || (style.Atmosphere && !solarAtmosphere.Enabled))
         {
             lastSolar = time;
             lastView = v;
             (elevation,sunDirection)=FlightLighting.Sun(time,v.Latitude,v.Longitude);
+            solarAtmosphere = default;
+            if (style.Atmosphere)
+            {
+                solarAtmosphere = AtmosphereState.FromSun(elevation, sunDirection, 0, Vector3.Zero, true);
+                daylight = FlightLighting.Smooth((elevation + 10) / 20);
+                // Manual background brightness still scales the airlight of a naturally dark sky.
+                hazeIllumination = float.Lerp(.10f, 1, Math.Max(daylight, .45f * solarAtmosphere.Twilight));
+                directExposure = FlightLighting.Smooth((elevation + 2) / 3);
+                refractionAtSeaLevel = .57f * MathF.PI / 180 * (1 - FlightLighting.Smooth(elevation / 5));
+            }
             shadowDirty=true;
         }
         bool force = style.Night && style.ForceNight;
+        // Forced night keeps the configured night sky gradient without a daytime sun.
+        worldAtmosphere = style.Atmosphere && !force;
         float sun = force ? 0 : FlightLighting.Smooth((elevation+6)/26);
         float night = !style.Night ? 0 : force ? 1 : FlightLighting.Smooth((-.83-elevation)/5.17);
-        float sky = force || style.Auto ? float.Lerp(style.NightSky,style.DaySky,sun) : style.Brightness;
+        skyBrightness = force || style.Auto ? float.Lerp(style.NightSky,style.DaySky,sun) : style.Brightness;
         float gain = force || style.Auto ? float.Lerp(Math.Min(style.Gain,style.MinGain),style.Gain,sun) : style.Gain;
         constants[15].Y=style.BuildingWindows?1:0;
         constants[14] = new(sunDirection.X, sunDirection.Y, (float)Math.Max(.05,Math.Sin(elevation*Math.PI/180)),float.Lerp(.25f,1f,sun));
-        constants[5] = new(Vector3.Clamp(style.Sky*sky,Vector3.Zero,Vector3.One),night);
+        constants[5] = new(Vector3.Clamp(style.Sky*skyBrightness,Vector3.Zero,Vector3.One),night);
         constants[6] = new(gain, style.Contrast,style.Saturation,1/Math.Max(.05f,style.Gamma));
         constants[7] = new(style.Darkness,style.City,style.Airport,style.Dimming);
         constants[8] = new(style.CitySpread,style.AirportSpread,FlightLighting.Flashes(seconds),size);

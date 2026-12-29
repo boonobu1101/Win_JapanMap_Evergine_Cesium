@@ -1,0 +1,192 @@
+using System.Numerics;
+using CommonGeoRenderer;
+
+namespace Win_JapanMap.Aircraft;
+
+public static partial class AircraftMeshFactory
+{
+    internal static partial class Detail
+    {
+        // Approximate dimensions in metres, rounded from the landing gear footprints in
+        // the airport planning manuals. Stations follow the wings of our representative meshes.
+        private readonly record struct GearFootprint(float Track, float MainDiameter, float NoseDiameter,
+            float TwinSpacing, int Axles = 1, float AxlePitch = 0);
+
+        private static readonly Dictionary<string, GearFootprint> GearFootprints = new(StringComparer.OrdinalIgnoreCase)
+        {
+            // The neutral FR24 airliner is between a 767 and an A330 in size.
+            [AircraftType3DModelResolver.GenericAirlinerShapeKey] = new(9.8f, 1.25f, .98f, 1.25f, 2, 1.65f),
+            ["b737-800"]    = new(5.72f, 1.13f, .69f, .86f),
+            ["b737-max8"]   = new(5.72f, 1.13f, .69f, .86f),
+            ["a320ceo"]     = new(7.59f, 1.17f, .76f, .93f),
+            ["a320neo"]     = new(7.59f, 1.17f, .76f, .93f),
+            ["a321ceo"]     = new(7.59f, 1.27f, .76f, .93f),
+            ["a321neo"]     = new(7.59f, 1.27f, .76f, .93f),
+            ["e190"]        = new(6.73f, 1.07f, .69f, .87f),
+            ["global-6000"] = new(4.06f, .97f, .53f, .72f),
+            ["b767-300er"]  = new(9.30f, 1.17f, .94f, 1.14f, 2, 1.42f),
+            ["a330-300"]    = new(10.68f, 1.40f, 1.05f, 1.40f, 2, 1.98f),
+            ["a350-900"]    = new(10.60f, 1.40f, 1.05f, 1.74f, 2, 2.04f),
+            ["b777-300er"]  = new(10.97f, 1.32f, 1.09f, 1.40f, 3, 1.46f),
+            ["b787-8"]      = new(9.80f, 1.27f, 1.02f, 1.30f, 2, 1.46f),
+            ["b787-9"]      = new(9.80f, 1.37f, 1.02f, 1.52f, 2, 1.51f),
+            ["b787-10"]     = new(9.80f, 1.37f, 1.02f, 1.52f, 2, 1.51f)
+        };
+
+        private static AircraftGeometry BuildLandingGear(AircraftGeometry model, AircraftShapeProfile shape,
+            GearFootprint gear)
+        {
+            const int metal = 1, lens = 4, rubber = 5, fanMetal = 7;
+            const float noseStation = .385f;
+            var lamp = new Vector3(0, -.022f, .389f);
+            var scale = model.Length / shape.Length;
+            var added = new List<Vector4>(3800);
+
+            // The original lowest point is usually a nacelle. Leave clearance there and below
+            // the nose lamp even on the smaller rear-engined model. All tires meet one plane.
+            float ground = Math.Min(model.Bottom / scale - shape.Diameter * .095f,
+                lamp.Y * shape.Length - 1.18f * gear.NoseDiameter);
+            float noseZ = noseStation * shape.Length;
+            var nose = new Vector3(0, ground + gear.NoseDiameter * .475f, noseZ);
+            var noseTop = new Vector3(0, shape.Diameter * .13f, noseZ);
+            Axle(nose, gear.NoseDiameter, gear.NoseDiameter * .68f);
+            Strut(nose, noseTop, gear.NoseDiameter);
+            Tube(new(0, lamp.Y * shape.Length, noseZ), lamp * shape.Length,
+                gear.NoseDiameter * .15f, gear.NoseDiameter * .12f, true);
+
+            float halfTrack = gear.Track * .5f;
+            float root = shape.Diameter * .38f;
+            float t = (halfTrack - root) / (shape.Span * .5f - root);
+            float wingY = shape.Diameter * (shape.RearEngines ? .102f : .108f) + WingRise(t, shape.Length, shape.Wingtip);
+            float mainZ = Lerp(Lerp(shape.WingRootTrail, shape.WingTipTrail, t),
+                Lerp(shape.WingRootLead, shape.WingTipLead, t), .33f);
+            float mainY = ground + gear.MainDiameter * .475f;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Brace(nose, noseTop, new(side * root * .48f, noseTop.Y, noseZ - shape.Diameter * .47f), gear.NoseDiameter);
+                var pivot = new Vector3(side * halfTrack, mainY, mainZ);
+                var top = new Vector3(pivot.X, wingY, mainZ);
+                Strut(pivot, top, gear.MainDiameter);
+                Brace(pivot, top, new(side * root, wingY, mainZ + shape.Diameter * .24f), gear.MainDiameter);
+                var span = Vector3.UnitZ * ((gear.Axles - 1) * gear.AxlePitch * .5f);
+                if (gear.Axles > 1)
+                    Tube(pivot - span, pivot + span, gear.MainDiameter * .13f, gear.MainDiameter * .13f);
+                for (int i = 0; i < gear.Axles; i++)
+                    Axle(pivot - span + Vector3.UnitZ * (gear.AxlePitch * i), gear.MainDiameter, gear.TwinSpacing);
+                Fan(side);
+            }
+
+            var vertices = new Vector4[model.Triangles.Length + added.Count];
+            model.Triangles.CopyTo(vertices, 0);
+            added.CopyTo(vertices, model.Triangles.Length);
+            // Zero texel addresses on the new vertices select the palette, never the livery.
+            var texels = new Vector2[vertices.Length];
+            model.PaintTexels!.CopyTo(texels, 0);
+            return model with { Triangles = vertices, PaintTexels = texels, Bottom = ground * scale, TaxiLampRatio = lamp };
+
+            void Triangle(Vector3 a, Vector3 b, Vector3 c, int colour)
+            {
+                added.Add(new(a * scale, colour));
+                added.Add(new(b * scale, colour));
+                added.Add(new(c * scale, colour));
+            }
+
+            void Strip(Vector3 a, Vector3 b, Vector3 c, Vector3 d, int colour)
+            {
+                Triangle(a, b, c, colour);
+                Triangle(a, c, d, colour);
+            }
+
+            void Fan(int side)
+            {
+                // Match AddNacellePair's recessed black face at 0.34 engine lengths.
+                // Twist each static blade between spinner and lip to catch the light.
+                const float pitch = MathF.Tau / 18;
+                float span = (shape.EngineLateral - root) / (shape.Span * .5f - root);
+                float cy = shape.RearEngines ? shape.Diameter * 1.02f * .59f :
+                    shape.Diameter * .108f + WingRise(span, shape.Length, shape.Wingtip) - 1.42f * shape.EngineRadius;
+                var center = new Vector3(side * shape.EngineLateral, cy, shape.EngineLongitudinal + shape.EngineLength * .34f);
+                for (int i = 0; i < 18; i++)
+                {
+                    Strip(Point(.154f, i, .012f), Point(.755f, i + .45f, .082f),
+                        Point(.755f, i + 1.04f, .018f), Point(.154f, i + .74f, .028f), fanMetal);
+                }
+
+                Vector3 Point(float radius, float phase, float depth)
+                {
+                    var (sin, cos) = MathF.SinCos(phase * pitch);
+                    float y = radius * sin;
+                    if (shape.Wingtip == WingtipStyle.Blended && y < -.57f)
+                        y = -.57f + (y + .57f) * .58f;
+                    return center + shape.EngineRadius * new Vector3(radius * cos, y, depth);
+                }
+            }
+
+            void Strut(Vector3 axle, Vector3 top, float diameter)
+            {
+                var collar = Vector3.Lerp(axle, top, .36f);
+                var sleeve = Vector3.Lerp(axle, top, .40f);
+                Tube(axle, collar, diameter * .085f, diameter * .085f);
+                Tube(collar, sleeve, diameter * .085f, diameter * .135f);
+                Tube(sleeve, top, diameter * .135f, diameter * .135f);
+            }
+
+            void Brace(Vector3 axle, Vector3 top, Vector3 mount, float diameter)
+                => Tube(Vector3.Lerp(axle, top, .5f), mount, diameter * .05f, diameter * .05f);
+
+            void Tube(Vector3 a, Vector3 b, float radiusA, float radiusB, bool light = false)
+            {
+                const int segments = 6;
+                var axis = Vector3.Normalize(b - a);
+                var u = Vector3.Normalize(Vector3.Cross(axis, Math.Abs(axis.Y) < .9f ? Vector3.UnitY : Vector3.UnitZ));
+                var v = Vector3.Cross(axis, u);
+                var radial = u;
+                for (int i = 1; i <= segments; i++)
+                {
+                    var (sin, cos) = MathF.SinCos(i % segments * MathF.Tau / segments);
+                    var next = u * cos + v * sin;
+                    Strip(a + radial * radiusA, a + next * radiusA, b + next * radiusB, b + radial * radiusB, metal);
+                    if (light) Triangle(b, b + radial * radiusB, b + next * radiusB, lens);
+                    radial = next;
+                }
+            }
+
+            void Axle(Vector3 center, float diameter, float spacing)
+            {
+                var offset = Vector3.UnitX * (spacing * .5f);
+                Tube(center - offset, center + offset, diameter * .085f, diameter * .085f);
+                Tire(center + offset, diameter, 1);
+                Tire(center - offset, diameter, -1);
+            }
+
+            void Tire(Vector3 center, float diameter, int side)
+            {
+                // Flank, tread, rounded outer shoulder, sidewall and a recessed metal hub.
+                const int segments = 8;
+                var width = Vector3.UnitX * (side * diameter * .19f);
+                var inner = center - width * .76f;
+                var outer = center + width * .76f;
+                Vector3 Radius(int i)
+                {
+                    var (sin, cos) = MathF.SinCos(i % segments * MathF.Tau / segments);
+                    return new Vector3(0, -Math.Min(.95f, cos), -side * sin) * (diameter * .5f);
+                }
+                var r = Radius(0);
+                for (int i = 1; i <= segments; i++)
+                {
+                    var s = Radius(i);
+                    Triangle(inner, inner + s, inner + r, rubber);
+                    Strip(inner + r, inner + s, outer + s, outer + r, rubber);
+                    var shoulderA = center + width + r * .83f;
+                    var shoulderB = center + width + s * .83f;
+                    var hubA = outer + r * .46f;
+                    var hubB = outer + s * .46f;
+                    Strip(outer + r, outer + s, shoulderB, shoulderA, rubber);
+                    Strip(shoulderA, shoulderB, hubB, hubA, rubber);
+                    Triangle(outer, hubA, hubB, metal);
+                    r = s;
+                }
+            }
+        }
+    }
+}

@@ -19,7 +19,8 @@ internal sealed partial class TerrainPass
     private ID3D11ShaderResourceView? lampView,lampGroundView;
     private ID3D11VertexShader? lampVs;
     private ID3D11Buffer? lampBatchOffset;
-    private readonly uint[] lampOffsetData=new uint[4];
+    private readonly record struct LampBatch(uint Offset,float Spread,float Dimming,uint TaxiwayEnabled);
+    private readonly LampBatch[] lampOffsetData=new LampBatch[1];
     private ID3D11PixelShader lampPs=null!;
     // NL01 colour and diameter, distance scale and half-speed sequence from JapanMap/night-lighting.js.
     private const string GroundShader="""
@@ -27,7 +28,7 @@ internal sealed partial class TerrainPass
             row_major float4x4 vp; float4 settings,sky,tone,night,effects,eye,detail,layers,shadow,balance,sunLight,options,orbit;
         }
         """ + OrbitProjection + """
-        cbuffer LampBatch:register(b5){uint4 lampOffset;}
+        cbuffer LampBatch:register(b5){uint lampOffset; float taxiwaySpread,taxiwayDimming; uint taxiwayEnabled;}
         cbuffer MapQuality:register(b9){float4 mapQuality;}
         Texture2D<uint4> lights:register(t7);
         Texture2D<float> ground:register(t17);
@@ -39,7 +40,7 @@ internal sealed partial class TerrainPass
         static const float limit[23]={700,130,125,95,95,100,100,140,100,100,70,70,165,155,100,100,650,550,145,150,12,18,13};
         struct V {float4 pos:SV_Position;float2 uv:TEXCOORD;float4 color:COLOR; float2 falloff:TEXCOORD1;};
         V VS(uint id:SV_VertexID,uint instance:SV_InstanceID){
-            instance+=lampOffset.x;
+            instance+=lampOffset;
             uint4 data=lights.Load(int3(instance%1024,instance/1024,0));
             float3 world=asfloat(data.xyz);
             world.z+=(settings.y-1)*ground.Load(int3(instance%1024,instance/1024,0));
@@ -50,8 +51,10 @@ internal sealed partial class TerrainPass
             bool city=k<7 || (k>=14 && k<=17);
             float3 color=float3(rgb>>16,(rgb>>8)&255,rgb&255)/255.;
             float mpp=max(.01,p.w*1.15470054/effects.w);
+            bool taxiway=taxiwayEnabled!=0 && (k==10 || k==11);
+            float dimming=taxiway?taxiwayDimming:night.w;
             float gain=sky.w*(city?night.y:night.z)*float((data.w>>8)&255)/255.;
-            gain*=(1-smoothstep(.45,1,mpp/limit[k]))*(1-night.w*smoothstep(0,.45,mpp/limit[k]));
+            gain*=(1-smoothstep(.45,1,mpp/limit[k]))*(1-dimming*smoothstep(0,.45,mpp/limit[k]));
             if(k==13) gain*=eye.w<500 ? 1-smoothstep(22,65,fmod(eye.w+500-(phase%500),500)) : 0;
             if(((k==8||k==9)&&phase>0&&phase<=3600)||k==19){
                 float bearing=radians(k==19?float(phase&511):(float(phase)-1)*.1);
@@ -68,10 +71,12 @@ internal sealed partial class TerrainPass
             float distanceFade=smoothstep(25000,120000,range);
             if(city) gain*=1-.25*distanceFade;
             else gain*=1-smoothstep(25000,60000,range);
-            gain*=1-night.w*distanceFade;
+            gain*=1-dimming*distanceFade;
             if(gain<.003)return v;
             bool white=k==7||k==18;
-            float size=clamp(diameter[k]/mpp,white?2.25:2.8,white?5.5:(k==13?11:7))*(city?effects.x:effects.y);
+            float minimum=white?2.25:(taxiway && k==11?2.9:2.8);
+            float spread=taxiway?taxiwaySpread:(city?effects.x:effects.y);
+            float size=clamp(diameter[k]/mpp,minimum,white?5.5:(k==13?11:7))*spread;
             float2 uv=float2(id==1||id==4||id==5,id==2||id==3||id==5)*2-1;
             float haloSize=city?min(52.,80*effects.x/mpp):size;
             float halo=city && haloSize>size?.45*(1-smoothstep(6,24,mpp)):0;
@@ -83,7 +88,7 @@ internal sealed partial class TerrainPass
             float extent=k==13?2.25:(halo>0?haloSize/max(.01,size):1);
             v.falloff=float2(extent*extent,k==13?.65:halo);
             p.xy+=uv*size*float2(1/effects.w,-1/abs(settings.z))*p.w*extent;
-            p.z-=p.w*.000001;
+            p.z-=options.z*p.w*.000001;
             v.pos=p; v.uv=uv; v.color=float4(color,gain);
             return v;
         }
@@ -138,7 +143,7 @@ internal sealed partial class TerrainPass
     {
         if(lampView==null)return;
         dc.OMSetBlendState(alpha);
-        dc.OMSetDepthStencilState(readDepth,0);
+        dc.OMSetDepthStencilState(SelectDepth(readDepth),0);
         dc.VSSetShader(lampVs!);
         dc.PSSetShader(lampPs);
         dc.VSSetShaderResource(7,lampView);
@@ -147,7 +152,13 @@ internal sealed partial class TerrainPass
         int batch=Style.BatchGroundLights?Math.Max(1,GroundCount):4096;
         for(int offset=0;offset<GroundCount;offset+=batch)
         {
-            if(lampOffsetData[0]!=(uint)offset){lampOffsetData[0]=(uint)offset;dc.UpdateSubresource(lampOffsetData,lampBatchOffset);}
+            var data=Style.TaxiwayLights
+                ? new LampBatch((uint)offset,Style.TaxiwaySpread,Style.TaxiwayDimming,1)
+                : new LampBatch((uint)offset,0,0,0);
+            if(lampOffsetData[0]!=data){
+                lampOffsetData[0]=data;
+                dc.UpdateSubresource(lampOffsetData,lampBatchOffset);
+            }
             dc.DrawInstanced(6,(uint)Math.Min(batch,GroundCount-offset),0,0);
         }
         dc.OMSetBlendState(null!);

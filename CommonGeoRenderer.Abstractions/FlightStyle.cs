@@ -13,6 +13,17 @@ public sealed record AircraftDecoration(string Label, Vector4 Colour, ITrail? Hi
 public readonly record struct GlyphBitmap(byte[] Alpha, float Advance);
 public sealed record FlightStyle
 {
+    public bool AircraftHeadlights {get;init;}
+    public bool AircraftCabinLights {get;init;}
+    public bool AircraftGear {get;init;}
+    public bool AirlineLivery {get;init;}
+    public bool Atmosphere {get;init;}
+    public bool TaxiwayLights {get;init;}
+    public bool BuildingCulling {get;init;}
+    public bool CacheBackground {get;init;}
+    public bool AdaptivePreload {get;init;}
+    public float TaxiwaySpread {get;init;}=1.25f;
+    public float TaxiwayDimming {get;init;}
     // Zero keeps native sampling. 100 enables filtering at native resolution.
     public int MapQualityPercent {get;init;}
     public float AircraftSize {get;init;}=1;

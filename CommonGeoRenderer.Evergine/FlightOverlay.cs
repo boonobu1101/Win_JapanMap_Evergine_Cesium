@@ -30,7 +30,7 @@ internal sealed partial class TerrainPass
                 float airport = -a.w-1;
                 float spread=lerp(effects.x,effects.y,airport);
                 p.xy += (corner-.5)*pixel*p.w*spread*d.w;
-                p.z -= p.w*.00003;
+                p.z -= options.z*p.w*.00003;
                 c.a *= sky.w*lerp(night.y,night.z,airport)*saturate(1-night.w*p.w/150000);
             } else if (a.w==0 || a.w==3) {
                 float4 q = a.w==0 ? ProjectOrbit(e.xyz) : p;
@@ -39,7 +39,7 @@ internal sealed partial class TerrainPass
                 float2 normal = float2(-delta.y,delta.x)/max(.001,length(delta));
                 p = lerp(p,q,corner.x);
                 p.xy += normal*(corner.y-.5)*d.z*pixel*p.w;
-                p.z -= p.w*.000005;
+                p.z -= options.z*p.w*.000005;
             } else if (a.w==1) {
                 p.xy += (d.xy+corner*d.zw)*pixel*p.w;
                 o.uv = e.xy+corner*e.zw;
@@ -47,9 +47,17 @@ internal sealed partial class TerrainPass
                 float2 dir;
                 sincos(e.x+e.y*t,dir.x,dir.y);
                 float3 offset = float3(float2(dir.y,-dir.x)*d.x + dir*d.y,d.z);
-                p = ProjectOrbit(point3+offset*lerp(e.z,e.w,t));
-                p.xy += (corner-.5)*abs(d.w)*pixel*p.w;
-                p.z -= p.w*.00004;
+                float3 source = point3+offset*lerp(e.z,e.w,t);
+                p = ProjectOrbit(source);
+                float diameter = abs(d.w);
+                if (a.w==3.5) {
+                    float front = saturate(dot(normalize(eye.xyz-source).xy,dir));
+                    float beam = pow(front,12);
+                    c.a *= saturate(3*front)*(.36+.64*beam);
+                    diameter *= (.48+.52*beam)*lerp(.60,1,sky.w)*clamp(750/max(1,p.w),.28,1.7);
+                }
+                p.xy += (corner-.5)*diameter*pixel*p.w;
+                p.z -= options.z*p.w*.00004;
                 if (a.w >= 4 && ((uint)effects.z & (uint)(a.w-4))==0) c.a=0;
             }
             o.pos=p;
@@ -69,6 +77,11 @@ internal sealed partial class TerrainPass
             } else if(i.kind<0) {
                 float r=length(i.uv-.5)*2;
                 c.a=saturate(c.a*(exp(-22*r*r)+.20*exp(-4*r*r)))*(1-smoothstep(.85,1,r));
+            } else if(i.kind==3.5) {
+                float2 v = 2*i.uv-1;
+                float r2 = dot(v,v);
+                c.a *= saturate(1.4*exp2(-68*r2)+.48*exp2(-15*r2)+.14*exp2(-5*r2))*saturate(1-r2);
+                c.rgb = lerp(c.rgb,1,saturate(1-r2*42));
             } else if(i.kind==2 || i.kind>=4) {
                 float r = 2*length(i.uv-.5);
                 float core=exp2(-r*r*28);
@@ -94,7 +107,8 @@ internal sealed partial class TerrainPass
     private ID3D11VertexShader? overlayVs;
     private ID3D11PixelShader overlayPs = null!;
     private ID3D11BlendState alpha = null!;
-    private ID3D11DepthStencilState noDepth = null!, readDepth = null!;
+    private ID3D11DepthStencilState noDepth = null!;
+    private DepthPair readDepth;
     private ID3D11Texture2D? fontTexture;
     private readonly Dictionary<char,(int Index,float Advance)> glyphs = new();
     private byte[]? fontData;
@@ -110,6 +124,7 @@ internal sealed partial class TerrainPass
         LabelCount = 0;
         text.Data.Clear();
         lamps.Data.Clear();
+        beams.Data.Clear();
         tracks.Data.Clear();
         occupied.Clear();
         if (previousSlots.Count > 4096) previousSlots.Clear();
@@ -118,7 +133,7 @@ internal sealed partial class TerrainPass
 
     private void UploadOverlays()
     {
-        if (text.Data.Count + lamps.Data.Count + tracks.Data.Count + GroundCount == 0) return;
+        if (text.Data.Count + lamps.Data.Count + tracks.Data.Count + beams.Data.Count + GroundCount == 0) return;
         if (overlayVs == null)
         {
             overlayVs = Keep(device.CreateVertexShader(Compiler.Compile(OverlayShader,"VS","FlightOverlay","vs_5_0").Span));
@@ -127,7 +142,7 @@ internal sealed partial class TerrainPass
             blend.RenderTarget[0].RenderTargetWriteMask = ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue;
             alpha = Keep(device.CreateBlendState(blend));
             noDepth = Keep(device.CreateDepthStencilState(DepthStencilDescription.None));
-            readDepth = Keep(device.CreateDepthStencilState(DepthStencilDescription.DepthRead));
+            readDepth = CreateReadDepth(DepthStencilDescription.DepthRead);
         }
         if (fontDirty && fontData != null)
         {
@@ -141,6 +156,7 @@ internal sealed partial class TerrainPass
         }
         UploadList(tracks);
         UploadList(lamps);
+        UploadList(beams);
         UploadList(text);
     }
 
@@ -163,7 +179,7 @@ internal sealed partial class TerrainPass
         int count = list.Data.Count/5;
         if (count==0) return;
         dc.OMSetBlendState(alpha);
-        dc.OMSetDepthStencilState(depth ? readDepth : noDepth,0);
+        dc.OMSetDepthStencilState(depth ? SelectDepth(readDepth) : noDepth,0);
         dc.VSSetShader(overlayVs!);
         dc.PSSetShader(overlayPs);
         for (int i=0; i*512<count; i++)
@@ -175,20 +191,25 @@ internal sealed partial class TerrainPass
         dc.OMSetDepthStencilState(null!,0);
     }
 
-    private void AddLights(AircraftDecoration info, Vector4 start, Vector4 end, Vector4 angles, float length)
+    private void AddLights(AircraftDecoration info, Vector4 start, Vector4 end, Vector4 angles, AircraftGeometry model)
     {
+        var length = model.Length;
         var layout = info.LightLayout;
         Vector4 extra = new(angles.X,angles.Y,start.W*length,end.W*length);
         var target = end with { W=angles.Z };
-        float wingHeight = layout.W*.12f;
-        foreach (int side in new[] {-1,1})
+        bool detailedLights = Style.AircraftHeadlights && model.WingLampRatio.HasValue;
+        // Geometry can change independently of the headlight option.
+        var wing = model.WingLampRatio ?? new Vector3(layout.Y,layout.W*.12f,layout.X);
+        if (detailedLights) wing += new Vector3(.002f,.003f,0);
+        for (int side=-1;side<=1;side+=2)
         {
             var nav = side == -1 ? new Vector4(1,.02f,.02f,info.Opacity) : new Vector4(.02f,1,.10f,info.Opacity);
-            lamps.Add(start with { W=2 },target,nav,new(side*layout.Y,layout.X,wingHeight,9),extra);
+            lamps.Add(start with { W=2 },target,nav,new(side*wing.X,wing.Z,wing.Y,detailedLights?13:9),extra);
             lamps.Add(start with { W=4+(1 << (int)(info.Phase%4)) },target,new(1,1,1,info.Opacity),
-                new(side*layout.Y,layout.X-.006f,wingHeight,20),extra);
+                new(side*wing.X,wing.Z-.006f,wing.Y,20),extra);
         }
+        float beaconHeight = detailedLights ? 2.25f : 1.08f;
         lamps.Add(start with { W=4+(16 << (int)(info.Phase/4)) },target,new(1,.06f,.02f,info.Opacity),
-            new(0,layout.Z,layout.W*1.08f,15),extra);
+            new(0,layout.Z,layout.W*beaconHeight,15),extra);
     }
 }

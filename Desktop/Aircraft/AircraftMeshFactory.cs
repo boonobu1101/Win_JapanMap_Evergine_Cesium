@@ -15,7 +15,7 @@ public enum AircraftMeshLevel
     HighPrecision
 }
 
-public static class AircraftMeshFactory
+public static partial class AircraftMeshFactory
 {
     private static readonly ConcurrentDictionary<string, AircraftVisualProfile> ProfileCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, string> ModelUriCache = new(StringComparer.OrdinalIgnoreCase);

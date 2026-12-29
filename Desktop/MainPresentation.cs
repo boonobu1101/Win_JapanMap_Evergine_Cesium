@@ -248,7 +248,7 @@ internal sealed partial class GeoPreview
         {
             double delta = orbitTime > 0 ? Math.Clamp(now - orbitTime, 0, .2) : 0;
             orbitTime = now;
-            if (tourTransition != null) return false;
+            if (tourCameraLocked) return false;
             if (orbitKey != null) { TickPlaneOrbit(now, delta); return true; }
             if (wide.Orbit && tour.AirportOrbitEnableBit && !playingViews)
             {

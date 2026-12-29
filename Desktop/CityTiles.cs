@@ -23,6 +23,7 @@ internal sealed partial class GeoPane
             await Task.Delay(DesktopApp.Scenery.WardThrottleEnableBit?1000:500,request.Token);
             int count=0,triangles=0;
             await Task.Run(()=>CityTiles.Load(target,terrain,request.Token,async (mesh,n)=>{
+                if (DesktopApp.Rendering.BuildingCullingEnableBit) mesh=mesh.WithVisibilityBounds();
                 await Dispatcher.InvokeAsync(()=>{
                     if(request.IsCancellationRequested || closed || version!=uploads || displayed?.Camera!=target.Camera)return;
                     renderer.AddCity([mesh with{CastShadow=DesktopApp.Scenery.Shadows}]);

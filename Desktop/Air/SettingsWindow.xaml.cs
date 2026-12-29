@@ -11,7 +11,7 @@ public partial class SettingsWindow : Window
 {
     public SettingsWindow(MainViewModel vm){InitializeComponent();DataContext=vm;}
 
-    internal void Configure(AircraftDisplayOptions options,AirportTourSettings tour,HanedaScenerySettings scenery,PlateauLodSettings lod,Action<string,double,double,double,string> startOrbit,Action stopOrbit)
+    internal void Configure(AircraftDisplayOptions options,AirportTourSettings tour,HanedaScenerySettings scenery,PlateauLodSettings lod,RenderingSettings rendering,Action<string,double,double,double,string> startOrbit,Action stopOrbit)
     {
         var panel=new StackPanel{Margin=new Thickness(18)};
         int pageIndex=0;
@@ -124,6 +124,35 @@ public partial class SettingsWindow : Window
         Field(scenery,"KisarazuEnableBit","木更津周辺");
         Field(scenery,"AquaLineEnableBit","東京湾アクアライン");
         Page("高精細3D");
+        Heading("機体の描画（設定を閉じると反映）");
+        Field(rendering, nameof(rendering.AircraftHeadlightsEnableBit), "走行灯・着陸灯と路面への照射");
+        Field(rendering, nameof(rendering.AircraftCabinLightsEnableBit), "夜間の客室窓・垂直尾翼の照明");
+        Field(rendering, nameof(rendering.AircraftGearEnableBit), "着陸脚・タイヤ・エンジンファン");
+        Field(rendering, nameof(rendering.AirlineLiveryEnableBit), "航空会社別の機体塗装");
+        Heading("空と誘導路");
+        Field(rendering, nameof(rendering.AtmosphereEnableBit), "太陽の位置に合わせて大気のかすみと空の色を変える");
+        Field(rendering, nameof(rendering.TaxiwayLightsEnableBit), "青・緑の誘導路灯をほかの空港灯火と別に調整");
+        void TaxiwaySlider(string key, string label, int min, int max)
+        {
+            var row = new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(20,5,0,5) };
+            row.SetBinding(IsEnabledProperty, new Binding(nameof(rendering.TaxiwayLightsEnableBit)) { Source=rendering });
+            var style = (Style)FindResource("SettingLabel");
+            row.Children.Add(new TextBlock { Text=label, Style=style, Width=160 });
+            var slider = new Slider { Width=280, Minimum=min, Maximum=max, IsSnapToTickEnabled=true, TickFrequency=1 };
+            slider.SetBinding(Slider.ValueProperty,new Binding(key){ Source=rendering, Mode=BindingMode.TwoWay });
+            row.Children.Add(slider);
+            var value = new TextBlock { Style=style, Width=64, TextAlignment=TextAlignment.Right };
+            value.SetBinding(TextBlock.TextProperty,new Binding(key){ Source=rendering, StringFormat="{0} %" });
+            row.Children.Add(value);
+            panel.Children.Add(row);
+        }
+        TaxiwaySlider(nameof(rendering.TaxiwaySpreadPercent), "誘導路灯の広がり", 50, 250);
+        TaxiwaySlider(nameof(rendering.TaxiwayDimmingPercent), "誘導路灯の遠景減光", 0, 200);
+        Heading("描画と先読みの負荷軽減");
+        Field(rendering, nameof(rendering.BuildingCullingEnableBit), "画面外の建物の描画を省く");
+        Field(rendering, nameof(rendering.CacheBackgroundEnableBit), "固定視点の背景をGPUに保存して再利用");
+        Field(rendering, nameof(rendering.AdaptivePreloadEnableBit), "空港巡回の先読み量をCPU負荷に合わせて調整（地図の先読み時）");
+        Page("描画・負荷");
         Field(options,"ReadableLabelsEnableBit","読みやすいラベル");
         Field(options,"ShowFlightsUnrelatedToJapanEnableBit","日本発着以外の便も表示");
         foreach(var (name,view) in new[]{("Wide",options.Wide),("Airport",options.Airport)})

@@ -152,7 +152,7 @@ internal sealed partial class GeoPane
         if(now-lastFlightTerrain>=1 && pending==null && (displayed==null || displayed.Value.Level!=targetView.Level ||
             Math.Abs(TerrainExtent.Offset(displayed.Value,targetView).East)>100 || Math.Abs(TerrainExtent.Offset(displayed.Value,targetView).North)>100))
         {
-            lastFlightTerrain=now;Navigate(targetView);
+            lastFlightTerrain=now;Navigate(targetView, trackingFlight:true);
         }
         drawPending=true;Subscribe();
     }

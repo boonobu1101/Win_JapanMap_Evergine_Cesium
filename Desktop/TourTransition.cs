@@ -28,10 +28,11 @@ internal sealed partial class GeoPane
         preloadCancellation=request;
         preloadTask=Task.Run(async ()=>{
             try{
-                var frame=await source.LoadAsync(target,request.Token);
+                var budget = DesktopApp.Rendering.AdaptivePreloadEnableBit ? new PreloadBudget() : null;
+                var frame=await source.LoadAsync(target,request.Token,budget:budget);
                 await Dispatcher.InvokeAsync(()=>{if(preloadCancellation==request && !request.IsCancellationRequested)preloadedFrame=frame;});
                 if(DesktopApp.FineMap && target.Level>=8){
-                    var detail=await source.Detail(target,request.Token);
+                    var detail=await source.Detail(target,request.Token,budget);
                     await Dispatcher.InvokeAsync(()=>{if(preloadCancellation==request && !request.IsCancellationRequested){preloadedDetail=detail;DesktopApp.Log($"Tour preload {shot.Airport.Code} z={target.Level+2} detail={detail.Loaded}/64");}});
                 }
             }

@@ -25,6 +25,7 @@ internal sealed partial class TerrainPass
         var srv=Keep(device.CreateShaderResourceView(tex));
         dc.PSSetShaderResource((uint)(index+12),srv);
         if(index==3)dc.VSSetShaderResource(15,srv);
+        InvalidateBackground();
         coverageBits|=1<<index;
         constants[11].Y=CoverageReady?1:0;
     }

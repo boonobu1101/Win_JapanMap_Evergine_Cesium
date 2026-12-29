@@ -1,0 +1,59 @@
+using System.Numerics;
+
+namespace Win_JapanMap.Aircraft;
+
+public static partial class AircraftMeshFactory
+{
+    internal static partial class Detail
+    {
+        // 512 x 256 tile. The upper half contains the two 512 x 64 body projections,
+        // the lower half two 160 x 128 fins. Keep both sides of each triangle in one
+        // projection, including triangles with a vertex on the aircraft centreline.
+        private static Vector2[] LiveryCoordinates(List<Vector4> vertices, AircraftShapeProfile shape,
+            float length, AircraftMeshLevel level)
+        {
+            var result = new Vector2[vertices.Count];
+            bool specific = shape.Length > 0;
+            bool high = level == AircraftMeshLevel.HighPrecision;
+            float scale = specific ? length / shape.Length : 1;
+            float nose = vertices.Max(p => p.Z);
+            float height = specific ? shape.Diameter * scale * (shape.RearEngines ? 1.02f : 1.08f) : high ? .70f : .64f;
+            float center = specific ? height * .52f : .34f;
+            float finTop = specific ? center + shape.FinHeight * scale * .93f : high ? 1.70f : 1.48f;
+            float finBase = center + height * .45f;
+            float finFront = specific ? nose - length * .820f : high ? -3.39f : -2.90f;
+            float finBack = specific ? nose - length * .968f : high ? -3.98f : -3.51f;
+
+            for (int i = 0; i < vertices.Count; i += 3)
+            {
+                var mid = (vertices[i] + vertices[i + 1] + vertices[i + 2]) / 3;
+                bool right = mid.X > 0;
+                bool fin = mid.W == 2;
+                // The legacy accent strips share the engine material. Only the inboard
+                // strips receive the body projection, leaving the nacelles solid.
+                bool strip = mid.W == 3 && MathF.Abs(mid.X) < height * .7f;
+                if (!fin && mid.W != 0 && !strip) continue;
+                for (int j = i; j < i + 3; j++)
+                {
+                    var p = vertices[j];
+                    if (fin)
+                    {
+                        float u = (finFront - p.Z) / (finFront - finBack);
+                        float v = (finTop - p.Y) / (finTop - finBase);
+                        // Allow the fin vertices to extend beyond the logo rectangle.
+                        // Clamp after interpolation so even triangular fins show all of the mark.
+                        result[j] = new((right ? 256 : 0) + Math.Clamp(80 + u * 80, 1, 255),
+                            Math.Clamp(64 + v * 128, 1, 255));
+                    }
+                    else
+                    {
+                        float u = (nose - p.Z) / length;
+                        float v = .5f - (p.Y - center) / height;
+                        result[j] = new(Math.Clamp(u * 512, 2, 510), (right ? 64 : 0) + Math.Clamp(v * 64, 2, 62));
+                    }
+                }
+            }
+            return result;
+        }
+    }
+}

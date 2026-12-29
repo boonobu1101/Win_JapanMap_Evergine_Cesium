@@ -1,0 +1,204 @@
+using System.IO;
+using System.Numerics;
+using System.Windows.Controls;
+using CommonGeoRenderer;
+using CommonGeoRenderer.Native;
+using Win_AirMap;
+using Win_JapanMap;
+using Win_JapanMap.Aircraft;
+using Win_JapanMap.Settings;
+
+internal static partial class Program
+{
+    private static void TestRenderingOptions(SettingsWindow window, RenderingSettings settings, string directory)
+    {
+        var page = window.Tabs.Items.OfType<TabItem>().Single(i => i.Header as string == "描画・負荷");
+        var panel = (StackPanel)((ScrollViewer)page.Content).Content;
+        var flags = panel.Children.OfType<CheckBox>().ToDictionary(
+            c => c.GetBindingExpression(CheckBox.IsCheckedProperty)!.ParentBinding.Path.Path);
+        var sliders = panel.Children.OfType<StackPanel>().SelectMany(row => row.Children.OfType<Slider>()).ToArray();
+        Check(flags.Count==9 && flags.Values.All(box=>box.IsChecked == false), "Rendering defaults");
+        string path = Path.Combine(directory,"rendering.json");
+        foreach (var (key,box) in flags)
+        {
+            box.SetCurrentValue(CheckBox.IsCheckedProperty,true);
+            bool taxiway = key == nameof(settings.TaxiwayLightsEnableBit);
+            Check(sliders.Length == 2 && sliders.All(s=>s.IsEnabled == taxiway), "Taxiway controls");
+            if (taxiway)
+            {
+                sliders[0].SetCurrentValue(Slider.ValueProperty, 180d);
+                sliders[1].SetCurrentValue(Slider.ValueProperty, 50d);
+            }
+            settings.Save(path);
+            DesktopApp.Rendering = RenderingSettings.Load(path);
+            foreach (bool airport in new[] {false,true})
+            {
+                var style = GeoAircraftAdapter.Style(new(),new(),airport);
+                foreach (string name in flags.Keys)
+                {
+                    var mapped = typeof(FlightStyle).GetProperty(name[..^"EnableBit".Length])!;
+                    Check((bool)mapped.GetValue(style)! == (key==name), $"Independent rendering option {key} vs {name}");
+                }
+                if (taxiway) Check(style.TaxiwaySpread==1.8f && style.TaxiwayDimming==.5f, "Taxiway slider mapping");
+            }
+            box.SetCurrentValue(CheckBox.IsCheckedProperty,false);
+        }
+        DesktopApp.Rendering = new();
+        Console.WriteLine("PASS 9 independent WPF options, persisted values and flight styles");
+    }
+
+    // Check the two exposed T2 north gallery ends that flickered at low pitch.
+    private static void TestGalleryEnds(TerrainMesh scene, bool doubleHeight)
+    {
+        var vertices = scene.Scenery.Single(m => m.Id.StartsWith("haneda-terminal-detail#")).Vertices;
+        var (sin, cos) = MathF.SinCos(30.15f * MathF.PI / 180);
+        foreach (var (x, y) in new[] { (765f, 396f), (743f, 639f) })
+        {
+            float? wall = null, trim = null;
+            for (int i = 0; i < vertices.Length; i += 2)
+            {
+                var v = vertices[i];
+                float north = cos * v.Y - sin * v.X;
+                if (MathF.Abs(north - y) > .1f) continue;
+                float east = cos * v.X + sin * v.Y - x;
+                float height = v.Z / (doubleHeight ? 2 : 1);
+                if (MathF.Abs(east - 12) < .001f && MathF.Abs(height - 5.32f) < .001f) wall = north;
+                if (MathF.Abs(east - 12.475f) < .001f && MathF.Abs(height - 5.3f) < .001f) trim = north;
+            }
+            Check(trim - wall >= .019f, $"T2 gallery fascia clearance at ({x}, {y})");
+        }
+    }
+
+    private static void TestRendering(TileRenderer renderer, TerrainMesh original, byte[] pixels)
+    {
+        var scene = original with { Scenery=original.Scenery.Select(s=>s.WithVisibilityBounds()).ToArray() };
+        renderer.Upload(scene,pixels);
+        var view = new TerrainPass.BuildingView(Matrix4x4.Identity,1,Vector4.Zero);
+        var block = new TerrainPass.BuildingBatch(-1,0,3,Vector4.Zero,Vector4.One);
+        Check(view.Visible(block,Vector4.Zero) && !view.Visible(block,new(20,20,0,0)), "Offscreen rejection");
+        Check(scene.Scenery.Any(m=>m.Batches?.Length>10),"Large model batching");
+        for (int i=0;i<12;i++)
+        {
+            uint Render(bool cull)
+            {
+                renderer.Style = new() { BuildingCulling=cull, Atmosphere=i%2==0,
+                    Night=i%3==0, ForceNight=i%3==0 };
+                renderer.Draw(.31f+i*.51f,.37f,1200,(i%3)*1.5f,true,70,-20);
+                return renderer.ColorSignature;
+            }
+            Check(Render(false)==Render(true), $"Building visibility at fractional orbit {i}");
+        }
+        renderer.Style = new() { CacheBackground=true, BuildingCulling=true, Atmosphere=true };
+        void Draw(float angle=.3f) => renderer.Draw(angle,.48f,2700,1,false,20,30,.8);
+        foreach (int quality in new[]{0,150,200,100})
+        {
+            renderer.Style=renderer.Style with { MapQualityPercent=quality };
+            long start=renderer.BackgroundHits;
+            Draw(); Draw(); Draw();
+            Check(renderer.BackgroundHits==start+1,"Static background was not reused");
+            renderer.Fade=.4f;
+            Draw();
+            Check(renderer.BackgroundHits==start+2,"Fade should remain live");
+            renderer.Fade=0;
+            Draw(.302f); Draw(.304f);
+            Check(renderer.BackgroundHits==start+2,"Orbit reused an outdated frame");
+        }
+        Draw(); Draw();
+        long before = renderer.BackgroundHits;
+        renderer.SolarTime = renderer.SolarTime!.Value.AddHours(3);
+        Draw();
+        renderer.Refine(new byte[2048*2048*4],0,0);
+        Draw();
+        renderer.Upload(scene,pixels);
+        Draw();
+        renderer.Style = renderer.Style with { CacheBackground=false };
+        Draw(); Draw(); Draw();
+        Check(renderer.BackgroundHits==before,"Time, imagery, scene or OFF did not invalidate cache");
+
+        var test = TerrainMesh.Build(original.View,new float[original.Width*original.Width],original.Width,default);
+        TestDepthPrecision(renderer,test);
+        uint Lamps(int kind, bool enabled, float spread, float dimming)
+        {
+            renderer.Upload(test with { Lamps=[new(0,0,1,BitConverter.Int32BitsToSingle(0xff00|kind))],LampGround=[0] },pixels);
+            renderer.Style=new() { Night=true, ForceNight=true, TaxiwayLights=enabled, TaxiwaySpread=spread, TaxiwayDimming=dimming };
+            renderer.Draw(.3f,.6f,5600,1,true);
+            return renderer.ColorSignature;
+        }
+        foreach (int kind in new[]{10,11})
+        {
+            uint full=Lamps(kind,true,2.5f,0);
+            Check(full!=Lamps(kind,true,.5f,0) && full!=Lamps(kind,true,2.5f,1.5f), "Taxiway spread and dimming");
+        }
+        Check(Lamps(7,false,1,0)==Lamps(7,true,2,1),"Runway lights affected by taxiway adjustment");
+        Console.WriteLine("PASS 12 culling comparisons, background cache, SSAA, sky and taxiway isolation");
+    }
+
+    private static void TestDepthPrecision(TileRenderer renderer, TerrainMesh terrain)
+    {
+        // A white surface 12 cm above the ground, like the Haneda Garden slab.
+        // At 4.6 km, standard depth rounds its samples onto the terrain.
+        var vertices = new Vector4[1024];
+        vertices[0]=new(-300,-300,.12f,0xffffff);
+        vertices[2]=new( 300,-300,.12f,0xffffff);
+        vertices[4]=new( 300, 300,.12f,0xffffff);
+        vertices[6]=new(-300, 300,.12f,0xffffff);
+        var slab = new SceneryMesh("slab",0,0,vertices,[0,1,2,0,2,3],[],[new(-1,0,6)]) { SceneLocal=true };
+        var background = new byte[terrain.Width*terrain.Width*4];
+        var scene = terrain with { Scenery=[slab.WithVisibilityBounds()] };
+        renderer.Upload(scene,background);
+        renderer.Style = new() { BuildingCulling=true, Atmosphere=true, CacheBackground=true };
+        uint legacy = renderer.CaptureResolved(.32f,.89f,4600,1);
+        renderer.Style = renderer.Style with { MapQualityPercent=200 };
+        for (int i=0;i<16;i++)
+        {
+            renderer.CaptureResolved(.32f+i*MathF.PI/10800,.89f,4600,1);
+            var pixels = renderer.VerifiedPixels;
+            for (int y=168;y<192;y++)
+                for (int x=308;x<332;x++)
+                    Check((pixels[y*640+x]&255)>100, "Ground flickered through the raised slab");
+        }
+        renderer.Style = renderer.Style with { MapQualityPercent=0 };
+        Check(renderer.CaptureResolved(.32f,.89f,4600,1)==legacy, "Native depth was not restored");
+
+        renderer.Style = new() { Night=true, ForceNight=true, MapQualityPercent=200, TaxiwayLights=true };
+        uint Lamp(float z)
+        {
+            renderer.Upload(terrain with { Lamps=[new(0,0,z,BitConverter.Int32BitsToSingle(0xff0a))], LampGround=[0] },background);
+            return renderer.CaptureResolved(.4f,.8f,800,1);
+        }
+        renderer.Upload(terrain,background);
+        uint unlit=renderer.CaptureResolved(.4f,.8f,800,1);
+        Check(Lamp(2)!=unlit && Lamp(-20)==unlit, "Reversed depth hid a lamp or exposed one through terrain");
+        Console.WriteLine("PASS SSAA 2x orbit, 12 cm separation, lamp occlusion and native depth restoration");
+    }
+
+    private static async Task TestPreloadAsync()
+    {
+        const long memory=8L<<30;
+        Check(PreloadBudget.Choose(25,memory,false).Loads==3 && PreloadBudget.Choose(50,memory,false).Loads==2
+              && PreloadBudget.Choose(90,memory,false).Loads==1 && PreloadBudget.Choose(20,memory,true).Loads==1
+              && PreloadBudget.Choose(20,1L<<30,false).Loads==1, "Preload capacity");
+        foreach (var budget in new PreloadBudget?[] {null,new()})
+        {
+            int[] hits = new int[12];
+            await GeoTiles.ForEachTileAsync(Enumerable.Range(0,hits.Length),budget,default,
+                async (i,ct)=> { await Task.Delay(1,ct); Interlocked.Increment(ref hits[i]); });
+            Check(hits.All(h=>h==1),"Incomplete or duplicate tiles");
+        }
+        using var request=new CancellationTokenSource();
+        int active=0;
+        try
+        {
+            await GeoTiles.ForEachTileAsync(Enumerable.Range(0,20),new(),request.Token,async (_,token)=>
+            {
+                Interlocked.Increment(ref active);
+                try { request.Cancel(); await Task.Delay(20,token); }
+                finally { Interlocked.Decrement(ref active); }
+            });
+            throw new InvalidOperationException("Cancellation ignored");
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        Check(active==0,"Cancelled preload left writers running");
+        Console.WriteLine("PASS preload CPU, memory and slow-frame budgets, tile completeness and cancellation");
+    }
+}

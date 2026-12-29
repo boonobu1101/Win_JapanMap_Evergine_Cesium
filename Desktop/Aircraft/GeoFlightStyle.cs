@@ -12,11 +12,23 @@ internal sealed partial class GeoAircraftAdapter
     {
         var wide = airport ? options.Airport : options.Wide;
         var sky = Colour(app.SkyColor);
+        var rendering = DesktopApp.Rendering;
         return new()
         {
             AircraftSize=(float)(airport?app.AirportAircraftSize:app.WideAircraftSize),
             GroundSize=(float)(airport?app.AirportGroundAircraftSize:app.WideGroundAircraftSize),
             FarPixels=(float)(airport?app.AirportAircraftFarSizePixels:app.WideAircraftFarSizePixels),
+            AircraftHeadlights=rendering.AircraftHeadlightsEnableBit,
+            AircraftCabinLights=rendering.AircraftCabinLightsEnableBit,
+            AircraftGear=rendering.AircraftGearEnableBit,
+            AirlineLivery=rendering.AirlineLiveryEnableBit,
+            Atmosphere=rendering.AtmosphereEnableBit,
+            TaxiwayLights=rendering.TaxiwayLightsEnableBit,
+            BuildingCulling=rendering.BuildingCullingEnableBit,
+            CacheBackground=rendering.CacheBackgroundEnableBit,
+            AdaptivePreload=rendering.AdaptivePreloadEnableBit,
+            TaxiwaySpread=rendering.TaxiwaySpreadPercent / 100f,
+            TaxiwayDimming=rendering.TaxiwayDimmingPercent / 100f,
             MapQualityPercent=DesktopApp.Scenery.MapQualityEnableBit ? DesktopApp.Scenery.SsaaPercent : 0,
             BatchGroundLights=DesktopApp.Scenery.AviationLightBatchEnableBit,
             AircraftFadeStartMetres=(float)Math.Min(app.AircraftFadeStartKm,app.AircraftFadeEndKm-1)*1000,

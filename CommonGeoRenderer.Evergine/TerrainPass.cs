@@ -35,7 +35,18 @@ public sealed partial class TileRenderer
         lock (renderGate) return DrawCore(CaptureFrame(yaw,tilt,distance,scale,verify,east,north,seconds));
     }
 
-    private int DrawCore(RenderFrame frame)
+    // The ID verification pass intentionally disables SSAA. For quality checks
+    // read the actual resolved colour attachment before presenting instead.
+    internal uint CaptureResolved(float yaw, float tilt, float distance, float scale, double seconds = 0)
+    {
+        lock (renderGate)
+        {
+            DrawCore(CaptureFrame(yaw, tilt, distance, scale, false, 0, 0, seconds), readResolved:true);
+            return ColorSignature;
+        }
+    }
+
+    private int DrawCore(RenderFrame frame, bool readResolved = false)
     {
         if (terrain == null || chain == null) throw new InvalidOperationException();
         terrain.Motion = frame.Motion;
@@ -43,10 +54,13 @@ public sealed partial class TileRenderer
         terrain.SetPlaces(frame.Places);
         terrain.Aspect=frame.Aspect;terrain.LookUp=frame.LookUp;terrain.FocusHeight=frame.FocusHeight;terrain.Fade=frame.Fade;
         terrain.Configure(frame.Style, frame.SolarTime, frame.Seconds);
+        long started = frame.Style.AdaptivePreload ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         chain.InitFrame();
         var result = terrain.Draw(frame.Yaw, frame.Tilt, frame.Distance, frame.Scale, frame.Verify, frame.East, frame.North, frame.Seconds);
         terrain.DrawScreenOverlays(frame.Overlays);
+        if (readResolved) terrain.ReadPixels(checkEdges:false);
         chain.Present();
+        if (started != 0) PreloadBudget.ObservePresentation(started, System.Diagnostics.Stopwatch.GetTimestamp());
         return result;
     }
 }
@@ -64,13 +78,12 @@ internal sealed partial class TerrainPass : IDisposable
         """;
     private const string Shader = """
         cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; float4 options; float4 orbit; }
-        """ + OrbitProjection + MapFiltering + """
+        """ + OrbitProjection + AtmosphereShader + SkyFunctions + MapFiltering + """
         Texture2D<float4> points : register(t0);
         Texture2D<float4> lamps : register(t3);
         Texture2D<float4> photo : register(t1);
         Texture2D<float4> finePhoto : register(t8);
         Texture2D<float> groundShadow : register(t16);
-        SamplerState linearClamp : register(s0);
         Texture2D<float4> gridCoords : register(t9);
         Texture2D<float4> middle : register(t10);
         Texture2D<float4> farMap : register(t11);
@@ -100,9 +113,7 @@ internal sealed partial class TerrainPass : IDisposable
             if(n.z < 0) n = -n;
             float light = .68 + .4 * saturate(dot(n, normalize(sunLight.xyz)));
             float edge = max(abs(v.uv.x-.5),abs(v.uv.y-.5));
-            float haze = smoothstep(.464,.495,edge);
-            float air = (1-exp(-length(v.local.xy)*.0000025))*(1-.78*sky.w);
-            haze=lerp(air,1,haze);
+            float edgeBlend = smoothstep(.464,.495,edge);
             // Compute footprints before branching across texture boundaries.
             float2 dx=ddx(v.uv),dy=ddy(v.uv);
             float4 outerDx=ddx(v.outer),outerDy=ddy(v.outer);
@@ -126,6 +137,7 @@ internal sealed partial class TerrainPass : IDisposable
             rgb = lerp(dot(rgb,float3(.299,.587,.114)).xxx,rgb,tone.z);
             rgb = saturate((rgb-.5)*tone.y+.5);
             float3 surface = lerp(float3(.23,.26,.27),pow(saturate(rgb),tone.w)*tone.x,balance.w)*light;
+            surface = AtmosphereSurfaceLight(n, surface);
             if(shadow.w>0){
                 float2 st=v.local.xy*shadow.z+.5;
                 float fade=1-smoothstep(.46,.5,max(abs(st.x-.5),abs(st.y-.5)));
@@ -150,7 +162,17 @@ internal sealed partial class TerrainPass : IDisposable
                 float3 regionalGlow=glow * lerp(.45,.85,distant);
                 surface += regionalGlow * sky.w * fade;
             }
-            return float4(lerp(surface,sky.rgb,haze), settings.z > 0 && edge >= .495 ? 254.0/255.0 : 1);
+            if (atmosphereForward.w == 0) {
+                float air = (1-exp(-length(v.local.xy)*.0000025))*(1-.78*sky.w);
+                surface = lerp(surface,sky.rgb,lerp(air,1,edgeBlend));
+            } else {
+                surface = AtmosphereTerrainHaze(surface, v.local - eye.xyz, v.local.xy, sky.rgb, 0, .0000025, sky.w);
+                if (edgeBlend>0) {
+                    float3 background = AtmosphereBackground(v.pos.xy, sky.rgb, AtmosphereRay(v.pos.xy));
+                    surface = lerp(surface,background,edgeBlend);
+                }
+            }
+            return float4(surface, settings.z > 0 && edge >= .495 ? 254.0/255.0 : 1);
         }
         """;
 
@@ -175,6 +197,7 @@ internal sealed partial class TerrainPass : IDisposable
         if(data.Length!=2048*2048*4)throw new ArgumentException(nameof(data));
         if(finePhoto==null)finePhoto=Keep(UploadPhoto(data,2048,2048));
         else finePhoto.Update(dc,data);
+        InvalidateBackground();
         constants[10]=new(x/2048f,y/2048f,1,0);
     }
 
@@ -273,6 +296,22 @@ internal sealed partial class TerrainPass : IDisposable
         var indices = terrainIndices = Keep(device.CreateBuffer(data, BindFlags.IndexBuffer, ResourceUsage.Immutable));
         dc.IASetIndexBuffer(indices, Format.R32_UInt, 0);
     }
+    // D32 forward depth at the camera target has a precision of about
+    // distance/16777. At 4.6 km that loses the airport's 12 cm pavement.
+    // Reverse the projection itself (not 1 - z in the shader) so nearby
+    // surfaces remain distinct, with the original near and far clip planes.
+    private static Matrix4x4 SceneProjection(float aspect, float near, float far, bool reversed)
+    {
+        float fov = 2 * MathF.Atan(MathF.Tan(MathF.PI / 6) / Math.Max(1, aspect));
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(fov, aspect, near, far);
+        if (reversed)
+        {
+            projection.M33 = near / (far - near);
+            projection.M43 = far * projection.M33;
+        }
+        return projection;
+    }
+
     public int Draw(float yaw, float tilt, float distance, float scale, bool verify, int east = 0, int north = 0, double seconds = 0)
     {
         ConfigureSceneQuality(verify);
@@ -288,8 +327,9 @@ internal sealed partial class TerrainPass : IDisposable
         var eye = focus + distance * new Vector3(MathF.Sin(yaw)*MathF.Cos(tilt),
             -MathF.Cos(yaw)*MathF.Cos(tilt), MathF.Sin(tilt));
         var direction = new Vector3(-MathF.Sin(yaw)*MathF.Cos(tilt-LookUp),MathF.Cos(yaw)*MathF.Cos(tilt-LookUp),-MathF.Sin(tilt-LookUp));
+        var projection = SceneProjection(Aspect, distance * .001f, Math.Max(distance * 24, spacing * 17500), MapQualityEnabled);
         var matrix = Matrix4x4.CreateLookAt(eye,eye+direction*distance,Vector3.UnitZ)
-            * Matrix4x4.CreatePerspectiveFieldOfView(2*MathF.Atan(MathF.Tan(MathF.PI/6)/Math.Max(1,Aspect)), Aspect, distance * .001f, Math.Max(distance * 24,spacing * 17500));
+            * projection;
         // Keep the CPU projection for label layout. Geometry evaluates the fractional orbit on the GPU.
         float baseYaw = MathF.Floor(yaw * 180 / MathF.PI) * MathF.PI / 180;
         float delta = yaw - baseYaw;
@@ -297,25 +337,38 @@ internal sealed partial class TerrainPass : IDisposable
             -MathF.Cos(baseYaw)*MathF.Cos(tilt), MathF.Sin(tilt));
         var baseDirection = new Vector3(-MathF.Sin(baseYaw)*MathF.Cos(tilt-LookUp),MathF.Cos(baseYaw)*MathF.Cos(tilt-LookUp),-MathF.Sin(tilt-LookUp));
         var baseMatrix = Matrix4x4.CreateLookAt(baseEye,baseEye+baseDirection*distance,Vector3.UnitZ)
-            * Matrix4x4.CreatePerspectiveFieldOfView(2*MathF.Atan(MathF.Tan(MathF.PI/6)/Math.Max(1,Aspect)), Aspect, distance * .001f, Math.Max(distance * 24,spacing * 17500));
+            * projection;
         MemoryMarshal.Write(MemoryMarshal.AsBytes(constants.AsSpan()), in baseMatrix);
-        constants[16] = new(focus.X, focus.Y, -delta, 0);
+        constants[16] = new(focus.X, focus.Y, -delta, Style.AircraftCabinLights ? constants[5].W : 0);
         constants[4] = new(width, scale, verify ? height : -(float)height, (float)Motion.Elapsed(seconds));
         constants[9]=new(eye,(float)((seconds%2)*500));
         PrepareShadow();
         constants[15].X=Fade;
+        constants[15].Z=MapQualityEnabled ? -1 : 1; // sign of screen-space depth offsets
         dc.UpdateSubresource(constants, camera);
-        if(shadowDirty && constants[12].W>0)RenderShadow();
-        dc.OMSetRenderTargets(target, depth);
-        dc.ClearRenderTargetView(target, new Color4(constants[5].X,constants[5].Y,constants[5].Z,0));
-        dc.ClearDepthStencilView(depth, DepthStencilClearFlags.Depth | DepthStencilClearFlags.Stencil, 1, 0);
-        dc.VSSetShader(terrainVs);
-        dc.PSSetShader(pavementMask is null ? terrainPs : pavementPs!);
-        dc.DrawIndexed(grid.Count, grid.Offset, 0);
-
-        // Overlay blending preserves the terrain alpha marker but changes its RGB.
-        if (verify) ReadPixels(checkEdges: true);
-        DrawBuildings();
+        BindAtmosphere(matrix,eye);
+        bool cache = CanCacheBackground(matrix,scale,verify);
+        if (!cache || !RestoreBackground())
+        {
+            if(shadowDirty && constants[12].W>0)RenderShadow();
+            dc.OMSetRenderTargets(target, depth);
+            dc.ClearRenderTargetView(target, new Color4(constants[5].X,constants[5].Y,constants[5].Z,0));
+            dc.ClearDepthStencilView(depth, DepthStencilClearFlags.Depth | DepthStencilClearFlags.Stencil, MapQualityEnabled ? 0 : 1, 0);
+            if (UseSkyScattering()) PrepareSkyScattering();
+            try
+            {
+                dc.OMSetDepthStencilState(SceneWriteDepth, 0);
+                dc.VSSetShader(terrainVs);
+                dc.PSSetShader(pavementMask is null ? terrainPs : pavementPs!);
+                dc.DrawIndexed(grid.Count, grid.Offset, 0);
+                DrawSky();
+            }
+            finally { EndSkyScattering(); }
+            if (verify) ReadPixels(checkEdges: true);
+            DrawBuildings();
+            dc.OMSetDepthStencilState(null, 0);
+            if (cache) SaveBackground();
+        }
         if (constants[5].W>0) DrawGround();
         DrawAircraft(matrix, scale);
         DrawFade();
@@ -323,7 +376,7 @@ internal sealed partial class TerrainPass : IDisposable
         return verify ? ReadPixels(checkEdges: false) : 0;
     }
 
-    private int ReadPixels(bool checkEdges)
+    internal int ReadPixels(bool checkEdges)
     {
         var desc = back.Description;
         desc.Usage = ResourceUsage.Staging;
@@ -358,9 +411,9 @@ internal sealed partial class TerrainPass : IDisposable
                 if (checkEdges && (pixel >> 24) == 254)
                 {
                     EdgePixels++;
-                    if (Math.Abs((int)(pixel & 255) - constants[5].X*255) > 1 ||
+                    if (!drawSky && (Math.Abs((int)(pixel & 255) - constants[5].X*255) > 1 ||
                         Math.Abs((int)((pixel >> 8) & 255) - constants[5].Y*255) > 1 ||
-                        Math.Abs((int)((pixel >> 16) & 255) - constants[5].Z*255) > 1)
+                        Math.Abs((int)((pixel >> 16) & 255) - constants[5].Z*255) > 1))
                         throw new InvalidDataException("Visible terrain boundary");
                 }
                 if ((pixel >> 24) == 0) continue;
@@ -377,8 +430,12 @@ internal sealed partial class TerrainPass : IDisposable
     public void Dispose()
     {
         ReleasePavement();
+        ReleaseBackground();
         ReleaseSceneQuality();
         nativeDepth?.Dispose();
+        nativeDepthRead?.Dispose();
+        nativeDepthTexture?.Dispose();
+        liveryView?.Dispose();
         foreach(var overlay in screenTextures) overlay.Dispose();
         screenTextures.Clear();
         dc?.ClearState();
