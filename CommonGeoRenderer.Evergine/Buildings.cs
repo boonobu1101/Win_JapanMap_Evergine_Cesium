@@ -152,6 +152,7 @@ internal sealed partial class TerrainPass
             float range=length(origin.xyz+v.local-eye.xyz);
             float wall=1-smoothstep(.25,.85,abs(n.z));
             float3 radiance=0;
+            float filter=0;
             if(v.uv.z<-.5){
                 WardFacade(v,n,range,base,radiance);
             }else{
@@ -163,7 +164,16 @@ internal sealed partial class TerrainPass
                 wash*=lerp(1-.55*smoothstep(6,40,h),.85+.55*smoothstep(80,110,h),tower);
                 float3 lamp=v.emission;
                 if(v.uv.z>1.5) lamp*=base;
-                if(lamp.r>.99 && lamp.g<.06 && lamp.b<.03)lamp*=1-smoothstep(45,105,fmod(eye.w,500));
+                if(lamp.r>.99 && lamp.g<.06 && lamp.b<.03) {
+                    lamp*=1-smoothstep(45,105,fmod(eye.w,500));
+                } else if(mapQuality.y==2 && sky.w>0) {
+                    // Inverse alpha tags steady lights for the 2x resolve.
+                    // 2*tan(30 degrees) across the longer viewport dimension.
+                    // Stand-number strokes are about 0.4 m wide at double height.
+                    float metresPerPixel=range*1.15470054/max(mapQuality.z,mapQuality.w);
+                    float peak=sky.w*night.z*1.8*max(lamp.r,max(lamp.g,lamp.b));
+                    filter=smoothstep(.18,.55,metresPerPixel)*smoothstep(.1,.5,peak);
+                }
                 radiance=(lamp+base*lerp(float3(1,.8,.58),float3(1,.92,.78),tower)*wash*.32)
                     *sky.w*night.z*1.8*(1-smoothstep(4000,30000,range));
             }
@@ -171,7 +181,7 @@ internal sealed partial class TerrainPass
             float3 ray=origin.xyz+v.local-eye.xyz;
             shaded=AtmosphereSurfaceLight(dot(n,ray)>0?-n:n,shaded);
             float hazeRange=AtmosphereHazeDistance(ray,range,0);
-            return float4(lerp(shaded+radiance,AtmosphereHaze(ray,sky.rgb),smoothstep(22000,110000,hazeRange)*.72),1);
+            return float4(lerp(shaded+radiance,AtmosphereHaze(ray,sky.rgb),smoothstep(22000,110000,hazeRange)*.72),1-filter);
         }
     """;
     private sealed class Resident : IDisposable

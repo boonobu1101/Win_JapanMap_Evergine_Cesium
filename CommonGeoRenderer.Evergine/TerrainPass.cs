@@ -352,7 +352,8 @@ internal sealed partial class TerrainPass : IDisposable
         {
             if(shadowDirty && constants[12].W>0)RenderShadow();
             dc.OMSetRenderTargets(target, depth);
-            dc.ClearRenderTargetView(target, new Color4(constants[5].X,constants[5].Y,constants[5].Z,0));
+            // At 2x, alpha 1 means no emissive scenery, including the sky.
+            dc.ClearRenderTargetView(target, new Color4(constants[5].X,constants[5].Y,constants[5].Z,qualityPercent==200 ? 1 : 0));
             dc.ClearDepthStencilView(depth, DepthStencilClearFlags.Depth | DepthStencilClearFlags.Stencil, MapQualityEnabled ? 0 : 1, 0);
             if (UseSkyScattering()) PrepareSkyScattering();
             try

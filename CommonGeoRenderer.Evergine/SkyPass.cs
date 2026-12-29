@@ -67,6 +67,7 @@ internal sealed partial class TerrainPass
         """;
 
     private const string SkyShader = AtmosphereShader + SkyFunctions + """
+        cbuffer Quality : register(b9) { float4 quality; }
         cbuffer Camera : register(b0) { float4 matrixRows[4]; float4 settings; float4 legacySky; float4 unusedRows[9]; float4 options; }
 
         float4 VS(uint id : SV_VertexID) : SV_Position {
@@ -99,7 +100,7 @@ internal sealed partial class TerrainPass
                     rgb = lerp(saturate(rgb + light * halo), light, disc);
                 }
             }
-            return float4(rgb, 0);
+            return float4(rgb, quality.y == 2 ? 1 : 0);
         }
         """;
 

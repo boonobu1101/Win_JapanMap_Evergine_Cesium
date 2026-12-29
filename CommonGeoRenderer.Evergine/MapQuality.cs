@@ -152,10 +152,35 @@ internal sealed partial class TerrainPass
         float4 VS(uint id : SV_VertexID) : SV_Position {
             return float4(id==1 ? 3 : -1, id==2 ? -3 : 1, 0, 1);
         }
+        cbuffer Camera : register(b0) { float4 unused[5]; float4 sky; }
+        // A 2x bilinear read covers four subpixels. A half-covered pixel
+        // already warrants full filtering. Use the same weight in both
+        // directions so light removed from one pixel goes to its neighbour.
+        float3 Transfer(float4 center, float4 tap) {
+            float coverage = saturate(2*(1-min(center.a,tap.a)));
+            return (tap.rgb-center.rgb)*coverage;
+        }
+        float4 ResolveNight(float2 uv, float4 center) {
+            // Binomial 3x3 kernel on output pixels. Two source texels
+            // per step, no mixing between two unmarked pixels.
+            float3 change = 0;
+            [unroll] for (int y=-2; y<=2; y+=2) {
+                [unroll] for (int x=-2; x<=2; x+=2) {
+                    if (x==0 && y==0) continue;
+                    float4 tap = scene.SampleLevel(linearClamp,uv,0,int2(x,y));
+                    change += Transfer(center,tap) * (x==0 || y==0 ? .125 : .0625);
+                }
+            }
+            return float4(center.rgb+change, 1);
+        }
         float4 Resolve(float4 position) {
             float2 uv = position.xy / quality.zw;
             // At exactly 2x the bilinear sample is the mean of four texels.
-            if (quality.y == 2) return scene.SampleLevel(linearClamp, uv, 0);
+            if (quality.y == 2) {
+                float4 center = scene.SampleLevel(linearClamp, uv, 0);
+                [branch] if (sky.w>0) return ResolveNight(uv,center);
+                return center;
+            }
             uint w, h;
             scene.GetDimensions(w,h);
             float2 dims = float2(w,h);

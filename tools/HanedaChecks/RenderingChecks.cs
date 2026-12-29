@@ -69,10 +69,42 @@ internal static partial class Program
         }
     }
 
+    // The lit stand numbers and apron floodlights used to blink as they
+    // moved between SSAA samples. Keep the clock fixed to exclude beacons.
+    private static void TestNightOrbit(TileRenderer renderer)
+    {
+        renderer.Style = new() { Night=true, ForceNight=true, MapQualityPercent=200, BuildingCulling=true };
+        const int width = 520, height = 270;
+        var previous = new byte[width * height];
+        var older = new byte[previous.Length];
+        int spikes = 0, bright = 0;
+        for (int frame = 0; frame < 32; frame++)
+        {
+            renderer.CaptureResolved(1.567f + frame * MathF.PI / 3600, .23f, 1250, 1, .42);
+            var pixels = renderer.VerifiedPixels;
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int i = y * width + x;
+                byte green = (byte)((pixels[(y + 45) * 640 + x + 60] >> 8) & 255);
+                if (green > 128) bright++;
+                if (frame >= 2 && Math.Abs(previous[i] - older[i]) >= 128 &&
+                    Math.Abs(green - previous[i]) >= 128 && Math.Abs(green - older[i]) <= 16)
+                    spikes++;
+                older[i] = previous[i];
+                previous[i] = green;
+            }
+        }
+        Check(bright > 1000, $"Missing night lighting ({bright} bright samples)");
+        Check(spikes <= 5, $"Night orbit produced {spikes} single-frame spikes");
+        Console.WriteLine($"PASS 2x night orbit, {spikes} single-frame spikes, {bright} bright samples");
+    }
+
     private static void TestRendering(TileRenderer renderer, TerrainMesh original, byte[] pixels)
     {
         var scene = original with { Scenery=original.Scenery.Select(s=>s.WithVisibilityBounds()).ToArray() };
         renderer.Upload(scene,pixels);
+        TestNightOrbit(renderer);
         var view = new TerrainPass.BuildingView(Matrix4x4.Identity,1,Vector4.Zero);
         var block = new TerrainPass.BuildingBatch(-1,0,3,Vector4.Zero,Vector4.One);
         Check(view.Visible(block,Vector4.Zero) && !view.Visible(block,new(20,20,0,0)), "Offscreen rejection");
