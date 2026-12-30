@@ -155,6 +155,37 @@ public partial class SettingsWindow : Window
         Field(rendering, nameof(rendering.CacheBackgroundEnableBit), "固定視点の背景をGPUに保存して再利用");
         Field(rendering, nameof(rendering.AdaptivePreloadEnableBit), "空港巡回の先読み量をCPU負荷に合わせて調整（地図の先読み時）");
         Page("描画・負荷");
+        Heading("Win Hima Air との連携（設定を閉じると反映）");
+        Field(rendering, nameof(rendering.HimawariCloudsEnableBit), "表示中の地図にひまわりの雲を重ねる");
+        var cloudLabel = (Style)FindResource("SettingLabel");
+        void PercentRow(string label, string key, string enabled, int min, int max)
+        {
+            var row = new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(20,8,0,16) };
+            row.SetBinding(IsEnabledProperty, new Binding(enabled) { Source=rendering });
+            row.Children.Add(new TextBlock { Text=label, Style=cloudLabel, Width=160 });
+            var slider = new Slider { Width=280, Minimum=min, Maximum=max, IsSnapToTickEnabled=true, TickFrequency=1 };
+            slider.SetBinding(Slider.ValueProperty,new Binding(key){ Source=rendering, Mode=BindingMode.TwoWay });
+            row.Children.Add(slider);
+            var percent = new TextBlock { Style=cloudLabel, Width=64, TextAlignment=TextAlignment.Right };
+            percent.SetBinding(TextBlock.TextProperty,new Binding(key){ Source=rendering, StringFormat="{0} %" });
+            row.Children.Add(percent);
+            panel.Children.Add(row);
+        }
+        PercentRow("雲の不透明度", nameof(rendering.HimawariOpacityPercent), nameof(rendering.HimawariCloudsEnableBit), 1, 100);
+        Heading("雨と雪（推定）");
+        Field(rendering, nameof(rendering.HimawariPrecipitationEnableBit), "地表に雨（水色）と雪（白）を重ねる");
+        var animate = new CheckBox { Content="地上付近で風に合わせて雨と雪を動かす", Margin=new Thickness(20,4,0,4) };
+        animate.SetBinding(CheckBox.IsCheckedProperty, new Binding(nameof(rendering.HimawariAnimationEnableBit)) { Source=rendering, Mode=BindingMode.TwoWay });
+        animate.SetBinding(IsEnabledProperty, new Binding(nameof(rendering.HimawariPrecipitationEnableBit)) { Source=rendering });
+        panel.Children.Add(animate);
+        PercentRow("雨雪の強さ", nameof(rendering.HimawariWeatherStrengthPercent), nameof(rendering.HimawariPrecipitationEnableBit), 10, 200);
+        void Note(string text) => panel.Children.Add(new TextBlock { Style=cloudLabel, Text=text,
+            TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,4,0,4) });
+        Note("同じPCの Win Hima Air で「地図アプリへ雲を配信」をオンにしてください。");
+        Note("雨雪には配信元の同時刻の降水データを使います。Win Hima Air の「雨と雪を地図に重ねる（推定）」をオンにして記録してください。");
+        Note("雨雪の動きは地上に近づいて横から確認できます。風の記録がないときは風による横流れを止めます。");
+        Note("Wide・Detail・Airport の表示範囲に応じて受信します。航空機の過去データを再生中も気象は最新の完成観測です。");
+        Page("ひまわり雲");
         Field(options,"ReadableLabelsEnableBit","読みやすいラベル");
         Field(options,"ShowFlightsUnrelatedToJapanEnableBit","日本発着以外の便も表示");
         foreach(var (name,view) in new[]{("Wide",options.Wide),("Airport",options.Airport)})

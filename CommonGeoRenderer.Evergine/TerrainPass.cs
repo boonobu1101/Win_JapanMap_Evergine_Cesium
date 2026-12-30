@@ -54,6 +54,7 @@ public sealed partial class TileRenderer
         terrain.SetPlaces(frame.Places);
         terrain.Aspect=frame.Aspect;terrain.LookUp=frame.LookUp;terrain.FocusHeight=frame.FocusHeight;terrain.Fade=frame.Fade;
         terrain.Configure(frame.Style, frame.SolarTime, frame.Seconds);
+        terrain.BindClouds(cloudLayer);
         long started = frame.Style.AdaptivePreload ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         chain.InitFrame();
         var result = terrain.Draw(frame.Yaw, frame.Tilt, frame.Distance, frame.Scale, frame.Verify, frame.East, frame.North, frame.Seconds);
@@ -76,8 +77,8 @@ internal sealed partial class TerrainPass : IDisposable
             return mul(float4(world,1),vp);
         }
         """;
-    private const string Shader = """
-        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; float4 options; float4 orbit; }
+    private static readonly string Shader = """
+        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; float4 options; float4 orbit; float4 weatherBounds; float4 weatherStyle; }
         """ + OrbitProjection + AtmosphereShader + SkyFunctions + MapFiltering + """
         Texture2D<float4> points : register(t0);
         Texture2D<float4> lamps : register(t3);
@@ -88,15 +89,17 @@ internal sealed partial class TerrainPass : IDisposable
         Texture2D<float4> gridCoords : register(t9);
         Texture2D<float4> middle : register(t10);
         Texture2D<float4> farMap : register(t11);
-        """ + CoverageShader + PavementShader + """
+        Texture2D<float4> precipitation : register(t35);
+        """ + "\n" + Himawari.Link.HimawariGpu.SurfaceShader + "\n" + CoverageShader + PavementShader + """
         struct Vertex {float4 pos:SV_Position; float2 uv:TEXCOORD0; float3 local:POSITION;
-                       float2 lonlat:TEXCOORD1; float4 outer:TEXCOORD2; float2 regionalUv:TEXCOORD3;};
+                       float2 lonlat:TEXCOORD1; float4 outer:TEXCOORD2; float2 regionalUv:TEXCOORD3; float metres:TEXCOORD4;};
         Vertex VS(uint id:SV_VertexID) {
             uint w = (uint)settings.x;
             uint2 xy = uint2(id % w, id / w);
             float4 p = points.Load(int3(xy,0));
             Vertex v;
             v.local = float3(p.xy, p.z + p.w * settings.y);
+            v.metres = p.w;
             v.pos = ProjectOrbit(v.local);
             v.uv = (xy + .5) / settings.x;
             float4 x=gridCoords.Load(int3(xy.x,0,0));
@@ -141,6 +144,9 @@ internal sealed partial class TerrainPass : IDisposable
             rgb = saturate((rgb-.5)*tone.y+.5);
             float3 surface = lerp(float3(.23,.26,.27),pow(saturate(rgb),tone.w)*tone.x,balance.w)*light;
             surface = AtmosphereSurfaceLight(n, surface);
+            // Use the unscaled DEM. The open sea and missing elevations are
+            // stored as zero and must not turn into an uninterrupted snow field.
+            surface = HimawariSurface(surface,v.lonlat,v.metres,light,weatherBounds,weatherStyle.x);
             if(shadow.w>0){
                 float2 st=v.local.xy*shadow.z+.5;
                 float fade=1-smoothstep(.46,.5,max(abs(st.x-.5),abs(st.y-.5)));
@@ -220,6 +226,7 @@ internal sealed partial class TerrainPass : IDisposable
 
     private void SetMetrics(TerrainMesh mesh)
     {
+        rainPose = null;
         constants[10]=default;
         SetPavement(mesh);
         surface = mesh;
@@ -241,7 +248,7 @@ internal sealed partial class TerrainPass : IDisposable
         SetBuildings(mesh);
         surface=mesh with{Pavement=null,Scenery=[],Lamps=[],LampGround=[],Emission=null,MidPhoto=null,FarPhoto=null};
     }
-    private readonly Vector4[] constants = new Vector4[17];
+    private readonly Vector4[] constants = new Vector4[19];
 
     public void Setup(nint nativeDevice, nint swap, TerrainMesh mesh, byte[] pixels, uint side,uint rows)
     {
@@ -363,6 +370,8 @@ internal sealed partial class TerrainPass : IDisposable
         PrepareShadow();
         constants[15].X=Fade;
         constants[15].Z=MapQualityEnabled ? -1 : 1; // sign of screen-space depth offsets
+        AnimatingWeather = appliedClouds is { AnimateWeather: true } &&
+            TileRenderer.CanAnimateWeather(tilt, LookUp, distance) && VisiblePrecipitation(matrix, eye, scale);
         dc.UpdateSubresource(constants, camera);
         BindAtmosphere(matrix,eye);
         bool cache = CanCacheBackground(matrix,scale,verify);
@@ -379,15 +388,19 @@ internal sealed partial class TerrainPass : IDisposable
                 dc.OMSetDepthStencilState(SceneWriteDepth, 0);
                 dc.VSSetShader(terrainVs);
                 dc.PSSetShader(pavementMask is null ? terrainPs : pavementPs!);
+                if (weatherTexture != null) dc.PSSetShaderResource(35, weatherTexture);
                 dc.DrawIndexed(grid.Count, grid.Offset, 0);
+                if (weatherTexture != null) dc.PSSetShaderResource(35, null!);
                 DrawSky();
             }
             finally { EndSkyScattering(); }
             if (verify) ReadPixels(checkEdges: true);
             DrawBuildings();
             dc.OMSetDepthStencilState(null, 0);
+            if (cloudTexture != null) DrawClouds(eye, matrix, projection);
             if (cache) SaveBackground();
         }
+        if (AnimatingWeather) DrawPrecipitation(matrix, eye, seconds);
         if (constants[5].W>0) DrawGround();
         DrawAircraft(matrix, scale);
         DrawFade();
@@ -448,6 +461,8 @@ internal sealed partial class TerrainPass : IDisposable
 
     public void Dispose()
     {
+        cloudTexture?.Dispose();
+        weatherTexture?.Dispose();
         ReleasePavement();
         ReleaseBackground();
         ReleaseSceneQuality();

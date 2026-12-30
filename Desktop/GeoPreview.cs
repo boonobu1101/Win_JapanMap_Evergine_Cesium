@@ -66,7 +66,7 @@ internal sealed partial class GeoPane : UserControl
         }
         owner.Closed += (_, _) => { closed = true; StopAircraftFrames(); lifetime.Cancel(); sessions.Dispose(); pending?.Cancel(); host.Dispose(); tiles.Dispose(); };
         go.Click += (_, _) => Jump();
-        home.Click += (_, _) => { follow.IsChecked = false; tilt = 1.54f; Navigate(new(137, 34, 4)); };
+        home.Click += (_, _) => { follow.IsChecked=false; ground=default; renderer.LookUp=0; tilt=1.54f; Navigate(new(137, 34, 4)); };
         PreviewKeyDown += MoveCamera;
         host.MouseInput+=MapMouse;
         PreviewMouseWheel += (_, e) =>
@@ -273,6 +273,7 @@ internal sealed partial class GeoPane : UserControl
                 if (queued && (Math.Abs(target.Level-view.Level) > 1 || Math.Max(Math.Abs(east),Math.Abs(north)) > 640))
                     continue;
                 renderer.Upload(frame.Mesh, frame.Pixels);
+                groundPoints = new(frame.Mesh.Points);
                 if(prepared!=null)DesktopApp.Log($"Tour upload preloaded camera={target.Camera} detail={detail?.Loaded??0}/64 mapsMissing={frame.MapsMissing} demMissing={frame.DemMissing}");
 
                 displayed = target;
@@ -310,12 +311,32 @@ internal sealed partial class GeoPane : UserControl
         if(renderer.Style.Night && !renderer.CoverageReady)EnsureCoverage();
         var (east, north) = TerrainExtent.Offset(current, view);
         int limit = current.Level == 4 ? 400 : 960;
+        east = Math.Clamp(east, -limit, limit);
+        north = Math.Clamp(north, -limit, limit);
         float distance = Math.Clamp(view.Distance, current.Distance * .5f, current.Distance * 1.5f);
-        if (!verify && timestamp.HasValue && !checkLive)
-            renderer.QueueDraw(yaw, tilt, distance, scale, Math.Clamp(east, -limit, limit), Math.Clamp(north, -limit, limit), timestamp.Value);
-        else
-            renderer.Draw(yaw, tilt, distance, scale, verify,
-                Math.Clamp(east, -limit, limit), Math.Clamp(north, -limit, limit), timestamp ?? Now);
+        float lookUp = renderer.LookUp;
+        float? focus = renderer.FocusHeight;
+        var pose = ground.Resolve(distance, tilt, lookUp);
+        try
+        {
+            if (ground.Steps > 0 && groundPoints != null && groundPoints.TryGetTarget(out var points))
+            {
+                float centre = ground.Focus(points, pose, east, north, yaw, scale);
+                pose = pose.ForProjection(ref centre);
+                renderer.LookUp = pose.Tilt + pose.Pitch;
+                renderer.FocusHeight = centre;
+            }
+            if (!verify && timestamp.HasValue && !checkLive)
+                renderer.QueueDraw(yaw, pose.Tilt, pose.Distance, scale, east, north, timestamp.Value);
+            else
+                renderer.Draw(yaw, pose.Tilt, pose.Distance, scale, verify, east, north, timestamp ?? Now);
+        }
+        finally
+        {
+            // QueueDraw captures both values synchronously with its camera matrix.
+            renderer.LookUp = lookUp;
+            renderer.FocusHeight = focus;
+        }
     }
     internal void SetScreenOverlays(IReadOnlyList<ScreenOverlay> overlays)
     {
@@ -347,7 +368,7 @@ internal sealed partial class GeoPane : UserControl
         int dx=x-mouseX,dy=y-mouseY;mouseX=x;mouseY=y;
         if(mouseButton==0x204)
         {
-            double factor=view.Distance/Math.Max(1,viewport.ActualHeight)/view.Resolution;
+            double factor=Math.Max(CameraPose.Distance,view.Resolution*80)/Math.Max(1,viewport.ActualHeight)/view.Resolution;
             mousePanX-=factor*(dx*Math.Cos(yaw)+dy*Math.Sin(yaw));
             mousePanY+=factor*(-dy*Math.Cos(yaw)+dx*Math.Sin(yaw));
             int east=(int)mousePanX,south=(int)mousePanY;
@@ -355,10 +376,16 @@ internal sealed partial class GeoPane : UserControl
             view=view.Pan(east,south).Clamp();
             if(Now-lastMouseFetch>.5 && pending==null){lastMouseFetch=Now;Navigate(view);}
         }
-        else {yaw+=dx*.004f;tilt=Math.Clamp(tilt+dy*.004f,.15f,1.54f);}
+        else {yaw+=dx*.004f;AdjustPitch(dy*.004f);}
         drawPending=true;Subscribe();
     }
-    private void Zoom(double delta) => Navigate(view with { Zoom = view.Zoom + delta });
+    private void Zoom(double delta)
+    {
+        var next = ground.Zoom(view, delta);
+        ground = next.Camera;
+        if (view == next.View) Draw();
+        else Navigate(next.View);
+    }
 
     private void MoveCamera(object sender, KeyEventArgs e)
     {
@@ -382,8 +409,8 @@ internal sealed partial class GeoPane : UserControl
             case Key.R: if (useEsri && !sessionReady) SessionChanged(false); else Navigate(view); return;
             case Key.Left: yaw -= .1f; break;
             case Key.Right: yaw += .1f; break;
-            case Key.Up: tilt = Math.Min(1.54f, tilt + .05f); break;
-            case Key.Down: tilt = Math.Max(.15f, tilt - .05f); break;
+            case Key.Up: AdjustPitch(.05f); break;
+            case Key.Down: AdjustPitch(-.05f); break;
             case Key.PageUp: Zoom(.5); return;
             case Key.PageDown: Zoom(-.5); return;
             case Key.Add: case Key.OemPlus: if(ChangeScale!=null)ChangeScale(.2);else scale=Math.Min(5,scale+.2f); break;

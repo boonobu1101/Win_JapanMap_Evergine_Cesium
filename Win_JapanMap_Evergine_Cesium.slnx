@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="Desktop/Desktop.csproj" />
+  <Project Path="Himawari.Link/Himawari.Link.csproj" />
   <Project Path="CommonGeoRenderer.Abstractions/CommonGeoRenderer.Abstractions.csproj" />
   <Project Path="CommonGeoRenderer.Evergine/CommonGeoRenderer.Evergine.csproj" />
   <Project Path="CommonGeoRenderer.Wpf/CommonGeoRenderer.Wpf.csproj" />

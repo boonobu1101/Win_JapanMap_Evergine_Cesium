@@ -343,6 +343,7 @@ internal sealed partial class GeoPreview
             {
                 rendering.Save(DesktopApp.RenderingPath);
                 DesktopApp.Rendering = rendering;
+                if (!stopping) UpdateCloudLayers();
             }
             settingsWindow=null;
             planned=null;

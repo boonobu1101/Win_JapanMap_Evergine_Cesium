@@ -10,6 +10,7 @@ internal sealed partial class TerrainPass
     // headlight beams, airport lights and screen overlays are never baked in.
     private readonly record struct BackgroundPose(Matrix4x4 Projection, Vector4 Orbit, float Scale);
     private BackgroundPose? lastPose;
+    private int weatherWarmup;
     private FlightStyle? cachedStyle;
     private DateTimeOffset cachedSolar;
     private float cachedBeaconPhase;
@@ -31,19 +32,31 @@ internal sealed partial class TerrainPass
 
     private bool CanCacheBackground(Matrix4x4 matrix, float scale, bool verify)
     {
-        if (!Style.CacheBackground) cacheUnavailable = false;
-        if (!Style.CacheBackground || verify || cacheUnavailable)
+        // Falling weather changes every frame even on a stationary empty map.
+        // Reuse the opaque scene and clouds, but never force a large SSAA copy.
+        // Colour is RGBA8 and the depth/stencil copy can be 8 bytes per pixel.
+        bool reuse = Style.CacheBackground ||
+            (AnimatingWeather && (ulong)SceneWidth * SceneHeight * 12 <= 128 * 1024 * 1024);
+        if (!reuse) cacheUnavailable = false;
+        if (!reuse || verify || cacheUnavailable)
         {
             if (lastPose.HasValue) ReleaseBackground();
             return false;
         }
         var pose = new BackgroundPose(matrix, constants[16], scale);
         if (lastPose == pose)
-            return true;
+        {
+            // Brief pauses between camera updates should not allocate a pair
+            // of full-resolution surfaces. Preserve the explicit cache setting.
+            if (Style.CacheBackground || weatherWarmup == 0) return true;
+            weatherWarmup--;
+            return false;
+        }
         // Orbit changes the view each frame. Wait for a repeated pose before
         // allocating or copying any textures, and release them when it moves.
         ReleaseBackground();
         lastPose = pose;
+        weatherWarmup = Style.CacheBackground ? 0 : 3;
         return false;
     }
 

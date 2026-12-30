@@ -19,12 +19,21 @@ internal static partial class Program
     }
 
     [STAThread]
-    public static void Main()
+    public static void Main(string[] args)
     {
         var folder = Directory.CreateTempSubdirectory("HanedaChecks-");
         try
         {
+            TestGroundCamera();
+            if (args is ["--himawari", var pipe])
+            {
+                TestSettings(folder.FullName);
+                TestCloudLink(pipe);
+                TestWeatherLink(pipe);
+                return;
+            }
             TestSettings(folder.FullName);
+            TestFallingWeather();
             TestCitySkyline(folder.FullName);
             TestLayers();
             TestPreloadAsync().GetAwaiter().GetResult();
@@ -48,6 +57,7 @@ internal static partial class Program
         window.Configure(aircraft,new(),settings,new(),rendering,(_,_,_,_,_)=>{},()=>{},fixedTour,["A1","A2","A3","C2"]);
         TestFixedCameraTour(window, fixedTour, directory);
         TestRenderingOptions(window, rendering, directory);
+        TestCloudSettings(window, rendering, directory);
         var page = window.Tabs.Items.OfType<TabItem>().Single(i => i.Header as string == "高精細3D");
         var panel = (StackPanel)((ScrollViewer)page.Content).Content;
         var flags = panel.Children.OfType<CheckBox>().ToDictionary(

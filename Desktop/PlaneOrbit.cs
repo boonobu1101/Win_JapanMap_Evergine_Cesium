@@ -79,7 +79,7 @@ internal sealed partial class GeoPane
     private DateTimeOffset? realSolarTime,orbitSolarTime;
     private double solarLat,solarLon,solarElevation;
     private string? solarMode;
-    internal void BeginFlightOrbit(double track) { yaw=-(float)(track*Math.PI/180); Subscribe(); }
+    internal void BeginFlightOrbit(double track) { ground=default; yaw=-(float)(track*Math.PI/180); Subscribe(); }
     internal void EndFlightOrbit()
     {
         renderer.FocusHeight=null;

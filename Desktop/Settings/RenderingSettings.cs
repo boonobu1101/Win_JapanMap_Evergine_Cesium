@@ -6,6 +6,36 @@ namespace Win_JapanMap.Settings;
 
 internal sealed class RenderingSettings : ObservableObject
 {
+    private bool _himawariClouds;
+    private int _himawariOpacity = 65;
+    private bool _himawariWeather;
+    private bool _himawariAnimation;
+    private int _himawariStrength = 100;
+    public bool HimawariPrecipitationEnableBit
+    {
+        get => _himawariWeather;
+        set => SetProperty(ref _himawariWeather, value);
+    }
+    public bool HimawariAnimationEnableBit
+    {
+        get => _himawariAnimation;
+        set => SetProperty(ref _himawariAnimation, value);
+    }
+    public int HimawariWeatherStrengthPercent
+    {
+        get => _himawariStrength;
+        set => SetProperty(ref _himawariStrength, Math.Clamp(value, 10, 200));
+    }
+    public bool HimawariCloudsEnableBit
+    {
+        get => _himawariClouds;
+        set => SetProperty(ref _himawariClouds, value);
+    }
+    public int HimawariOpacityPercent
+    {
+        get => _himawariOpacity;
+        set => SetProperty(ref _himawariOpacity, Math.Clamp(value, 1, 100));
+    }
     private bool _aircraftHeadlights;
     public bool AircraftHeadlightsEnableBit { get => _aircraftHeadlights; set => SetProperty(ref _aircraftHeadlights, value); }
     private bool _aircraftCabinLights;

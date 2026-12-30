@@ -246,8 +246,10 @@ internal sealed partial class GeoPane
         ActionButton("－",()=>Zoom(-.5));
         ActionButton("↶",()=>{ yaw-=.15f; Draw(); });
         ActionButton("↷",()=>{ yaw+=.15f; Draw(); });
-        ActionButton("俯瞰",()=>{ tilt=1.54f; Draw(); });
-        ActionButton("斜め",()=>{ tilt=.55f; Draw(); });
+        ActionButton("俯瞰",()=>SetAerial());
+        ActionButton("斜め",()=>SetAerial(.55f));
+        ActionButton("水平",()=>SetGroundAngle(0));
+        ActionButton("見上げ",()=>SetGroundAngle(30));
         panel.Children.Add(bar);
         panel.Children.Add(controls);
         AddCameraControls(panel);
@@ -261,6 +263,8 @@ internal sealed partial class GeoPane
         void Reset()
         {
             follow.IsChecked=false;
+            ground=default;
+            renderer.LookUp=0;
             yaw=0;
             tilt=role == GeoRole.Wide ? 1.54f : role == GeoRole.Detail ? 1.1f : .65f;
             scale=renderer.Style.TerrainScale;
@@ -282,6 +286,8 @@ internal sealed partial class GeoPane
         latest=shot;
         if (follow.IsChecked != true) return;
         var camera = TourCamera(shot);
+        ground=default;
+        renderer.LookUp=0;
         yaw = camera.Yaw;
         tilt = camera.Tilt;
         SetCenter(camera.View);

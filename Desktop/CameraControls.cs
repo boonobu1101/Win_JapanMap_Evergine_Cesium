@@ -10,7 +10,7 @@ namespace Win_JapanMap;
 
 internal sealed partial class GeoPane
 {
-    private sealed record Bookmark(string Name,TerrainView View,float Yaw,float Tilt,float Scale,float LookUp=0,int Slot=-1)
+    private sealed record Bookmark(string Name,TerrainView View,float Yaw,float Tilt,float Scale,float LookUp=0,int Slot=-1,GroundCamera Ground=default)
     {
         public override string ToString()=>Name;
     }
@@ -50,12 +50,13 @@ internal sealed partial class GeoPane
         }
         void Store()=>File.WriteAllText(CameraPath,JsonSerializer.Serialize(bookmarks));
         Add("保存",()=>{
-            var b=new Bookmark($"{DateTime.Now:MM/dd HH:mm:ss}",view,yaw,tilt,scale,renderer.LookUp);
+            var b=new Bookmark($"{DateTime.Now:MM/dd HH:mm:ss}",view,yaw,tilt,scale,renderer.LookUp,Ground:ground);
             bookmarks.Add(b);saved.Items.Add(b);saved.SelectedItem=b;Store();
         });
         Add("移動",()=>{
             if(saved.SelectedItem is not Bookmark b)return;
             follow.IsChecked=false;
+            ground=b.Ground;
             renderer.LookUp=b.LookUp;yaw=b.Yaw;tilt=b.Tilt;scale=renderer.Style.TerrainScale;SetCenter(b.View);
         });
         Add("削除",()=>{

@@ -86,6 +86,7 @@ internal sealed partial class GeoPane
     internal void EnsureOrbitFrames() => Subscribe();
     internal Func<double, bool>? BeforeOrbitFrame { get; set; }
     private double lastApproachFrame;
+    private double lastWeatherFrame = -1;
     private TimeSpan? lastRenderedTick;
     private void RenderAircraftFrame(object? sender, EventArgs e)
     {
@@ -108,12 +109,16 @@ internal sealed partial class GeoPane
             int flash = FlightLighting.Flashes(now);
             bool ambient = renderer.ApproachActive && now-lastApproachFrame>=.045 || renderer.Lights > 0 && flash != lastFlash ||
                 (renderer.Style.Night || renderer.Style.Auto || renderer.Style.Atmosphere) && now-lastSolarDraw >= 30;
-            if ((orbitActive || drawPending || ambient) && displayed != null)
+            // Only drive extra frames for precipitation visible from this camera.
+            // Normal aircraft and orbit frames keep their original cadence.
+            bool weather = animateWeather && cloudLayer != null && renderer.IsAnimatingWeather;
+            if ((orbitActive || drawPending || ambient || weather && now-lastWeatherFrame >= .031) && displayed != null)
             {
                 long builds = renderer.AircraftBatchBuilds;
                 long bytes = renderer.AircraftUploadBytes + renderer.AircraftPaletteBytes;
                 bool verify = checkLive && visibleFrames < 3 && modelCount > 0;
                 Draw(verify,now);
+                lastWeatherFrame = now;
                 lastFlash = flash;
                 lastApproachFrame=now;
                 if (now-lastSolarDraw >= 30) lastSolarDraw = now;
@@ -133,7 +138,7 @@ internal sealed partial class GeoPane
                     aircraftStatus.Text = $"航空機　受信 {sourceCount}　モデル対象 {modelCount}　描画要求 {renderer.AircraftInstances}　ラベル {renderer.Labels}　航跡区間 {renderer.Segments}　灯火 {renderer.Lights}";
                 }
             }
-            if (BeforeOrbitFrame == null && !converting && nextAircraft == null && !drawPending && renderer.Lights == 0 && !renderer.Style.Night && !renderer.Style.Auto && !renderer.Style.Atmosphere) StopAircraftFrames();
+            if (!weather && BeforeOrbitFrame == null && !converting && nextAircraft == null && !drawPending && renderer.Lights == 0 && !renderer.Style.Night && !renderer.Style.Auto && !renderer.Style.Atmosphere) StopAircraftFrames();
         }
         catch (Exception ex)
         {

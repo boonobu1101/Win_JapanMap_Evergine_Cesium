@@ -14,6 +14,45 @@ dotnet build Win_JapanMap_Evergine_Cesium.slnx -c Release
 
 Desktop 以下の bin/Release/net10.0-windows10.0.17763/Win_JapanMap_Evergine_Cesium.exe をダブルクリックします。移動時は依存 DLL と JapanMap フォルダーを含め、出力フォルダー全体をコピーしてください。
 
+## ひまわり雲
+
+1. 同じPC、同じWindowsユーザーで対応版 Win Hima Air のメイン画面を開き、**地図アプリへ雲を配信** をオンにします。別PCの観測を利用する場合は Win Hima Air の配信元に共有フォルダーを指定します。
+2. JapanMap の **操作 → 航空機・地図設定 → ひまわり雲** で **表示中の地図にひまわりの雲を重ねる** をオンにして設定を閉じます。不透明度は初期値65％です。設定は `rendering.json` の `HimawariCloudsEnableBit`（初期値オフ）と `HimawariOpacityPercent` に保存されます。
+3. Wide・Detail・Airport の表示中の各地図が緯度経度の範囲を要求します。地図下部で観測時刻（日本時間）と中心付近の雲頂の目安を確認できます。30分以上前の観測には「更新待ち」と表示します。雲は航空機の再生時刻にかかわらず配信元の最新の完成観測を使います。
+
+地図が要求範囲内にある間は約1分ごとに変更を確認し、同じ観測なら再送しません。配信切断を検出すると気象表示を消し、約10秒ごとに再接続します。雲と雨雪の両方がオフの間は問い合わせを行いません。雲は気象庁・NOAAの観測を加工した推定表示です。航空機・ラベルは視認性のため雲の手前に描きます。
+
+### 雨・雪と風
+
+1. 記録を担当する Win Hima Air で **⚙ → 地表の表示 → 雨と雪を地図に重ねる（推定）** を有効にし、自動記録をオンにします。共有フォルダーを使う場合も、そのフォルダーに同時刻の降水・風が必要です。配信中は Win Hima Air のメイン画面だけを開いておけます。
+2. JapanMap の **操作 → 航空機・地図設定 → ひまわり雲** で **地表に雨（水色）と雪（白）を重ねる** と **地上付近で風に合わせて雨と雪を動かす** をオンにして設定を閉じます。両方とも初期値はオフです。雨雪の強さは10～200%で調整できます。雲と雨雪の表示は独立しており、雨雪だけでも使えます。
+3. 降水域に移動し、**操作 → 地上 2 m から水平（0°）** または **地上 2 m から見上げ（+30°）** を選びます。ホイールで地図の最大ズームからさらに近づくと地表2 mまで降ります。左ドラッグで方向と角度を調整し、右ドラッグで移動します。上向きは最大88°です。**操作 → 俯瞰に戻る** で上空へ戻ります。地表は標高データ基準です。建物内に入った場合は右ドラッグで移動してください。
+
+強い雨では雨筋と遠方の雨の幕が重なり、雪は風に流されながら揺れます。配信元が降水強度と湿球温度から雨雪を推定し、アメダスの地上風を補間します。地形による局地的な気温補正は含みません。中心付近の風速表示は補間後の値です。風が欠測のときは風による横流れを止め、降水が未取得のときは雨雪を表示しません。航空機の再生中も気象情報は最新の完成観測です。
+
+GPUは陸上の地形に雨雪の色を付け、地表付近の視点だけに粒を描きます。視野外や地形に隠れた降水による余分な描画は、固定視点で表示判定が終わると停止します。航空機やカメラ移動の更新周期はそのままです。固定視点での降水中は雲と地形を再利用します。設定は `rendering.json` の `HimawariPrecipitationEnableBit`、`HimawariAnimationEnableBit`、`HimawariWeatherStrengthPercent` に保存されます。
+
+### ほかの地図アプリでの受信
+
+[Himawari.Link](Himawari.Link/README.md) は、WPFやEvergineに依存しない .NET 10 の共通ライブラリです。描画に使うHLSL、定数の計算、通信クライアントを同梱します。データだけを取得する場合は [HimawariCloudClient.cs](Himawari.Link/HimawariCloudClient.cs) 単体でも使えます。配信側の処理やひまわり画像の展開は不要です。
+
+~~~csharp
+using Himawari.Link;
+
+var clouds = new HimawariCloudClient();
+var reply = await clouds.RequestAsync(CloudRegion.Point(139.78, 35.55), null, CancellationToken.None, includeWeather: true);
+if (reply.Status == "ok")
+{
+    var sample = reply.Sample();
+    if (sample.Density > 0) Console.WriteLine($"{reply.ObservedAt:O}  {sample.TopMetres:F0} m");
+    if (reply.SampleWeather() is { } w) Console.WriteLine($"雨 {w.Rain:F2} 雪 {w.Snow:F2} 東向き {w.EastMetresPerSecond:F2} m/s 北向き {w.NorthMetresPerSecond:F2} m/s");
+}
+~~~
+
+矩形の例は `new CloudRegion(138, 34, 141, 37, 300, 300)` です。西、南、東、北、幅、高さの順です。返却画素は北西から行順にRGBA各8ビットです。更新確認には同じ矩形・サイズ・表示内容で保持している `reply.Frame` を第2引数に渡し、`unchanged` なら前回の画素を使います。接続できないときにはタイムアウトやI/O例外が発生します。
+
+`includeWeather` を省略すると雲だけ、`weatherOnly: true` なら降水・風だけを要求します。後者では `Sample()` を呼ばずに `SampleWeather()` を使用します。雨と雪は0～1の表示強度です。風は東・北成分を0.25 m/s単位で格納し、欠測時は0です。降水のない矩形では画素を省略するため、風だけを調べる場合は1地点で要求します。
+
 ## 航空機と設定
 
 初回に D:\_codex\Win_JapanMap から AirMap の設定・視点・軌跡と航空機表示・空港ツアーの設定を D:\_codex\Win_JapanMap_Evergine_Cesium にコピーします。以後、設定ファイルは独立します。録画先、再生元など設定内のパスは引き継ぎます。初回に Airport の表示項目が全て無効なら航空機表示を有効にします。FR24 Relay が有効な場合は既存の取得方式に従い、接続済みのリレーを利用するか、同梱のリレーから Chrome を起動します。

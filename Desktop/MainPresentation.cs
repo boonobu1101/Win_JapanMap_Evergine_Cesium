@@ -133,6 +133,16 @@ internal sealed partial class GeoPreview
         foreach(var name in wide.CameraNames)mode.Items.Add(name);
         mode.SelectedIndex=tour.EnableBit?1:0;
         Item("現在の視点を保存",()=>{wide.SaveCamera();mode.Items.Add(wide.CameraNames[^1]);});
+        void ManualAngle(Action<GeoPane> set)
+        {
+            StopViews();
+            if(mode.SelectedIndex is not (3 or 4 or 5)) mode.SelectedIndex=0;
+            set(mode.SelectedIndex switch { 4=>detail!, 5=>airport!, _=>wide });
+            TickLabels();
+        }
+        Item("地上 2 m から水平（0°）",()=>ManualAngle(p=>p.SetGroundAngle(0)));
+        Item("地上 2 m から見上げ（+30°）",()=>ManualAngle(p=>p.SetGroundAngle(30)));
+        Item("俯瞰に戻る",()=>ManualAngle(p=>p.SetAerial()));
         Item("空港旋回 切替",()=>tour.AirportOrbitEnableBit=!tour.AirportOrbitEnableBit);
         Item("日本位置図 切替",()=>options.AirportLocationMapEnableBit=!options.AirportLocationMapEnableBit);
         foreach(var n in new[]{"夜景オフ","夜景自動","強制夜間"})Item(n,()=>{vm.Settings.NightLightingEnableBit=n!="夜景オフ";vm.Settings.NightLightingForceNightEnableBit=n=="強制夜間";RefreshScene();});
@@ -239,7 +249,7 @@ internal sealed partial class GeoPreview
             title.Visibility=ActualWidth>=1560?Visibility.Visible:Visibility.Collapsed;
             left.LayoutTransform=right.LayoutTransform=new ScaleTransform(Math.Min(1,ActualWidth/1350),Math.Min(1,ActualWidth/1350));
         };
-        wide.ManualMapInput=()=>{if(!tour.EnableBit){StopViews();if(mode.SelectedIndex!=0)mode.SelectedIndex=0;}};
+        wide.ManualMapInput=()=>{if(!tour.EnableBit){StopViews();if(mode.SelectedIndex is not (0 or 3))mode.SelectedIndex=0;}};
         SetupOverlay();
         SourceInitialized+=(_,_)=>{ ((HwndSource)PresentationSource.FromVisual(this)).AddHook(ExtendWindowTrackSize); ApplyResolution(DesktopApp.RenderHeight); };
         var first=AirportTourPlanner.NextSpecifiedAirport(tour.AirportCodes,null)??AirportTourPlanner.Airports.First(a=>a.Code=="RJTT");
@@ -397,12 +407,13 @@ internal sealed partial class GeoPreview
         UpdateFixedStatus();
         metrics.Text=wide.Metrics;
         upcoming.Text=planned!=null?"  次の空港 "+planned.Airport.Name:tour.EnableBit?"  次の空港: 未選定（切替約15秒前に選定）":"";
-        credit.Text=wide.Credit;
+        credit.Text=wide.Credit + CloudCredit();
         refreshScreenOverlays?.Invoke();
         info.Text=vm.StatusText;
     }
     private int preloadCycle=-1;
     private void TickMain(){
+        UpdateCloudLayers();
         TickLabels();
         wide.UpdatePlaceLabels();
         detail?.UpdatePlaceLabels();
@@ -428,14 +439,25 @@ internal sealed partial class GeoPane
         coverageRequest?.Cancel();
         renderer.Dispose();
         renderer.Initialize(viewport.Handle,DesktopApp.RenderWidth,DesktopApp.RenderHeight);
+        cloudLayer?.Rebind();
         displayed=null;pending?.Cancel();Navigate(view);
     }
     internal bool Orbit;
-    internal string Metrics=>$"  高度 {view.Distance*Math.Sin(tilt):N0}m / 距離 {view.Distance*Math.Cos(tilt):N0}m / 俯角 {(tilt-renderer.LookUp)*180/Math.PI:F1}°";
+    internal string Metrics
+    {
+        get
+        {
+            var pose=CameraPose;
+            string angle = Math.Abs(pose.Pitch)<.0008f ? "水平 0°" :
+                $"{(pose.Pitch>0?"仰角":"俯角")} {Math.Abs(pose.Pitch)*180/Math.PI:F1}°";
+            return $"  高度 {pose.Height:N0}m / 距離 {Math.Max(0,pose.Radius):N0}m / {angle}";
+        }
+    }
     internal string Credit=>(useEsri && !sessionReady?sessions.StatusText:attribution.Text)+"　PLATEAU（国土交通省） / NASA Black Marble / © OpenStreetMap contributors";
     internal void Turn(double degrees){yaw-=(float)(degrees*Math.PI/180);if(displayed==null)Draw();else{drawPending=true;Subscribe();}}
     internal void ShowAirport(AirportTourShot shot){
         Orbit=true;
+        ground=default;
         yaw=-(float)(shot.HeadingDeg*Math.PI/180);
         float pitch=Math.Clamp((float)(Math.Abs(shot.PitchDeg)*Math.PI/180),.10f,1.5f);
         renderer.LookUp=(float)Math.Atan(Math.Tan(Math.PI/6)*9/16/3);
@@ -470,9 +492,15 @@ internal sealed partial class GeoPane
         tilt=(float)Math.Clamp(Mix(a.Tilt,b.Tilt)+pitchDownDeg*arch*Math.PI/180,.1,1.55);
         renderer.LookUp=(float)Mix(a.LookUp,b.LookUp);
         double span=Math.Max(Math.Abs(a.View.Longitude-b.View.Longitude)*90000,Math.Abs(a.View.Latitude-b.View.Latitude)*111000);
-        double pullback=Math.Max(0,Math.Log2(Math.Max(1,span)/Math.Max(a.View.Distance,b.View.Distance)));
+        // Interpolate zoom beyond the last tile level as a continuous camera
+        // distance. Two angles at the same spot must not fly back to 4 km.
+        float rangeA = a.Ground.Resolve(a.View.Distance,a.Tilt,a.LookUp).Distance;
+        float rangeB = b.Ground.Resolve(b.View.Distance,b.Tilt,b.LookUp).Distance;
+        double pullback=Math.Max(0,Math.Log2(Math.Max(1,span)/Math.Max(rangeA,rangeB)));
+        double zoom=Mix(a.View.Zoom+a.Ground.Steps,b.View.Zoom+b.Ground.Steps)-arch*pullback;
+        ground=zoom<=14 ? default : new(zoom-14, (float)(Mix(a.Ground.SkyPitch,b.Ground.SkyPitch)-pitchDownDeg*arch*Math.PI/180));
         var target=new TerrainView(Mix(a.View.Longitude,b.View.Longitude),Mix(a.View.Latitude,b.View.Latitude),
-            Mix(a.View.Zoom,b.View.Zoom)-arch*pullback).Clamp();
+            zoom).Clamp();
         // Move between uploads using the resident terrain. Bound tile requests while in transit.
         if(displayed is {} current && Now-lastLegFetch>=.55 && pending==null){
             var (east,north)=TerrainExtent.Offset(current,target);
@@ -487,7 +515,7 @@ internal sealed partial class GeoPane
         Subscribe();
     }
     internal void SaveCamera(){
-        var b=new Bookmark($"{DateTime.Now:MM/dd HH:mm:ss}",view,yaw,tilt,scale,renderer.LookUp);
+        var b=new Bookmark($"{DateTime.Now:MM/dd HH:mm:ss}",view,yaw,tilt,scale,renderer.LookUp,Ground:ground);
         bookmarks.Add(b);saved.Items.Add(b);saved.SelectedItem=b;
         File.WriteAllText(CameraPath,System.Text.Json.JsonSerializer.Serialize(bookmarks));
     }
@@ -495,6 +523,7 @@ internal sealed partial class GeoPane
         if(saved.Items.Count==0)return;
         saved.SelectedIndex=index%saved.Items.Count;
         var b=(Bookmark)saved.SelectedItem;
+        ground=b.Ground;
         Orbit=false;renderer.LookUp=b.LookUp;yaw=b.Yaw;tilt=b.Tilt;scale=renderer.Style.TerrainScale;SetCenter(b.View);
     }
     internal void ChangeMap(string selected,string apiKey,BingImagery? bing=null){

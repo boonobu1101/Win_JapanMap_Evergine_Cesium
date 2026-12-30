@@ -55,6 +55,7 @@ public sealed partial class TileRenderer : IGeoMapRenderer
         {
         terrain?.Dispose();
         terrain = null;
+        cloudLayer = null;
         motion = new();
         chain?.Dispose();
         chain = null;
