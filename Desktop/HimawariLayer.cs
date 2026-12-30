@@ -149,7 +149,7 @@ internal sealed partial class GeoPane
     private int weatherStrength;
     internal string CloudCaption => cloudLayer?.Caption(view) ?? "地図を準備中";
 
-    internal void UpdateClouds()
+    internal void UpdateClouds(bool force=false)
     {
         var settings = DesktopApp.Rendering;
         bool weather = settings.HimawariPrecipitationEnableBit;
@@ -171,6 +171,7 @@ internal sealed partial class GeoPane
         bool restyle = animateWeather != animate || weatherStrength != settings.HimawariWeatherStrengthPercent;
         animateWeather = animate;
         weatherStrength = settings.HimawariWeatherStrengthPercent;
+        if (force) cloudLayer.Reset();
         _ = cloudLayer.UpdateAsync(view, settings.HimawariCloudsEnableBit ? settings.HimawariOpacityPercent : 0,
             Environment.TickCount64, lifetime.Token, weather);
         if (restyle) cloudLayer.Rebind();
@@ -181,11 +182,13 @@ internal sealed partial class GeoPane
 
 internal sealed partial class GeoPreview
 {
-    private void UpdateCloudLayers()
+    private void UpdateCloudLayers(bool force=false)
     {
-        wide.UpdateClouds();
-        detail?.UpdateClouds();
-        airport?.UpdateClouds();
+        wide.UpdateClouds(force);
+        detail?.UpdateClouds(force);
+        airport?.UpdateClouds(force);
+        if (settingsWindow is Win_AirMap.SettingsWindow w)
+            w.WeatherStatus.Text = CloudCredit() is { Length: >0 } caption ? caption.Trim() : "雲・雨雪の表示はオフです。";
     }
 
     private string CloudCredit()

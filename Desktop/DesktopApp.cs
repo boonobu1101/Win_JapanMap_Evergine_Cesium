@@ -328,11 +328,24 @@ internal sealed partial class GeoPreview
         lod.PropertyChanged+=(_,_)=>sceneryChanged=true;
         var rendering = RenderingSettings.Load(DesktopApp.RenderingPath);
         bool renderingChanged = false;
-        void MarkRenderingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change) => renderingChanged = true;
+        void MarkRenderingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
+        {
+            renderingChanged = true;
+            if (stopping || change.PropertyName?.StartsWith("Himawari",StringComparison.Ordinal)!=true) return;
+            var live=DesktopApp.Rendering;
+            live.HimawariCloudsEnableBit=rendering.HimawariCloudsEnableBit;
+            live.HimawariOpacityPercent=rendering.HimawariOpacityPercent;
+            live.HimawariPrecipitationEnableBit=rendering.HimawariPrecipitationEnableBit;
+            live.HimawariAnimationEnableBit=rendering.HimawariAnimationEnableBit;
+            live.HimawariWeatherStrengthPercent=rendering.HimawariWeatherStrengthPercent;
+            UpdateCloudLayers();
+        }
         rendering.PropertyChanged += MarkRenderingChanged;
         w.Configure(options,tour,scenery,lod,rendering,StartManualPlaneOrbit,StopManualPlaneOrbit,
             fixedTour,wide.CameraNames);
         settingsWindow=w;
+        w.WeatherRefresh+=()=>UpdateCloudLayers(force:true);
+        UpdateCloudLayers();
         w.Closed+=(_,_)=>{
             refresh.Stop();
             vm.Settings.PropertyChanged-=Changed;

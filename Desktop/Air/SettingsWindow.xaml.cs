@@ -9,6 +9,8 @@ namespace Win_AirMap;
 
 public partial class SettingsWindow : Window
 {
+    internal TextBlock WeatherStatus { get; } = new() { TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,6,0,6) };
+    internal event Action? WeatherRefresh;
     public SettingsWindow(MainViewModel vm){InitializeComponent();DataContext=vm;}
 
     internal void Configure(AircraftDisplayOptions options,AirportTourSettings tour,HanedaScenerySettings scenery,PlateauLodSettings lod,RenderingSettings rendering,
@@ -155,7 +157,13 @@ public partial class SettingsWindow : Window
         Field(rendering, nameof(rendering.CacheBackgroundEnableBit), "固定視点の背景をGPUに保存して再利用");
         Field(rendering, nameof(rendering.AdaptivePreloadEnableBit), "空港巡回の先読み量をCPU負荷に合わせて調整（地図の先読み時）");
         Page("描画・負荷");
-        Heading("Win Hima Air との連携（設定を閉じると反映）");
+        Heading("Win Hima Air との連携（変更はすぐに反映）");
+        WeatherStatus.Style=(Style)FindResource("SettingLabel");
+        panel.Children.Add(WeatherStatus);
+        var retry = new Button { Content="今すぐ受信", HorizontalAlignment=HorizontalAlignment.Left,
+            Padding=new Thickness(12,4,12,4), Margin=new Thickness(0,0,0,8) };
+        retry.Click+=(_,_)=>WeatherRefresh?.Invoke();
+        panel.Children.Add(retry);
         Field(rendering, nameof(rendering.HimawariCloudsEnableBit), "表示中の地図にひまわりの雲を重ねる");
         var cloudLabel = (Style)FindResource("SettingLabel");
         void PercentRow(string label, string key, string enabled, int min, int max)
@@ -182,6 +190,8 @@ public partial class SettingsWindow : Window
         void Note(string text) => panel.Children.Add(new TextBlock { Style=cloudLabel, Text=text,
             TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,4,0,4) });
         Note("同じPCの Win Hima Air で「地図アプリへ雲を配信」をオンにしてください。");
+        Note("別PCを使う場合は、配信元で「上の参照先」を選びます。日別ZIPの保存先ではなく、frames と history のあるフォルダーを指定してください。");
+        Note("受信済みでも雲が頭上にある場合は「操作 → 地上 2 m から見上げ（+30°）」で確認できます。");
         Note("雨雪には配信元の同時刻の降水データを使います。Win Hima Air の「雨と雪を地図に重ねる（推定）」をオンにして記録してください。");
         Note("雨雪の動きは地上に近づいて横から確認できます。風の記録がないときは風による横流れを止めます。");
         Note("Wide・Detail・Airport の表示範囲に応じて受信します。航空機の過去データを再生中も気象は最新の完成観測です。");
