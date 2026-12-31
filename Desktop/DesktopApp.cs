@@ -220,9 +220,28 @@ internal sealed partial class GeoPreview
         if(!stopping)RefreshScene();
     }
     private void Save(){StorePlayback();vm.SaveSettings();options.Save(displayPath);tour.Save(tourPath);fixedTour.Save(FixedTourPath);}
-    private AirportTourShot? PlanNext()
+    private TourStop? PlanNext()
     {
         var targets=GetOrbitTargets();
+        var shot=PlanAirport(targets);
+        if(tour.EnableBit && tour.LargeAircraftOrbitEnableBit &&
+            LargeAircraftSelector.Select(latest,vm.Settings.MaxAgeSeconds,previousLargeKey,Random.Shared) is {} large)
+        {
+            var target=shot==null ? null : targets.GetValueOrDefault(shot.Airport.Code);
+            var camera=AirportTourVisitCamera.Select(tour,target,Random.Shared,large,shot!=null);
+            if(camera!=null) return new(camera.Mode==AirportTourCameraMode.LargeAircraftOrbit ? null : shot,camera);
+        }
+        return shot==null ? null : new(shot);
+    }
+
+    private void PreloadStop(TourStop stop)
+    {
+        if(stop.Large is {} plane) wide.PreloadLargeOrbit(plane,tour.LargeAircraftOrbitDistanceMeters);
+        else if(stop.Shot is {} shot) wide.PreloadAirport(shot);
+    }
+
+    private AirportTourShot? PlanAirport(IReadOnlyDictionary<string,RenderedAircraft> targets)
+    {
         bool airportCamera=AirportTourVisitCamera.HasAirportCamera(tour);
         if(!airportCamera && !tour.AircraftOrbitEnableBit)return null;
         var required=airportCamera?null:targets;
@@ -248,17 +267,24 @@ internal sealed partial class GeoPreview
     {
         LeaveFixedTour();
         if(tourTransition!=null)return;
-        var shot=planned??PlanNext();
+        var stop=planned??PlanNext();
         planned=null;
-        if(shot==null){nextTour=DateTime.Now.AddSeconds(3);return;}
+        if(stop?.Large is {} candidate && CurrentLarge(candidate.Key)==null) stop=PlanNext();
+        if(stop==null){nextTour=DateTime.Now.AddSeconds(3);return;}
         using var transition=new CancellationTokenSource();
         tourTransition=transition;
         try
         {
+            if(stop.Large is {} large)
+            {
+                await ShowLargeOrbit(large,transition.Token);
+                return;
+            }
+            var shot=stop.Shot!;
             if(tour.PreloadEnableBit){
                 wide.PreloadAirport(shot);
                 if(!await wide.WaitPreload(transition.Token)){
-                    planned=shot;
+                    planned=stop;
                     nextTour=DateTime.Now.AddSeconds(1);
                     DesktopApp.Log($"Tour deferred {shot.Airport.Code}: terrain or detail still loading");
                     return;
@@ -276,7 +302,7 @@ internal sealed partial class GeoPreview
                 ShowBookmark(slot);
                 nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
             }
-            else ShowShot(shot);
+            else ShowShot(shot,stop.Camera);
             if(tourCameraLocked)
             {
                 await wide.WaitDestination(transition.Token);

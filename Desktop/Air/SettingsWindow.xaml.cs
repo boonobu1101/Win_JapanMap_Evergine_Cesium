@@ -278,10 +278,14 @@ public partial class SettingsWindow : Window
         }
         Heading("空港巡回のカメラ");
         panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
-            Text="有効なカメラの重みに比例して抽選します。追従できる機体がないときは離着陸機を除きます。" });
+            Text="有効なカメラの重みに比例して抽選します。対象機がない追従視点は抽選から除きます。" });
         WeightedCamera(nameof(tour.FixedAirportEnableBit), nameof(tour.FixedAirportWeight), "空港の固定表示");
         WeightedCamera(nameof(tour.AirportOrbitEnableBit), nameof(tour.AirportOrbitWeight), "空港の周りを旋回");
         WeightedCamera(nameof(tour.AircraftOrbitEnableBit), nameof(tour.AircraftOrbitWeight), "離着陸機 Orbit（飛行機を追従）");
+        WeightedCamera(nameof(tour.LargeAircraftOrbitEnableBit), nameof(tour.LargeAircraftOrbitWeight), "大型機 上空からOrbit");
+        Field(tour,nameof(tour.LargeAircraftOrbitDistanceMeters),"大型機の旋回距離（6,000～50,000 m）");
+        Field(tour,nameof(tour.LargeAircraftApproachSeconds),"上空から側面への移動（3～60秒）");
+        Field(tour,nameof(tour.LargeAircraftOrbitSpeedDegPerSecond),"大型機の旋回速度（0.5～15度／秒）");
         Field(tour,"AirportOrbitSpeedDegPerSecond","旋回速度（度／秒）");
         Field(tour,"AircraftOrbitSpeedDegPerSecond","離着陸機の旋回速度（度／秒）");
         Field(tour,"MinimumPitchDeg","最小俯角（度）");

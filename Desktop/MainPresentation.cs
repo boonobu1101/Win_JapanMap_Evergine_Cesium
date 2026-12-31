@@ -103,7 +103,11 @@ internal sealed partial class GeoPreview
     }
     internal bool IsTourActive => tour?.EnableBit == true;
     private double orbitTime;
-    private AirportTourShot? planned;
+    private sealed record TourStop(AirportTourShot? Shot, AirportTourVisitCamera? Camera = null)
+    {
+        public RenderedAircraft? Large => Camera?.Mode==AirportTourCameraMode.LargeAircraftOrbit ? Camera.Aircraft : null;
+    }
+    private TourStop? planned;
     private static TextBlock Caption(double size)=>new(){FontSize=size,Foreground=Brushes.White,FontWeight=FontWeights.SemiBold,HorizontalAlignment=HorizontalAlignment.Right,Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=4,ShadowDepth=1}};
     private void SetupMain()
     {
@@ -375,7 +379,7 @@ internal sealed partial class GeoPreview
         }
     }
     private Action? refreshScreenOverlays;
-    private void ShowShot(AirportTourShot shot)
+    private void ShowShot(AirportTourShot shot, AirportTourVisitCamera? selected = null)
     {
         LeaveFixedTour();
         StopPlaneOrbit();
@@ -391,7 +395,10 @@ internal sealed partial class GeoPreview
         if(tour.EnableBit)
         {
             GetOrbitTargets().TryGetValue(shot.Airport.Code,out var target);
-            var camera=AirportTourVisitCamera.Select(tour,target,Random.Shared);
+            // A preselected departure/arrival may no longer be available at the end of preload.
+            var camera=selected;
+            if(camera==null || camera.Mode==AirportTourCameraMode.AircraftOrbit && camera.Aircraft?.Key!=target?.Key)
+                camera=AirportTourVisitCamera.Select(tour,target,Random.Shared);
             wide.Orbit=camera?.Mode==AirportTourCameraMode.AirportOrbit;
             if(camera?.Mode==AirportTourCameraMode.AircraftOrbit && camera.Aircraft is {} aircraft)
             {
@@ -403,10 +410,11 @@ internal sealed partial class GeoPreview
     }
     private void TickLabels(){
         clockText.Text=DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss");
-        locator.Visibility=options.AirportLocationMapEnableBit && fixedRun==null?Visibility.Visible:Visibility.Collapsed;
+        locator.Visibility=options.AirportLocationMapEnableBit && fixedRun==null && !largeOrbitActive?Visibility.Visible:Visibility.Collapsed;
         UpdateFixedStatus();
         metrics.Text=wide.Metrics;
-        upcoming.Text=planned!=null?"  次の空港 "+planned.Airport.Name:tour.EnableBit?"  次の空港: 未選定（切替約15秒前に選定）":"";
+        upcoming.Text=planned?.Large is {} large ? "  次の大型機 "+FlightName(large) :
+            planned?.Shot is {} shot ? "  次の空港 "+shot.Airport.Name :tour.EnableBit?"  次の空港: 未選定（切替約15秒前に選定）":"";
         credit.Text=wide.Credit + CloudCredit();
         refreshScreenOverlays?.Invoke();
         info.Text=vm.StatusText;
@@ -419,13 +427,13 @@ internal sealed partial class GeoPreview
         detail?.UpdatePlaceLabels();
         airport?.UpdatePlaceLabels();
         wide.UpdateSolarTime(vm.IsDataPlaying?vm.DataPlaybackTime:null);
-        if(!tour.EnableBit || playingViews)return;
+        if(!tour.EnableBit || playingViews || tourTransition!=null)return;
         if(DateTime.Now>=nextTour)NextAirport();
         else if(planned==null && DateTime.Now>=nextTour.AddSeconds(-15))
         {
             planned=PlanNext();
             if(planned!=null && tour.PreloadEnableBit && preloadCycle!=cycle)
-            {preloadCycle=cycle;wide.PreloadAirport(planned);}
+            {preloadCycle=cycle;PreloadStop(planned);}
         }
     }
 }

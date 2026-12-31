@@ -314,7 +314,8 @@ internal sealed partial class GeoPane : UserControl
         int limit = current.Level == 4 ? 400 : 960;
         east = Math.Clamp(east, -limit, limit);
         north = Math.Clamp(north, -limit, limit);
-        float distance = Math.Clamp(view.Distance, current.Distance * .5f, current.Distance * 1.5f);
+        // A delayed terrain LOD must not hold the descending camera and then snap it forward.
+        float distance = renderer.LargeOrbitTargetKey != null ? view.Distance : Math.Clamp(view.Distance, current.Distance * .5f, current.Distance * 1.5f);
         float lookUp = renderer.LookUp;
         float? focus = renderer.FocusHeight;
         var pose = ground.Resolve(distance, tilt, lookUp);

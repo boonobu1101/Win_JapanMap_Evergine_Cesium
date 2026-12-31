@@ -58,6 +58,7 @@ internal static partial class Program
         var airportTour = new AirportTourSettings();
         window.Configure(aircraft,airportTour,settings,new(),rendering,(_,_,_,_,_)=>{},()=>{},fixedTour,["A1","A2","A3","C2"]);
         TestTourWeights(window, airportTour, directory);
+        TestLargeOrbit();
         TestFixedCameraTour(window, fixedTour, directory);
         TestRenderingOptions(window, rendering, directory);
         TestCloudSettings(window, rendering, directory);

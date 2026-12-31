@@ -12,6 +12,58 @@ internal sealed partial class GeoPreview
     private string orbitMode="通常旋回";
     private bool automaticOrbit;
     private int planeTourCount;
+    private string? previousLargeKey;
+    private bool largeOrbitActive;
+    private double approachDuration;
+    private static string FlightName(RenderedAircraft plane) =>
+        string.IsNullOrWhiteSpace(plane.Flight) ? plane.Key : plane.Flight;
+
+    private RenderedAircraft? CurrentLarge(string key) =>
+        tour.EnableBit && tour.LargeAircraftOrbitEnableBit &&
+        latest.FirstOrDefault(p=>p.Key==key) is {} plane && LargeAircraftSelector.IsEligible(plane,vm.Settings.MaxAgeSeconds)
+            ? plane : null;
+
+    private async Task ShowLargeOrbit(RenderedAircraft plannedPlane, CancellationToken ct)
+    {
+        // Keep the airport itinerary and its five-visit cycle intact during this cut.
+        preloadCycle=-1;
+        if(tour.PreloadEnableBit)
+        {
+            wide.PreloadLargeOrbit(plannedPlane,tour.LargeAircraftOrbitDistanceMeters);
+            await wide.WaitPreload(ct);
+        }
+        ct.ThrowIfCancellationRequested();
+        if(CurrentLarge(plannedPlane.Key)==null){ nextTour=DateTime.Now; return; }
+        tourCameraLocked=true;
+        if(tour.FadeOutBeforeCameraChangeEnableBit) await wide.FadeTo(1,tour.FadeSeconds,ct);
+        ct.ThrowIfCancellationRequested();
+        if(CurrentLarge(plannedPlane.Key) is not {} plane){ nextTour=DateTime.Now; return; }
+        StopPlaneOrbit();
+        previousLargeKey=plane.Key;
+        approachDuration=Math.Min(tour.LargeAircraftApproachSeconds,tour.StaySeconds*.6);
+        StartPlaneOrbit(plane.Key,tour.LargeAircraftOrbitDistanceMeters,5,
+            tour.LargeAircraftOrbitSpeedDegPerSecond,"通常旋回",true);
+        largeOrbitActive=true;
+        airportName.Text=FlightName(plane);
+        english.Text=plane.TypeCode+"  大型機 Orbit";
+        TickLabels();
+        wide.StartLargeOrbitView(plannedPlane,plane,orbitDistance);
+        await wide.WaitDestination(ct);
+        ct.ThrowIfCancellationRequested();
+        if(!largeOrbitActive)return;
+        if(CurrentLarge(plane.Key) is not {} live)
+        {
+            StopPlaneOrbit();
+            nextTour=DateTime.Now;
+            return;
+        }
+        // Recenter on the live pose after loading the map around the earlier preload position.
+        wide.TrackFlight(live,orbitDistance,orbitPitch,orbitRate,0,0,orbitMode,true,GeoPane.Now,approachDuration);
+        if(tour.FadeOutBeforeCameraChangeEnableBit) await wide.FadeTo(0,tour.FadeSeconds,ct);
+        orbitStarted=GeoPane.Now;
+        nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
+    }
+
     private bool resumeAirportTour;
     private IReadOnlyDictionary<string,RenderedAircraft> GetOrbitTargets()
         => tour.AircraftOrbitEnableBit
@@ -59,6 +111,12 @@ internal sealed partial class GeoPreview
 
     private void StopPlaneOrbit()
     {
+        if(largeOrbitActive)
+        {
+            airportName.Text=lastAirport?.Name??"";
+            english.Text=lastAirport?.EnglishName??"";
+        }
+        largeOrbitActive=false;
         orbitKey=null;
         wide.EndFlightOrbit();
     }
@@ -67,9 +125,15 @@ internal sealed partial class GeoPreview
     {
         if(orbitKey==null || !wide.IsVisible)return;
         if(automaticOrbit && !tour.EnableBit){StopPlaneOrbit();return;}
-        var a=latest.FirstOrDefault(x=>x.Key==orbitKey);
+        var a=largeOrbitActive ? CurrentLarge(orbitKey) : latest.FirstOrDefault(x=>x.Key==orbitKey);
+        if(largeOrbitActive && a==null)
+        {
+            StopPlaneOrbit();
+            nextTour=DateTime.Now;
+            return;
+        }
         if(a==null || a.AgeSeconds>vm.Settings.MaxAgeSeconds)return;
-        wide.TrackFlight(a,orbitDistance,orbitPitch,orbitRate,delta,now-orbitStarted,orbitMode,automaticOrbit,now);
+        wide.TrackFlight(a,orbitDistance,orbitPitch,orbitRate,delta,now-orbitStarted,orbitMode,automaticOrbit,now,largeOrbitActive ? approachDuration : 0);
     }
 }
 
@@ -82,6 +146,7 @@ internal sealed partial class GeoPane
     internal void BeginFlightOrbit(double track) { ground=default; yaw=-(float)(track*Math.PI/180); Subscribe(); }
     internal void EndFlightOrbit()
     {
+        renderer.LargeOrbitTargetKey=null;
         renderer.FocusHeight=null;
         orbitSolarTime=null;solarMode=null;
         renderer.SolarTime=realSolarTime;
@@ -114,7 +179,29 @@ internal sealed partial class GeoPane
         orbitSolarTime=low+(high-low)/2;solarLat=lat;solarLon=lon;solarElevation=desired;solarMode=mode;
         return orbitSolarTime.Value;
     }
-    internal void TrackFlight(RenderedAircraft aircraft,double distance,double pitch,double rate,double delta,double elapsed,string mode,bool automatic,double now)
+    private static TerrainView LargeStart(RenderedAircraft plane,double distance)
+    {
+        var center=new TerrainView(plane.Lon,plane.Lat,9);
+        var start=LargeAircraftOrbitPath.Sample(0,0,distance,0,1);
+        return (center with { Zoom=9+Math.Log2(center.Distance/start.Distance) }).Clamp();
+    }
+
+    internal void PreloadLargeOrbit(RenderedAircraft plane,double distance) =>
+        PreloadView(LargeStart(plane,distance),plane.Key);
+
+    internal void StartLargeOrbitView(RenderedAircraft planned,RenderedAircraft current,double distance)
+    {
+        renderer.LargeOrbitTargetKey=current.Key;
+        var start=LargeAircraftOrbitPath.Sample(0,current.TrackDeg??0,distance,0,1);
+        renderer.FocusHeight=(float)((current.AltitudeFt??0)*.3048*renderer.Style.AltitudeScale);
+        renderer.LookUp=0;
+        yaw=(float)start.Yaw;
+        tilt=(float)(start.Pitch*Math.PI/180);
+        lastFlightTerrain=-10;
+        SetCenter(LargeStart(planned,distance));
+    }
+
+    internal void TrackFlight(RenderedAircraft aircraft,double distance,double pitch,double rate,double delta,double elapsed,string mode,bool automatic,double now,double approachSeconds=0)
     {
         var sample=renderer.SampleAircraft(aircraft.Key,now);
         double lat=sample?.Latitude??aircraft.Lat,lon=sample?.Longitude??aircraft.Lon;
@@ -135,7 +222,15 @@ internal sealed partial class GeoPane
         else
         {
             if(orbitSolarTime.HasValue){orbitSolarTime=null;solarMode=null;renderer.SolarTime=realSolarTime;}
-            if(automatic)
+            if(approachSeconds>0)
+            {
+                var path=LargeAircraftOrbitPath.Sample(elapsed,sample?.TrackDegrees??aircraft.TrackDeg??0,
+                    distance,rate,approachSeconds);
+                yaw=(float)path.Yaw;
+                pitchRad=path.Pitch*Math.PI/180;
+                distance=path.Distance;
+            }
+            else if(automatic)
             {
                 double track=sample?.TrackDegrees??aircraft.TrackDeg??0;
                 double bearing=(track+180+90*Math.Sin(elapsed*rate/90))*Math.PI/180;

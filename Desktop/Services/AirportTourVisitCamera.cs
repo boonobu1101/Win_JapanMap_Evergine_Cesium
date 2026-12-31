@@ -9,17 +9,18 @@ internal static class TourWeights
 {
     // An unavailable option contributes no tickets to this draw.
     internal static T? Draw<T>(Random random, (T Mode, int Weight) first,
-        (T Mode, int Weight) second, (T Mode, int Weight) third) where T : struct, Enum
+        (T Mode, int Weight) second, (T Mode, int Weight) third, (T Mode, int Weight) fourth = default) where T : struct, Enum
     {
-        int total = first.Weight + second.Weight + third.Weight;
+        int total = first.Weight + second.Weight + third.Weight + fourth.Weight;
         if (total == 0) return null;
         int ticket = random.Next(total);
         if (ticket < first.Weight) return first.Mode;
-        return ticket < first.Weight + second.Weight ? second.Mode : third.Mode;
+        if (ticket < first.Weight + second.Weight) return second.Mode;
+        return ticket < total - fourth.Weight ? third.Mode : fourth.Mode;
     }
 }
 
-internal enum AirportTourCameraMode { FixedAirport, AirportOrbit, AircraftOrbit }
+internal enum AirportTourCameraMode { FixedAirport, AirportOrbit, AircraftOrbit, LargeAircraftOrbit }
 
 internal sealed record AirportTourVisitCamera(
     AirportTourCameraMode Mode, RenderedAircraft? Aircraft = null, double? OrbitSpeedDegPerSecond = null)
@@ -28,17 +29,20 @@ internal sealed record AirportTourVisitCamera(
         => settings.FixedAirportEnableBit || settings.AirportOrbitEnableBit;
 
     internal static AirportTourVisitCamera? Select(
-        AirportTourSettings settings, RenderedAircraft? target, Random random)
+        AirportTourSettings settings, RenderedAircraft? target, Random random,
+        RenderedAircraft? largeAircraft = null, bool airportAvailable = true)
     {
         var selected = TourWeights.Draw(random,
-            (AirportTourCameraMode.FixedAirport, settings.FixedAirportEnableBit ? settings.FixedAirportWeight : 0),
-            (AirportTourCameraMode.AirportOrbit, settings.AirportOrbitEnableBit ? settings.AirportOrbitWeight : 0),
-            (AirportTourCameraMode.AircraftOrbit, settings.AircraftOrbitEnableBit && target != null ? settings.AircraftOrbitWeight : 0));
+            (AirportTourCameraMode.FixedAirport, airportAvailable && settings.FixedAirportEnableBit ? settings.FixedAirportWeight : 0),
+            (AirportTourCameraMode.AirportOrbit, airportAvailable && settings.AirportOrbitEnableBit ? settings.AirportOrbitWeight : 0),
+            (AirportTourCameraMode.AircraftOrbit, airportAvailable && settings.AircraftOrbitEnableBit && target != null ? settings.AircraftOrbitWeight : 0),
+            (AirportTourCameraMode.LargeAircraftOrbit, settings.LargeAircraftOrbitEnableBit && largeAircraft != null ? settings.LargeAircraftOrbitWeight : 0));
         if (selected is not { } mode) return null;
         return mode switch
         {
             AirportTourCameraMode.AirportOrbit => new(mode, OrbitSpeedDegPerSecond: settings.AirportOrbitSpeedDegPerSecond),
             AirportTourCameraMode.AircraftOrbit => new(mode, target, settings.AircraftOrbitSpeedDegPerSecond),
+            AirportTourCameraMode.LargeAircraftOrbit => new(mode, largeAircraft, settings.LargeAircraftOrbitSpeedDegPerSecond),
             _ => new(mode)
         };
     }

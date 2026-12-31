@@ -165,6 +165,14 @@ internal sealed partial class TerrainPass
     private Matrix4x4 lastCamera;
     private float lastScale;
     private bool dirtyAircraft = true;
+    private string? largeOrbitTargetKey;
+    internal void SetLargeOrbitTarget(string? key)
+    {
+        if (largeOrbitTargetKey == key) return;
+        largeOrbitTargetKey = key;
+        dirtyAircraft = true;
+    }
+
     public required AircraftMotion Motion { get; set; }
     public uint AircraftMask { get; private set; }
     public Vector2 AircraftCentre { get; private set; }
@@ -367,7 +375,10 @@ internal sealed partial class TerrainPass
             if (!valid || Outside(clipA, clipB)) continue;
             var cameraEye=new Vector3(constants[9].X,constants[9].Y,constants[9].Z);
             float opacity=Style.Haze.Transmission(new Vector3(end.X,end.Y,end.Z) - cameraEye);
-            if(opacity<=0)continue;
+            // Keep distance fading for trails, altitude lines, lights and shadows.
+            bool tracked = largeOrbitTargetKey != null && b.Key == largeOrbitTargetKey;
+            if(opacity<=0 && !tracked)continue;
+            float bodyOpacity = tracked ? 1 : opacity;
             var turn = AircraftSegment.Turn(a.TrackDegrees, b.TrackDegrees);
             bool changes = start != end || turn != 0;
             var last = AircraftTransmission(b,eyeMetres,new(end.X-cameraEye.X,end.Y-cameraEye.Y));
@@ -375,29 +386,33 @@ internal sealed partial class TerrainPass
                 ? AircraftTransmission(a,eyeMetres,new(start.X-cameraEye.X,start.Y-cameraEye.Y)) : last;
             if (changes && rate > 0) MovingInstances++;
             var angles = new Vector4((float)(a.TrackDegrees * Math.PI / 180), (float)(turn * Math.PI / 180),
-                changes ? rate : 0, PoseOpacity(opacity*first.Body,opacity*last.Body));
+                changes ? rate : 0, PoseOpacity(bodyOpacity*first.Body,bodyOpacity*last.Body));
             if (b.Decoration is { } info)
             {
                 float alpha=info.Opacity*opacity;
                 float fromAlpha=alpha*first.Markings, toAlpha=alpha*last.Markings;
-                if (Style.Trails)
+                if (Style.Trails && opacity>0)
                 {
                     Trail(info.History,b,start,end,angles.Z,true,fromAlpha,toAlpha);
                     Trail(info.Pattern,b,start,end,angles.Z,false,fromAlpha,toAlpha);
                 }
-                if(Style.AltitudeLines && !b.Ground && Project(b with{Ground=true,HeightMetres=0},out var foot,out var baseClip) && baseClip.W>0)
+                if(opacity>0 && Style.AltitudeLines && !b.Ground && Project(b with{Ground=true,HeightMetres=0},out var foot,out var baseClip) && baseClip.W>0)
                     tracks.Add(start with{W=0},end with{W=angles.Z},new(.8f,.92f,1,PoseOpacity(.36f*fromAlpha,.36f*toAlpha)),new(0,0,1,0),foot);
-                if (Style.Labels) AddLabel(b.Key,info,start,end,angles.Z,clipB,fromAlpha,toAlpha);
+                if (Style.Labels)
+                {
+                    float labelOpacity=info.Opacity*bodyOpacity;
+                    AddLabel(b.Key,info,start,end,angles.Z,clipB,labelOpacity*first.Markings,labelOpacity*last.Markings);
+                }
                 if (info.LabelOnly) continue;
                 float beacon=PoseOpacity(alpha*first.Beacon,alpha*last.Beacon);
                 info=info with {Opacity=PoseOpacity(alpha*first.Body,alpha*last.Body)};
-                if (Style.Models && Style.Lights) AddLights(info,start,end,angles,b.Model,beacon);
-                if (Style.Models && Style.AircraftHeadlights) AddForwardLights(b,info,start,end,angles,beacon);
+                if (opacity>0 && Style.Models && Style.Lights) AddLights(info,start,end,angles,b.Model,beacon);
+                if (opacity>0 && Style.Models && Style.AircraftHeadlights) AddForwardLights(b,info,start,end,angles,beacon);
             }
             if (Style.Models)
             {
                 var body = AddInstance(b.Model,start,end,angles,b.Palette,Style.AirlineLivery ? b.Livery : null);
-                var shadow = Style.GroundShadows ? ShadowGeometry(b.Model) : null;
+                var shadow = opacity>0 && Style.GroundShadows ? ShadowGeometry(b.Model) : null;
                 double? shadowOffset = deployed ? .025 : null;
                 if(shadow != null && Project(b with{Ground=true,GroundOffset=shadowOffset,HeightMetres=0,Model=shadow},out var shadowEnd,out _))
                 {

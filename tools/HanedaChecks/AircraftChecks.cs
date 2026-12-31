@@ -49,6 +49,7 @@ internal static partial class Program
         renderer.SolarTime = new DateTimeOffset(2026,6,1,3,0,0,TimeSpan.Zero);
         renderer.Upload(mesh,Enumerable.Repeat((byte)105,width*width*4).ToArray());
         var adapter = new GeoAircraftAdapter();
+        TestLargeOrbitFrames(renderer,adapter);
 
         AircraftPose Pose(FlightStyle style, double speed=52, string airline="ANA", bool ground=true) =>
             adapter.ConvertFrame([new RenderedAircraft
