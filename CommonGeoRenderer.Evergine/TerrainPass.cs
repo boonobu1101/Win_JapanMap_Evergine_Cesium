@@ -66,7 +66,7 @@ public sealed partial class TileRenderer
         terrain.BindClouds(cloudLayer);
         long started = frame.Style.AdaptivePreload ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         chain.InitFrame();
-        var result = terrain.Draw(frame.Yaw, frame.Tilt, frame.Distance, frame.Scale, frame.Verify, frame.East, frame.North, frame.Seconds);
+        var result = terrain.Draw(frame.Yaw, frame.Tilt, frame.Distance, frame.Scale, frame.Verify, frame.East, frame.North, frame.Seconds, frame.SolarTime);
         terrain.DrawScreenOverlays(frame.Overlays);
         if (readResolved) terrain.ReadPixels(checkEdges:false);
         chain.Present();
@@ -366,7 +366,7 @@ internal sealed partial class TerrainPass : IDisposable
         return projection;
     }
 
-    public int Draw(float yaw, float tilt, float distance, float scale, bool verify, int east = 0, int north = 0, double seconds = 0)
+    public int Draw(float yaw, float tilt, float distance, float scale, bool verify, int east, int north, double seconds, DateTimeOffset time)
     {
         ConfigureSceneQuality(verify);
         BindPhotoSamplers();
@@ -408,8 +408,10 @@ internal sealed partial class TerrainPass : IDisposable
         constants[15].Z=MapQualityEnabled ? -1 : 1; // sign of screen-space depth offsets
         bool drawWeather = PrepareWeather(matrix, eye, scale, tilt, distance);
         constants[18].W = ApronMirrorStrength(eye, tilt-LookUp);
-        dc.UpdateSubresource(constants, camera);
         BindAtmosphere(matrix,eye);
+        Vector4 skyHorizon = default;
+        float stars = Style.StarrySky && Style.StarCount > 0 ? PrepareStars(eye,out skyHorizon) : 0;
+        dc.UpdateSubresource(constants, camera);
         bool cache = CanCacheBackground(matrix,scale,verify);
         if (!cache || !RestoreBackground())
         {
@@ -430,6 +432,7 @@ internal sealed partial class TerrainPass : IDisposable
                 if (weatherTexture != null) dc.PSSetShaderResource(35, null!);
                 if (constants[18].W>0) dc.PSSetShaderResource(43,null!);
                 DrawSky();
+                if (stars > 0) DrawStars(matrix,skyHorizon,stars,time);
             }
             finally { EndSkyScattering(); }
             if (verify) ReadPixels(checkEdges: true);

@@ -30,6 +30,10 @@ public sealed record FlightStyle
     public bool AircraftGear {get;init;}
     public bool AirlineLivery {get;init;}
     public bool Atmosphere {get;init;}
+    public const int MaximumStarCount = 8000;
+    public const int DefaultStarCount = 3500;
+    public bool StarrySky {get;init;}
+    public int StarCount {get;init;} = DefaultStarCount;
     public bool TaxiwayLights {get;init;}
     public bool BuildingCulling {get;init;}
     public bool CacheBackground {get;init;}

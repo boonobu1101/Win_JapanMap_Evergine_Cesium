@@ -233,14 +233,17 @@ internal sealed partial class TerrainPass
         dc.PSSetConstantBuffer(SkyScatteringBufferSlot, null);
     }
 
+    private void EnsureSkyDepth() =>
+        skyDepth ??= Keep(device.CreateDepthStencilState(new DepthStencilDescription
+        {
+            DepthEnable = true, DepthWriteMask = DepthWriteMask.Zero, DepthFunc = ComparisonFunction.Equal
+        }));
+
     private void EnsureSkyPipeline()
     {
         if (skyVertex is not null) return;
         skyPixel = Keep(device.CreatePixelShader(Compiler.Compile(SkyShader, "PS", "Sky", "ps_5_0").Span));
-        skyDepth = Keep(device.CreateDepthStencilState(new DepthStencilDescription
-        {
-            DepthEnable = true, DepthWriteMask = DepthWriteMask.Zero, DepthFunc = ComparisonFunction.Equal
-        }));
+        EnsureSkyDepth();
         skyVertex = Keep(device.CreateVertexShader(Compiler.Compile(SkyShader, "VS", "Sky", "vs_5_0").Span));
     }
 

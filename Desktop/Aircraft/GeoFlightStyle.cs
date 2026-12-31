@@ -23,6 +23,8 @@ internal sealed partial class GeoAircraftAdapter
             AircraftGear=rendering.AircraftGearEnableBit,
             AirlineLivery=rendering.AirlineLiveryEnableBit,
             Atmosphere=rendering.AtmosphereEnableBit,
+            StarrySky=rendering.StarrySkyEnableBit,
+            StarCount=rendering.StarCount,
             Haze=rendering.Haze,
             TerrainHaze=rendering.TerrainHaze,
             TaxiwayLights=rendering.TaxiwayLightsEnableBit,

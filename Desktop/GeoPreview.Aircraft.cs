@@ -58,18 +58,20 @@ internal sealed partial class GeoPane
         finally { converting = false; }
     }
 
-    private static FlightStyle CurrentHaze(FlightStyle style)
+    private static FlightStyle CurrentRendering(FlightStyle style)
     {
         var live=DesktopApp.Rendering;
-        return style.Haze==live.Haze && style.TerrainHaze==live.TerrainHaze ? style :
-            style with { Haze=live.Haze, TerrainHaze=live.TerrainHaze };
+        return style.Haze==live.Haze && style.TerrainHaze==live.TerrainHaze &&
+            style.StarrySky==live.StarrySkyEnableBit && style.StarCount==live.StarCount ? style :
+            style with { Haze=live.Haze, TerrainHaze=live.TerrainHaze,
+                StarrySky=live.StarrySkyEnableBit, StarCount=live.StarCount };
     }
 
-    internal void RefreshHaze()
+    internal void RefreshRendering()
     {
         if (closed) return;
         Subscribe();
-        renderer.Style = CurrentHaze(renderer.Style);
+        renderer.Style = CurrentRendering(renderer.Style);
         drawPending = true;
     }
 
@@ -80,7 +82,7 @@ internal sealed partial class GeoPane
         Subscribe();
         if(renderer.Style.TerrainScale!=style.TerrainScale)scale=style.TerrainScale;
         // A conversion queued before a slider movement can finish after the preview.
-        renderer.Style = CurrentHaze(style);
+        renderer.Style = CurrentRendering(style);
         double gap = now - lastPrepared;
         double duration = lastPrepared < 0 || gap > 1 ? 0 : Math.Clamp(gap, SnapshotInterval, .2);
         renderer.TransitionAircraft(poses, now, duration);
@@ -122,9 +124,10 @@ internal sealed partial class GeoPane
         }
         try
         {
+            bool stars = renderer.Style.StarrySky && renderer.Style.StarCount > 0;
             int flash = FlightLighting.Flashes(now);
             bool ambient = renderer.ApproachActive && now-lastApproachFrame>=.045 || renderer.Lights > 0 && flash != lastFlash ||
-                (renderer.Style.Night || renderer.Style.Auto || renderer.Style.Atmosphere) && now-lastSolarDraw >= 30;
+                (renderer.Style.Night || renderer.Style.Auto || renderer.Style.Atmosphere || stars) && now-lastSolarDraw >= 30;
             // Only drive extra frames for precipitation visible from this camera.
             // Normal aircraft and orbit frames keep their original cadence.
             bool weather = animateWeather && cloudLayer != null && renderer.IsAnimatingWeather;
@@ -154,7 +157,7 @@ internal sealed partial class GeoPane
                     aircraftStatus.Text = $"航空機　受信 {sourceCount}　モデル対象 {modelCount}　描画要求 {renderer.AircraftInstances}　ラベル {renderer.Labels}　航跡区間 {renderer.Segments}　灯火 {renderer.Lights}";
                 }
             }
-            if (!weather && BeforeOrbitFrame == null && !converting && nextAircraft == null && !drawPending && renderer.Lights == 0 && !renderer.Style.Night && !renderer.Style.Auto && !renderer.Style.Atmosphere) StopAircraftFrames();
+            if (!weather && BeforeOrbitFrame == null && !converting && nextAircraft == null && !drawPending && renderer.Lights == 0 && !renderer.Style.Night && !renderer.Style.Auto && !renderer.Style.Atmosphere && !stars) StopAircraftFrames();
         }
         catch (Exception ex)
         {

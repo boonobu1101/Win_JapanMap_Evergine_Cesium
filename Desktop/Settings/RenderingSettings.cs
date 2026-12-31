@@ -116,6 +116,14 @@ internal sealed class RenderingSettings : ObservableObject
 
     private bool _atmosphere;
     public bool AtmosphereEnableBit { get => _atmosphere; set => SetProperty(ref _atmosphere, value); }
+    private bool _starrySky;
+    private int _starCount = CommonGeoRenderer.FlightStyle.DefaultStarCount;
+    public bool StarrySkyEnableBit { get => _starrySky; set => SetProperty(ref _starrySky, value); }
+    public int StarCount
+    {
+        get => _starCount;
+        set => SetProperty(ref _starCount, Math.Clamp(value, 0, CommonGeoRenderer.FlightStyle.MaximumStarCount));
+    }
     private bool _taxiwayLights;
     public bool TaxiwayLightsEnableBit { get => _taxiwayLights; set => SetProperty(ref _taxiwayLights, value); }
     private bool _buildingCulling;

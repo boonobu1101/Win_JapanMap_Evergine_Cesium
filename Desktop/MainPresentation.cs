@@ -489,7 +489,11 @@ internal sealed partial class GeoPreview
         wide.UpdatePlaceLabels();
         detail?.UpdatePlaceLabels();
         airport?.UpdatePlaceLabels();
-        wide.UpdateSolarTime(vm.IsDataPlaying?vm.DataPlaybackTime:null);
+        var playbackTime=vm.IsDataPlaying ? vm.DataPlaybackTime : null;
+        wide.UpdateSolarTime(playbackTime);
+        var starTime=DesktopApp.Rendering.StarrySkyEnableBit && DesktopApp.Rendering.StarCount>0 ? playbackTime : null;
+        detail?.UpdateSolarTime(starTime);
+        airport?.UpdateSolarTime(starTime);
         if(solarTesting)
         {
             if(GeoPane.Now-orbitStarted>=LargeAircraftFollowPath.DurationSeconds)FinishSolarTest();

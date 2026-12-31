@@ -400,7 +400,8 @@ internal sealed partial class GeoPreview
         {
             renderingChanged = true;
             if (stopping) return;
-            if (change.PropertyName?.StartsWith("Haze",StringComparison.Ordinal)==true)
+            if (change.PropertyName?.StartsWith("Haze",StringComparison.Ordinal)==true ||
+                change.PropertyName is nameof(rendering.StarrySkyEnableBit) or nameof(rendering.StarCount))
             {
                 var current=DesktopApp.Rendering;
                 current.HazeTerrainEndKm=rendering.HazeTerrainEndKm;
@@ -409,9 +410,11 @@ internal sealed partial class GeoPreview
                 current.HazeHorizontalStartKm=rendering.HazeHorizontalStartKm;
                 current.HazeVerticalEndKm=rendering.HazeVerticalEndKm;
                 current.HazeVerticalStartKm=rendering.HazeVerticalStartKm;
-                wide.RefreshHaze();
-                detail?.RefreshHaze();
-                airport?.RefreshHaze();
+                current.StarrySkyEnableBit=rendering.StarrySkyEnableBit;
+                current.StarCount=rendering.StarCount;
+                wide.RefreshRendering();
+                detail?.RefreshRendering();
+                airport?.RefreshRendering();
                 return;
             }
             if (change.PropertyName?.StartsWith("Himawari",StringComparison.Ordinal)!=true) return;

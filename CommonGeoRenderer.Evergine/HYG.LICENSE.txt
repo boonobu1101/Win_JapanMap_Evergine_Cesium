@@ -1,0 +1,12 @@
+HYG-stars.bin
+Derived from the HYG Star Database v4.1 by David Nash / Astronomy Nexus.
+Source and field descriptions: https://github.com/astronexus/HYG-Database/tree/c7f7f883fe678cc7680169a50ccd7dcc49b060ce/hyg
+Original data: https://raw.githubusercontent.com/astronexus/HYG-Database/c7f7f883fe678cc7680169a50ccd7dcc49b060ce/hyg/CURRENT/hygdata_v41.csv
+Data license: Creative Commons Attribution-ShareAlike 4.0 International
+https://creativecommons.org/licenses/by-sa/4.0/
+
+This adapted star dataset is distributed under the same CC BY-SA 4.0 license.
+The Sun was removed. The 8,000 brightest entries were sorted by apparent
+magnitude. J2000 directions, apparent magnitudes and B-V colour indices were
+quantized and packed into eight bytes per entry. Other columns were omitted.
+To rebuild the dataset run python tools/pack-stars.py path/to/hygdata_v41.csv.

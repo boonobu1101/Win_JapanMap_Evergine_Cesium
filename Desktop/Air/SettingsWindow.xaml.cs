@@ -77,6 +77,33 @@ public partial class SettingsWindow : Window
         Field(settings,"NightUnlitDarknessPercent","未照明部分の暗さ (%)");
         Field(settings,"NightCityLightIntensityPercent","市街地の光量 (%)");
         Field(settings,"NightAirportLightIntensityPercent","空港の光量 (%)");
+        Heading("夜の星空");
+        Field(rendering, nameof(rendering.StarrySkyEnableBit), "夜間に星を表示する");
+        const int maxStars = CommonGeoRenderer.FlightStyle.MaximumStarCount;
+        var starRow = new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(0,6,0,4) };
+        starRow.SetBinding(IsEnabledProperty, new Binding(nameof(rendering.StarrySkyEnableBit)) { Source=rendering });
+        starRow.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), Width=190,
+            Text=$"全天の星の数（0～{maxStars}個）" });
+        var stars = new Slider { Width=280, Maximum=maxStars, SmallChange=1, LargeChange=250,
+            TickFrequency=1, IsSnapToTickEnabled=true, IsMoveToPointEnabled=true };
+        stars.SetBinding(Slider.ValueProperty, new Binding(nameof(rendering.StarCount))
+            { Source=rendering, Mode=BindingMode.TwoWay, UpdateSourceTrigger=UpdateSourceTrigger.PropertyChanged });
+        starRow.Children.Add(stars);
+        var starInput = new TextBox { Style=(Style)FindResource("SettingBox"), TextAlignment=TextAlignment.Right,
+            Margin=new Thickness(8,0,0,0), ToolTip="星の数を入力し、Enterで反映" };
+        starInput.SetBinding(TextBox.TextProperty, new Binding(nameof(rendering.StarCount))
+            { Source=rendering, Mode=BindingMode.TwoWay, UpdateSourceTrigger=UpdateSourceTrigger.LostFocus });
+        starInput.KeyDown += (_,e) => {
+            if (e.Key != System.Windows.Input.Key.Enter) return;
+            var binding = starInput.GetBindingExpression(TextBox.TextProperty)!;
+            binding.UpdateSource();
+            binding.UpdateTarget();
+            e.Handled = true;
+        };
+        starRow.Children.Add(starInput);
+        panel.Children.Add(starRow);
+        panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
+            Text="明るい星から順に表示します。見える星は地点・日時・方角・雲で変わります。空の明るさが手動で大気散乱がオフの場合も、夜は空を暗くします。" });
         Page("地図・昼夜");
         foreach(var name in new[]{"Wide","Airport"}){
             Heading(name=="Wide"?"Wide / Detail":"Airport");

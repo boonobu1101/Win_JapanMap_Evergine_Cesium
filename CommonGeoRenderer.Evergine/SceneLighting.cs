@@ -44,6 +44,18 @@ internal sealed partial class TerrainPass
     private float atmosphericHeight, atmosphericDensity, mieDensity;
     private float daylight, hazeIllumination, directExposure, refractionAtSeaLevel, solarGlow;
 
+    private static Vector4 CameraSkyHorizon(Vector3 eye, out float altitude)
+    {
+        // The mesh origin is tangent to the Earth. Recover radial height and
+        // the local vertical even when the camera is far from that origin.
+        const float radius = AtmosphereState.PlanetRadiusMetres;
+        var relative = eye + new Vector3(0, 0, radius);
+        float lateralCorrection = (eye.X * eye.X + eye.Y * eye.Y) / (relative.Length() + relative.Z);
+        altitude = Math.Max(0, eye.Z + lateralCorrection);
+        float sine = -MathF.Sqrt(altitude * (2 * radius + altitude)) / (radius + altitude);
+        return new(Vector3.Normalize(relative), sine);
+    }
+
     private void BindAtmosphere(Matrix4x4 matrix, Vector3 eye)
     {
         drawSky = Style.Atmosphere;
@@ -68,17 +80,9 @@ internal sealed partial class TerrainPass
             else
                 atmosphereRay = (forward, right / right.LengthSquared(), up / up.LengthSquared());
 
-            // The mesh origin is tangent to the Earth. Recover the radial height and
-            // local vertical even when the camera has moved well away from that origin.
-            const float radius = AtmosphereState.PlanetRadiusMetres;
-            var relative = eye + new Vector3(0, 0, radius);
-            var radialUp = Vector3.Normalize(relative);
-            float lateralCorrection = (eye.X * eye.X + eye.Y * eye.Y) / (relative.Length() + relative.Z);
-            atmosphericHeight = Math.Max(0, eye.Z + lateralCorrection);
+            localHorizon = CameraSkyHorizon(eye, out atmosphericHeight);
             atmosphericDensity = MathF.Exp(-atmosphericHeight / AtmosphereState.RayleighScaleHeightMetres);
             mieDensity = MathF.Exp(-atmosphericHeight / AtmosphereState.MieScaleHeightMetres);
-            float horizonSine = -MathF.Sqrt(atmosphericHeight * (2 * radius + atmosphericHeight)) / (radius + atmosphericHeight);
-            localHorizon = new(radialUp, horizonSine);
         }
 
         var cameraUp = new Vector3(localHorizon.X, localHorizon.Y, localHorizon.Z);

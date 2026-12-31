@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="HanedaChecks" />
+    <EmbeddedResource Include="HYG-stars.bin" LogicalName="JapanMap.HYG-stars.bin" />
+    <Content Include="HYG.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="SeaAtlas.gz" LogicalName="JapanMap.SeaAtlas.gz" />
     <ProjectReference Include="../CommonGeoRenderer.Abstractions/CommonGeoRenderer.Abstractions.csproj" />
     <ProjectReference Include="../Himawari.Link/Himawari.Link.csproj" />
