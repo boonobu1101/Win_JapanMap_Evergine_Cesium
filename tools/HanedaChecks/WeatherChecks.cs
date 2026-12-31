@@ -111,7 +111,20 @@ internal static partial class Program
             renderer.SetHimawariClouds(patch with { Weather=weather, Rgba=[] },0,animate,strength);
         }
         uint[] Shot(double t=1, float angle=0) => WeatherFrame(renderer,angle,t);
+        uint[] Airborne(float focus, float tilt, double time)
+        {
+            renderer.FocusHeight = focus;
+            renderer.LookUp = 0;
+            renderer.CaptureResolved(0, tilt, 600, 1, time);
+            return renderer.VerifiedPixels.ToArray();
+        }
+        static float Factor(float altitude) =>
+            TileRenderer.WeatherAnimationFactor(0, 0, 600, new(0, 0, altitude));
+        Check(Factor(1200)==1 && Factor(2150)==.5f && Factor(3100)==0, "Weather altitude fade");
+        Check(TileRenderer.WeatherAnimationFactor(0,0,60000,new(0,60000,3000))==0,
+            "Weather ignored curvature away from the tangent origin");
         var clear=Shot();
+        var clearAbove=Airborne(3500,1,1);
         Apply(0,0,0);
         Check(Different(clear,Shot())==0 && !renderer.IsAnimatingWeather,"Dry animation");
         Apply(210,0,0,false);
@@ -138,7 +151,16 @@ internal static partial class Program
             Check(Different(Shot(1,88),Shot(1.2,88))>0,"High angle precipitation not moving");
             Shot(1,-85);
             Check(!renderer.IsAnimatingWeather,"Overhead animation was not suppressed");
-            Console.WriteLine($"PASS {(snow?"snow":"rain")} horizon={moving} wind={wind} look-up={up}");
+            var cruise=Airborne(10000,0,1);
+            Check(!renderer.IsAnimatingWeather && Different(cruise,Airborne(10000,0,1.2))==0,
+                "Particles followed a high aircraft with a short horizontal camera offset");
+            var above=Airborne(3500,1,1);
+            Check(!renderer.IsAnimatingWeather && Different(above,clearAbove)>0 &&
+                Different(above,Airborne(3500,1,1.2))==0, "High camera lost the static surface tint");
+            var low=Airborne(500,0,1);
+            Check(renderer.IsAnimatingWeather && Different(low,Airborne(500,0,1.2))>0,
+                "Falling precipitation did not resume on descent");
+            Console.WriteLine($"PASS {(snow?"snow":"rain")} horizon={moving} wind={wind} look-up={up} altitude fade, cruise, surface tint and descent");
         }
         Apply(255,0,0);
         var heavy=Shot();

@@ -224,26 +224,26 @@ internal sealed partial class GeoPreview
     {
         var targets=GetOrbitTargets();
         var shot=PlanAirport(targets);
+        AirportTourVisitCamera? camera=null;
         if(tour.EnableBit && tour.LargeAircraftOrbitEnableBit &&
             LargeAircraftSelector.Select(latest,vm.Settings.MaxAgeSeconds,previousLargeKey,Random.Shared) is {} large)
         {
             var target=shot==null ? null : targets.GetValueOrDefault(shot.Airport.Code);
-            var camera=AirportTourVisitCamera.Select(tour,target,Random.Shared,large,shot!=null);
+            camera=AirportTourVisitCamera.Select(tour,target,Random.Shared,large,shot!=null);
             if(camera?.Mode==AirportTourCameraMode.LargeAircraftOrbit)
             {
                 var now = vm.IsDataPlaying && vm.DataPlaybackTime is {} playback
                     ? new DateTimeOffset(playback) : DateTimeOffset.UtcNow;
                 return new(null,camera,LargeAircraftFollowPath.Choose(Random.Shared,wide.NearSunEvent(large,now)));
             }
-            if(camera!=null) return new(shot,camera);
         }
-        return shot==null ? null : new(shot);
+        return shot==null ? null : TourStop.ForAirport(shot,tour.AirportApproachEnableBit,Random.Shared,camera);
     }
 
     private void PreloadStop(TourStop stop)
     {
         if(stop.Large is {} plane) wide.PreloadLargeOrbit(plane,tour.LargeAircraftOrbitDistanceMeters,stop.Follow);
-        else if(stop.Shot is {} shot) wide.PreloadAirport(shot,tour.AirportApproachEnableBit);
+        else if(stop.Shot is {} shot) wide.PreloadAirport(shot,stop.Approach && tour.AirportApproachEnableBit);
     }
 
     private AirportTourShot? PlanAirport(IReadOnlyDictionary<string,RenderedAircraft> targets)
@@ -289,7 +289,7 @@ internal sealed partial class GeoPreview
             }
             var shot=stop.Shot!;
             if(tour.PreloadEnableBit){
-                wide.PreloadAirport(shot,tour.AirportApproachEnableBit);
+                PreloadStop(stop);
                 if(!await wide.WaitPreload(transition.Token)){
                     planned=stop;
                     nextTour=DateTime.Now.AddSeconds(1);
@@ -309,7 +309,7 @@ internal sealed partial class GeoPreview
                 ShowBookmark(slot);
                 nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
             }
-            else ShowShot(shot,stop.Camera);
+            else ShowAirportStop(stop);
             if(tourCameraLocked)
             {
                 await wide.WaitDestination(transition.Token);

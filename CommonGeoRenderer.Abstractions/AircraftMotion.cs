@@ -58,6 +58,9 @@ public sealed class AircraftMotion
         double fraction = duration > 0 ? Elapsed(seconds) / duration : 1;
         bool moving = false;
         spare.Clear();
+        // Each published frame owns its segments. Avoid copying large segments through
+        // multiple dictionary growth steps while the previous frame is still in use.
+        spare.EnsureCapacity(frame.Length);
         foreach (ref readonly var next in frame)
         {
             var start = next;

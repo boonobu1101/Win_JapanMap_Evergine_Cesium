@@ -92,6 +92,34 @@ internal static partial class Program
         Check(Frame()==first,"Remove second overlay");
         renderer.ScreenOverlays=[];
         Check(Frame()==clear,"Overlay reset");
+
+        var (outline,dot)=GeoPreview.CreateLocatorOverlays();
+        var airport=AirportTourPlanner.Airports.First(a=>a.Code=="RJTT");
+        var size=new System.Windows.Size(640,360);
+        var airportPoint=GeoPreview.LocatorPoint(airport,null,null)!.Value;
+        var plane=new Win_AirMap.Models.RenderedAircraft { Key="test", Lon=140, Lat=36 };
+        var point=GeoPreview.LocatorPoint(airport,"test",plane)!.Value;
+        Check(Math.Abs(point.X-160.2)<.001 && Math.Abs(point.Y-112.2)<.001 && point!=airportPoint &&
+            GeoPreview.LocatorPoint(airport,null,plane)==airportPoint &&
+            GeoPreview.LocatorPoint(airport,"missing",plane)==null &&
+            GeoPreview.LocatorPoint(airport,"test",null)==null,"Tracked locator and airport restoration");
+        var initial=GeoPreview.PositionLocator(outline,dot,point,size);
+        var moved=GeoPreview.PositionLocator(outline,dot,new(point.X+9,point.Y-11),size);
+        Check(initial.Map==moved.Map && ReferenceEquals(initial.Dot.Pixels,moved.Dot.Pixels) &&
+            Math.Abs((moved.Dot.X-initial.Dot.X)*640-9)<.001 &&
+            Math.Abs((moved.Dot.Y-initial.Dot.Y)*360+11)<.001,"Move marker without changing map texture");
+        renderer.ScreenOverlays=[initial.Map];
+        var mapOnly=Frame();
+        renderer.ScreenOverlays=[initial.Map,initial.Dot];
+        var marked=Frame();
+        renderer.ScreenOverlays=[moved.Map,moved.Dot];
+        Check(mapOnly!=clear && marked!=mapOnly && Frame()!=marked,"DX11 map and moving aircraft marker");
+        var offshore=GeoPreview.PositionLocator(outline,dot,new(-100,350),size);
+        Check(offshore.Dot.X>0 && offshore.Dot.Y+offshore.Dot.H<1 && offshore.Map.W<initial.Map.W,
+            "Offshore aircraft and Japan fit together");
+        renderer.ScreenOverlays=[];
+        Check(Frame()==clear,"Locator disabled");
+        Console.WriteLine("PASS DX11 Japan locator, live aircraft, offshore fit, airport restoration and OFF");
         Console.WriteLine("PASS DX11 overlay changes, no duplicate transfers, transparent cloud bypass and resource reuse");
     }
 

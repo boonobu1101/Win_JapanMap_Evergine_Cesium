@@ -18,8 +18,23 @@ public sealed partial class TileRenderer
         get { lock (renderGate) return terrain?.HimawariTransfers ?? default; }
     }
 
+    // Estimate for a sea-level focus. Rendering uses the final camera position
+    // instead, including the altitude of a tracked aircraft or elevated airport.
     public static bool CanAnimateWeather(float tilt, float lookUp, float distance) =>
-        tilt - lookUp < 1.38f && distance < 80000 && distance * MathF.Sin(tilt) < 8000;
+        WeatherAnimationFactor(tilt, lookUp, distance, new(0, distance * MathF.Cos(tilt), distance * MathF.Sin(tilt))) > 0;
+
+    internal static float WeatherAnimationFactor(float tilt, float lookUp, float distance, Vector3 eye)
+    {
+        // Match the range of curtain tops in Precipitation.hlsl. The radar
+        // surface tint remains visible independently of the falling particles.
+        const float lower = 1200, upper = 3100;
+        if (tilt - lookUp >= 1.38f || distance >= 80000 || eye.Z >= upper) return 0;
+        // Recover radial height from local tangent coordinates even with the
+        // atmosphere disabled. Avoid subtracting two planet-sized floats.
+        var relative = eye + new Vector3(0, 0, AtmosphereState.PlanetRadiusMetres);
+        float altitude = eye.Z + (eye.X * eye.X + eye.Y * eye.Y) / (relative.Length() + relative.Z);
+        return FlightLighting.Smooth((upper - altitude) / (upper - lower));
+    }
 
     public bool IsAnimatingWeather => cloudLayer is { AnimateWeather: true } && terrain?.AnimatingWeather == true;
 

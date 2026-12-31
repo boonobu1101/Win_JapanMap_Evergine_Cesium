@@ -78,6 +78,26 @@ internal static partial class Program
         renderer.Upload(mesh,Enumerable.Repeat((byte)105,width*width*4).ToArray());
         var adapter = new GeoAircraftAdapter();
         TestAircraftPolygons(adapter);
+        AircraftPose GroundModel(string flight, AirlineType airline, bool paint) =>
+            adapter.ConvertFrame([new RenderedAircraft { Key="reused", IsGround=true, Flight=flight,
+                AirlineType=airline, Lat=35.55, Lon=139.78 }], false, new FlightStyle { AirlineLivery=paint }).Single();
+        var ana = GroundModel("ANA793", AirlineType.Generic, true);
+        var jal = GroundModel("JAL123", AirlineType.Generic, true);
+        Check(ana.Livery != null && jal.Livery != null && ana.Livery != jal.Livery &&
+            GroundModel("ANA793", AirlineType.Generic, false).Livery == null &&
+            GroundModel("", AirlineType.ANA, true).Livery == ana.Livery &&
+            GroundModel("", AirlineType.JAL, true).Livery == jal.Livery,
+            "Ground presentation cache retained stale paint or airline overrides");
+        var sample = new RenderedAircraft { Key="air", Lat=35.55, Lon=139.78, AltitudeFt=1200 };
+        var compact = adapter.ConvertFrame([new() { Key="missing" }, sample,
+            new() { Key="ground", IsGround=true }], true, new FlightStyle { Ground=false });
+        Check(compact.Length==1 && compact[0].Key=="air" && adapter.ConvertFrame([],true).Length==0,
+            "Filtered aircraft snapshot retained empty slots");
+        var previous = new AircraftMotion().Retarget(compact,0,.1);
+        var updated = previous.Retarget([compact[0] with { HeightMetres=400 }],.1,.1);
+        Check(previous.Sample("air",1)?.HeightMetres==compact[0].HeightMetres &&
+            updated.Sample("air",1)?.HeightMetres==400 && updated.Retarget([],.2,.1).Segments.Count==0,
+            "Retarget changed a published snapshot or retained an absent aircraft");
         TestLargeOrbitFrames(renderer,adapter);
 
         AircraftPose Pose(FlightStyle style, double speed=52, string airline="ANA", bool ground=true) =>

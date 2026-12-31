@@ -12,17 +12,32 @@ internal sealed partial class GeoAircraftAdapter
 
     private readonly record struct Identity(string Type, string Flight, string Registration, string Company,
         bool Ground, bool ByType, bool Forced, bool Fr24);
-    private readonly Dictionary<Identity, AircraftRenderingPresentation> presentations = new();
+    private readonly record struct ModelChoice(AircraftRenderingPresentation Presentation,
+        bool SupportsDetails, bool GenericForDetails);
+    private readonly Dictionary<Identity, ModelChoice> presentations = new();
 
-    private AircraftRenderingPresentation Resolve(RenderedAircraft a, bool byType)
+    private ModelChoice Resolve(RenderedAircraft a, bool byType)
     {
         bool fr24 = a.Key.StartsWith("FR24:", StringComparison.OrdinalIgnoreCase) ||
                     a.SourceText.AsSpan().Contains("FR24", StringComparison.OrdinalIgnoreCase);
         var id = new Identity(a.TypeCode, a.Flight, a.Reg, a.CompanyText, a.IsGround, byType, a.IsForceShown, fr24);
         if (presentations.TryGetValue(id, out var cached)) return cached;
         if (presentations.Count >= 4096) presentations.Clear();
-        return presentations[id] = AircraftType3DModelResolver.ResolvePresentation(a.TypeCode, a.Flight,
+        var p = AircraftType3DModelResolver.ResolvePresentation(a.TypeCode, a.Flight,
             a.Reg, a.CompanyText, a.IsGround, byType, a.IsForceShown, fr24);
+        // Ground paint and shape eligibility depend only on identity. Keep live
+        // airline overrides, gear position and the user's style out of this cache.
+        if (a.IsGround && !p.UsesAirliner3DModel)
+        {
+            var airline = AirlineClassifier.Classify(a.Flight, a.CompanyText, false);
+            p = p with { AirlineType = airline, VisualProfile = AircraftMeshFactory.GetProfile(airline, false) };
+        }
+        bool supportsDetails = !p.IsHelicopterLabelOnly &&
+            (byType || !AircraftType3DModelResolver.IsHelicopterType(a.TypeCode));
+        bool generic = supportsDetails && !p.UsesAirliner3DModel &&
+            (!byType || string.IsNullOrWhiteSpace(a.TypeCode)) &&
+            !AircraftType3DModelResolver.ShouldPreserveLegacyFixedWing(a.TypeCode, a.Flight, a.Reg, a.IsForceShown);
+        return presentations[id] = new(p, supportsDetails, generic);
     }
 
     private static Vector4 Colour(string hex)
@@ -44,19 +59,17 @@ internal sealed partial class GeoAircraftAdapter
         return a.GroundSpeedKt >= 1 ? AircraftForwardLight.Taxi : AircraftForwardLight.Off;
     }
 
-    private AircraftGeometry Geometry(RenderedAircraft a, AircraftRenderingPresentation p,
-        FlightStyle? style, bool byType, bool detail)
+    private static AircraftGeometry Geometry(RenderedAircraft a, ModelChoice choice,
+        FlightStyle? style, bool detail)
     {
         bool high = style?.HighPrecisionModels ?? true;
-        string shape = p.AircraftShapeKey;
+        string shape = choice.Presentation.AircraftShapeKey;
         if (detail && style != null)
         {
             // The old untyped model has no separate glazing or gear stations.
             // Use one neutral airliner when those features require them, without
             // identifying a type for aircraft with missing FR24 metadata.
-            if (!p.UsesAirliner3DModel && (style.AircraftCabinLights || style.AircraftGear) &&
-                (!byType || string.IsNullOrWhiteSpace(a.TypeCode)) &&
-                !AircraftType3DModelResolver.ShouldPreserveLegacyFixedWing(a.TypeCode, a.Flight, a.Reg, a.IsForceShown))
+            if (choice.GenericForDetails && (style.AircraftCabinLights || style.AircraftGear))
                 shape = AircraftType3DModelResolver.GenericAirlinerShapeKey;
 
             bool gear = style.AircraftGear && (a.IsGround ||
@@ -71,25 +84,23 @@ internal sealed partial class GeoAircraftAdapter
     {
         bool enabled = style != null && (style.AircraftHeadlights || style.AircraftCabinLights ||
             style.AircraftGear || style.AirlineLivery);
-        var poses = new List<AircraftPose>(frame.Count);
-        foreach (var a in frame)
+        if (frame.Count == 0) return [];
+        var poses = new AircraftPose[frame.Count];
+        int count = 0;
+        for (int i = 0; i < frame.Count; i++)
         {
+            var a = frame[i];
             if (!double.IsFinite(a.Lat + a.Lon) || Math.Abs(a.Lat) > 85 || Math.Abs(a.Lon) > 180 ||
                 a.DisplayOpacity <= 0 || (!a.IsGround && a.AltitudeFt == null)) continue;
             double feet = a.IsGround ? a.RunwaySurfaceAltitudeFt ?? a.AltitudeFt ?? 0 : a.AltitudeFt!.Value;
             if (!double.IsFinite(feet)) continue;
-            var p = Resolve(a, byType);
+            var choice = Resolve(a, byType);
+            var p = choice.Presentation;
             if ((p.IsHelicopterLabelOnly && style?.Labels != true) || (a.IsGround && style?.Ground == false)) continue;
-            bool detail = enabled && !p.IsHelicopterLabelOnly &&
-                (byType || !AircraftType3DModelResolver.IsHelicopterType(a.TypeCode));
-            var model = Geometry(a, p, style, byType, detail);
+            bool detail = enabled && choice.SupportsDetails;
+            var model = Geometry(a, choice, style, detail);
             var airline = p.AirlineType;
             var v = p.VisualProfile;
-            if (a.IsGround && !p.UsesAirliner3DModel)
-            {
-                airline = AirlineClassifier.Classify(a.Flight, a.CompanyText, false);
-                v = AircraftMeshFactory.GetProfile(airline, false);
-            }
             if (airline is AirlineType.Generic or AirlineType.Ground) airline = a.AirlineType;
             var paint = detail && style?.AirlineLivery == true ? AirlinePaint.For(airline) : null;
             var key = (v, paint == null ? AirlineType.Generic : airline);
@@ -101,16 +112,18 @@ internal sealed partial class GeoAircraftAdapter
                     Colour(v.LightColor), Colour("#081018"),
                     string.IsNullOrWhiteSpace(v.HorizontalTailColor) ? wing : Colour(v.HorizontalTailColor)];
             }
-            poses.Add(new(a.Key, a.Lon, a.Lat, feet * .3048,
+            poses[count++] = new(a.Key, a.Lon, a.Lat, feet * .3048,
                 a.TrackDeg is double track && double.IsFinite(track) ? track : 0, a.IsGround, model, palette)
             {
                 RunwayMetres = a.RunwaySurfaceAltitudeFt * .3048,
                 Livery = paint?.Livery,
                 ForwardLight = detail && style?.AircraftHeadlights == true ? ForwardLight(a) : AircraftForwardLight.Off,
                 Decoration = style == null ? null : Decorate(a,p,style)
-            });
+            };
         }
-        return poses.ToArray();
+        if (count == 0) return [];
+        if (count != poses.Length) Array.Resize(ref poses, count);
+        return poses;
     }
 }
 #endif

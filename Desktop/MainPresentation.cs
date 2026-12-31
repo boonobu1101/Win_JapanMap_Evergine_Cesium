@@ -21,8 +21,8 @@ internal sealed partial class GeoPreview
     private readonly TextBlock metrics=new(){Foreground=Brushes.White,FontSize=11,VerticalAlignment=VerticalAlignment.Center};
     private readonly TextBlock upcoming=new(){Foreground=Brushes.White,FontSize=10,VerticalAlignment=VerticalAlignment.Center};
     private readonly TextBlock clockText=Caption(22), airportName=Caption(34),english=Caption(17),credit=Caption(12);
-    private readonly Canvas locator=new(){Width=296,Height=252,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(12)};
-    private readonly System.Windows.Shapes.Ellipse marker=new(){Width=11,Height=11,Stroke=Brushes.White,StrokeThickness=1.5,Fill=Brushes.Crimson};
+    private const int LocatorMargin=12;
+    private Point? locatorPoint;
     private readonly DispatcherTimer orbitTimer=new(){Interval=TimeSpan.FromMilliseconds(40)};
     private readonly ComboBox mode=new(){Width=108,MaxDropDownHeight=420};
     private bool selecting,playingViews;
@@ -104,8 +104,12 @@ internal sealed partial class GeoPreview
     }
     internal bool IsTourActive => tour?.EnableBit == true;
     private double orbitTime;
-    private sealed record TourStop(AirportTourShot? Shot, AirportTourVisitCamera? Camera = null, LargeAircraftFollowPath? Follow = null)
+    internal sealed record TourStop(AirportTourShot? Shot, AirportTourVisitCamera? Camera = null, LargeAircraftFollowPath? Follow = null)
     {
+        // Roll once per visit, before any preload. A deferred visit keeps this decision.
+        internal bool Approach { get; private init; }
+        internal static TourStop ForAirport(AirportTourShot shot, bool enabled, Random random, AirportTourVisitCamera? camera = null)
+            => new(shot, camera) { Approach = enabled && random.Next(2) == 0 };
         public RenderedAircraft? Large => Camera?.Mode==AirportTourCameraMode.LargeAircraftOrbit ? Camera.Aircraft : null;
     }
     private TourStop? planned;
@@ -338,19 +342,71 @@ internal sealed partial class GeoPreview
         wide.ResizeRenderer();
     }
 
-    private void SetupOverlay()
+    private static ScreenOverlay RasterizeOverlay(FrameworkElement layer,int w,int h)
     {
+        layer.Arrange(new Rect(0,0,w,h));
+        layer.UpdateLayout();
+        var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
+        bitmap.Render(layer);
+        var pixels=new byte[w*h*4];
+        bitmap.CopyPixels(pixels,w*4,0);
+        return new(pixels,w,h,0,0,1,1);
+    }
+
+    internal static Point? LocatorPoint(TourAirport? airport,string? key,RenderedAircraft? tracked)
+    {
+        if(key!=null && (tracked==null || tracked.Key!=key))return null;
+        if(key==null && airport==null)return null;
+        double lon=key!=null ? tracked!.Lon : airport!.Longitude;
+        double lat=key!=null ? tracked!.Lat : airport!.Latitude;
+        if(!double.IsFinite(lon+lat) || Math.Abs(lon)>180 || Math.Abs(lat)>90)return null;
+        // Same projection as Data/japan-outline.xaml.
+        return new((lon-122.2)*9,(46.2-lat)*11);
+    }
+
+    internal static (ScreenOverlay Map, ScreenOverlay Dot) PositionLocator(
+        ScreenOverlay map,ScreenOverlay dot,Point point,Size viewport)
+    {
+        // Fit offshore flights without pinning the dot to a false location.
+        const double margin=LocatorMargin;
+        double left=Math.Min(0,point.X), top=Math.Min(0,point.Y);
+        double w=map.Width-2*margin, h=map.Height-2*margin;
+        double scale=Math.Min(w/(Math.Max(w,point.X)-left),h/(Math.Max(h,point.Y)-top));
+        double x=margin-(margin+left)*scale, y=viewport.Height-map.Height+margin-(margin+top)*scale;
+        return (map with {X=(float)(x/viewport.Width),Y=(float)(y/viewport.Height),
+                    W=(float)(map.Width*scale/viewport.Width),H=(float)(map.Height*scale/viewport.Height)},
+            dot with {X=(float)((x+(point.X+margin)*scale-dot.Width*.5)/viewport.Width),
+                      Y=(float)((y+(point.Y+margin)*scale-dot.Height*.5)/viewport.Height),
+                      W=(float)(dot.Width/viewport.Width),H=(float)(dot.Height/viewport.Height)});
+    }
+
+    internal static (ScreenOverlay Map, ScreenOverlay Dot) CreateLocatorOverlays()
+    {
+        const int width=296+2*LocatorMargin, height=252+2*LocatorMargin;
+        var locator=new Canvas { Width=296, Height=252, Margin=new Thickness(LocatorMargin) };
         var resource=new ResourceDictionary{Source=new Uri("/Win_JapanMap_Evergine_Cesium;component/Data/japan-outline.xaml",UriKind.Relative)};
         locator.Children.Add(new WPath{Data=(Geometry)resource["JapanOutline"],Fill=Brushes.AliceBlue,Stroke=Brushes.DarkSlateGray,StrokeThickness=.8});
-        locator.Children.Add(marker);
+        // Keep the outline and dot as separate immutable textures. A moving
+        // aircraft only changes viewport coordinates, even outside the inset.
+        var marker=new System.Windows.Shapes.Ellipse
+            {Width=11,Height=11,Stroke=Brushes.White,StrokeThickness=1.5,Fill=Brushes.Crimson};
+        var layer=new Grid { Children = { locator } };
+        layer.Measure(new Size(width,height));
+        marker.Measure(new Size(11,11));
+        return (RasterizeOverlay(layer,width,height),RasterizeOverlay(marker,11,11));
+    }
+
+    private void SetupOverlay()
+    {
+        var (outline,marker)=CreateLocatorOverlays();
         english.TextAlignment=TextAlignment.Right;
         var caption=new StackPanel{Margin=new Thickness(0,40,48,0),VerticalAlignment=VerticalAlignment.Top,Children={clockText,airportName,english}};
         credit.VerticalAlignment=VerticalAlignment.Bottom;credit.Background=new SolidColorBrush(Color.FromArgb(190,10,18,20));
         credit.TextWrapping=TextWrapping.Wrap;
-        var layers = new FrameworkElement[] { new Grid { Children = { caption } }, new Grid { Children = { locator } }, new Grid { Children = { credit } } };
+        var layers = new FrameworkElement[] { new Grid { Children = { caption } }, new Grid { Children = { credit } } };
         // An overlay can outlive the UI tick on the render worker. Reuse immutable pixels,
         // never write into a buffer already handed to the renderer.
-        var cache=new (Size Size, string Text, string Title, string Detail, Point Marker, Visibility Visible, ScreenOverlay? Image)[layers.Length];
+        var cache=new (Size Size, string Text, string Title, string Detail, ScreenOverlay? Image)[layers.Length];
         void Place()
         {
             var target = views.Children.OfType<GeoPane>().FirstOrDefault(p => p.Visibility == Visibility.Visible && p.IsVisible);
@@ -359,35 +415,31 @@ internal sealed partial class GeoPreview
             if (target is null || target.ActualWidth < 1 || target.ActualHeight < 1) return;
             double width = target.ActualWidth, height = target.ActualHeight;
             credit.MaxWidth = Math.Min(1100, width);
-            var overlays = new List<ScreenOverlay>(layers.Length);
+            var overlays = new List<ScreenOverlay>(layers.Length+2);
             var size = new Size(width,height);
             for (int i = 0; i < layers.Length; i++)
             {
                 var layer = layers[i];
-                string text=i==0 ? clockText.Text : i==2 ? credit.Text : "";
+                string text=i==0 ? clockText.Text : credit.Text;
                 string title=i==0 ? airportName.Text : "", detail=i==0 ? english.Text : "";
-                var point=i==1 ? new Point(Canvas.GetLeft(marker),Canvas.GetTop(marker)) : default;
-                var visible=i==1 ? locator.Visibility : Visibility.Visible;
                 ref var entry=ref cache[i];
-                if(entry.Size==size && entry.Text==text && entry.Title==title && entry.Detail==detail &&
-                    entry.Marker.Equals(point) && entry.Visible==visible)
+                if(entry.Size!=size || entry.Text!=text || entry.Title!=title || entry.Detail!=detail)
                 {
-                    if(entry.Image!=null)overlays.Add(entry.Image);
-                    continue;
+                    entry=(size,text,title,detail,null);
+                    layer.Measure(size);
+                    int w=(int)Math.Ceiling(layer.DesiredSize.Width), h=(int)Math.Ceiling(layer.DesiredSize.Height);
+                    if(w<=0 || h<=0)continue;
+                    entry.Image=RasterizeOverlay(layer,w,h) with {
+                        X=(float)(Math.Max(0,width-w)/width), Y=(float)(i==0?0:Math.Max(0,height-h)/height),
+                        W=(float)(w/width), H=(float)(h/height) };
                 }
-                entry=(size,text,title,detail,point,visible,null);
-                layer.Measure(size);
-                int w = (int)Math.Ceiling(layer.DesiredSize.Width), h = (int)Math.Ceiling(layer.DesiredSize.Height);
-                if (w <= 0 || h <= 0) continue;
-                layer.Arrange(new Rect(0,0,w,h));
-                layer.UpdateLayout();
-                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
-                bitmap.Render(layer);
-                var pixels = new byte[w*h*4];
-                bitmap.CopyPixels(pixels,w*4,0);
-                entry.Image=new(pixels,w,h,(float)(i==1?0:Math.Max(0,width-w)/width),
-                    (float)(i==0?0:Math.Max(0,height-h)/height),(float)(w/width),(float)(h/height));
-                overlays.Add(entry.Image);
+                if(entry.Image is {} image)overlays.Add(image);
+            }
+            if(locatorPoint is {} point)
+            {
+                var (map,dot)=PositionLocator(outline,marker,point,size);
+                overlays.Add(map);
+                overlays.Add(dot);
             }
             target.SetScreenOverlays(overlays);
         }
@@ -399,16 +451,20 @@ internal sealed partial class GeoPreview
         }
     }
     private Action? refreshScreenOverlays;
-    private void ShowShot(AirportTourShot shot, AirportTourVisitCamera? selected = null)
+    private void ShowShot(AirportTourShot shot) =>
+        ShowAirportStop(TourStop.ForAirport(shot, tour.AirportApproachEnableBit, Random.Shared));
+
+    private void ShowAirportStop(TourStop stop)
     {
+        var shot=stop.Shot!;
+        var selected=stop.Camera;
         LeaveFixedTour();
         StopPlaneOrbit();
         lastAirport=shot.Airport;planned=null;playingViews=false;
         UpdateFlightAwareAirportSelection(latestInput, force:true);
         selecting=true;airports.SelectedItem=lastAirport;selecting=false;
         airportName.Text=lastAirport.Name;english.Text=lastAirport.EnglishName;
-        Canvas.SetLeft(marker,(lastAirport.Longitude-122.2)*9-5.5);Canvas.SetTop(marker,(46.2-lastAirport.Latitude)*11-5.5);
-        bool descend=tour.AirportApproachEnableBit && !fixedTour.EnableBit;
+        bool descend=stop.Approach && tour.AirportApproachEnableBit && !fixedTour.EnableBit;
         var path=AirportApproachPath.For(shot);
         if(descend)arrival=new(shot,selected,path);
         wide.ShowAirport(path,descend);
@@ -469,13 +525,15 @@ internal sealed partial class GeoPreview
         }
     }
     private void TickLabels(){
-        if(largeOrbitActive && latest.FirstOrDefault(a=>a.Key==orbitKey) is {} tracked)
+        var tracked=orbitKey==null ? null : latest.FirstOrDefault(a=>a.Key==orbitKey && a.AgeSeconds<=vm.Settings.MaxAgeSeconds);
+        if(largeOrbitActive && tracked!=null)
         {
             airportName.Text=FlightName(tracked);
             english.Text=LargeFlightCaption(tracked,vm.DestinationName(tracked));
         }
         clockText.Text=DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss");
-        locator.Visibility=options.AirportLocationMapEnableBit && fixedRun==null && !largeOrbitActive?Visibility.Visible:Visibility.Collapsed;
+        locatorPoint=options.AirportLocationMapEnableBit && fixedRun==null
+            ? LocatorPoint(lastAirport,orbitKey,tracked) : null;
         UpdateFixedStatus();
         metrics.Text=wide.Metrics;
         upcoming.Text=planned?.Large is {} large ? "  次の大型機 "+FlightName(large) :

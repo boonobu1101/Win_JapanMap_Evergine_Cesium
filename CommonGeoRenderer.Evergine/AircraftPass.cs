@@ -287,7 +287,7 @@ internal sealed partial class TerrainPass
     // Camera and model must share the same local frame, including curvature and height gain.
     private readonly struct AircraftFrame(TerrainView view)
     {
-        private readonly (double X,double Y,double Z) origin = TileRenderer.Ecef(view.Camera,0);
+        private readonly (double X,double Y,double Z) origin = Wgs84Surface.Ecef(view.Longitude, view.Latitude);
         private readonly (double Sin,double Cos) longitude = Math.SinCos(view.Longitude*Math.PI/180);
         private readonly (double Sin,double Cos) latitude = Math.SinCos(view.Latitude*Math.PI/180);
 
@@ -295,8 +295,7 @@ internal sealed partial class TerrainPass
         {
             var (sl,cl)=longitude;
             var (sp,cp)=latitude;
-            var c = new GeoCamera(a.Longitude, a.Latitude, view.Level);
-            var p = TileRenderer.Ecef(c, 0);
+            var p = Wgs84Surface.Ecef(a.Longitude, a.Latitude);
             double x = p.X-origin.X, y = p.Y-origin.Y, z = p.Z-origin.Z;
             double radial = cl*x + sl*y;
             local = new Vector3((float)(cl*y-sl*x), (float)(cp*z-sp*radial), (float)(cp*radial+sp*z));
@@ -349,6 +348,9 @@ internal sealed partial class TerrainPass
         {
             state = clip = default;
             if (!frame.TryPosition(this,a,scale,out var local)) return false;
+            // Cull by the physical anchor, before screen-space enlargement.
+            // This also applies to labels, shadows and individual trail samples.
+            if (!horizon.Visible(local)) return false;
             clip = Vector4.Transform(new Vector4(local, 1), matrix);
             float realSize=58*(a.Ground?Style.GroundSize:Style.AircraftSize);
             float length=Math.Max(realSize,clip.W*1.03f*(a.Ground?10*Style.GroundSize:Style.FarPixels)/size);
@@ -407,7 +409,7 @@ internal sealed partial class TerrainPass
                 a=a with { GroundOffset=.10 };
                 b=b with { GroundOffset=.10 };
             }
-            bool valid = Project(b, out var end, out var clipB);
+            if (!Project(b, out var end, out var clipB)) return;
             var start = end;
             var clipA = clipB;
             if (a.Latitude != b.Latitude || a.Longitude != b.Longitude ||
@@ -415,7 +417,7 @@ internal sealed partial class TerrainPass
             {
                 if (!Project(a, out start, out clipA)) { start = end; clipA = clipB; }
             }
-            if (!valid || Outside(clipA, clipB)) return;
+            if (Outside(clipA, clipB)) return;
             var cameraEye=new Vector3(constants[9].X,constants[9].Y,constants[9].Z);
             float opacity=Style.Haze.Transmission(new Vector3(end.X,end.Y,end.Z) - cameraEye);
             // Keep distance fading for trails, altitude lines, lights and shadows.

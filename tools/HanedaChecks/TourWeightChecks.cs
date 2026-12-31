@@ -12,11 +12,22 @@ internal static partial class Program
         var planner=new AirportTourPlanner(new Random(724));
         var major=AirportTourPlanner.Airports.Where(a=>AirportTourPlanner.MajorAirportCodes.Contains(a.Code));
         var regional=AirportTourPlanner.Airports.First(a=>!AirportTourPlanner.MajorAirportCodes.Contains(a.Code));
-        int count=0;
+        var decisions=new Random(20261231);
+        int count=0, approaches=0;
         foreach(var airport in major.Append(regional))
         foreach(int slot in new[]{0,1,2,4})
         {
             var shot=planner.PlanSpecifiedShot(airport,tour,1,slot,true);
+            Check(!Win_JapanMap.GeoPreview.TourStop.ForAirport(shot,false,decisions).Approach,
+                "Airport approach disabled");
+            int aerial=0;
+            for(int i=0;i<10000;i++)
+            {
+                var stop=Win_JapanMap.GeoPreview.TourStop.ForAirport(shot,true,decisions);
+                if(stop.Approach)aerial++;
+            }
+            Check(aerial is > 4700 and < 5300, $"Airport approach probability {airport.Code} slot {slot}: {aerial}");
+            approaches+=aerial;
             var path=AirportApproachPath.For(shot);
             var start=path.Sample(0);
             Check(Math.Abs(start.View.Distance-100000)<1 && Math.Abs(start.Tilt*180/Math.PI-75)<.001 &&
@@ -40,6 +51,7 @@ internal static partial class Program
                 path.Yaw==-(float)(shot.HeadingDeg*Math.PI/180),"Original airport framing after 60 seconds");
             count++;
         }
+        Console.WriteLine($"PASS airport approach selection {approaches}/{count*10000}, each major/regional framing within 47-53%");
         Console.WriteLine($"PASS airport approach {count} major and regional shots, 3600 frames each");
     }
 

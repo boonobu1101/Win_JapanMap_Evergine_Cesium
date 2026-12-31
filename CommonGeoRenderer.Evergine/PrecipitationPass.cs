@@ -18,6 +18,7 @@ internal sealed partial class TerrainPass
     private readonly Vector4[] fallCamera = new Vector4[HimawariGpu.FallConstantCount];
     private (int Left, int Top, int Right, int Bottom)? weatherProbe;
     private bool localPrecipitation;
+    private float fallOpacity;
     private BackgroundPose? rainPose;
     private ID3D11Query? rainVisibility;
     private bool queryPending, measureRain;
@@ -97,7 +98,7 @@ internal sealed partial class TerrainPass
         }
 
         HimawariGpu.WriteFallConstants(fallCamera, matrix, eye, seconds, fallCamera[5],
-            size, height, appliedClouds!.WeatherStrength, constants[5].W);
+            size, height, appliedClouds!.WeatherStrength * fallOpacity, constants[5].W);
         dc.UpdateSubresource(fallCamera, fallUniforms!);
         dc.VSSetConstantBuffer(11, fallUniforms!);
         dc.VSSetSampler(0, fallSampler!);

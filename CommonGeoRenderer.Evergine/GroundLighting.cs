@@ -23,11 +23,7 @@ internal sealed partial class TerrainPass
     private readonly LampBatch[] lampOffsetData=new LampBatch[1];
     private ID3D11PixelShader lampPs=null!;
     // NL01 colour and diameter, distance scale and half-speed sequence from JapanMap/night-lighting.js.
-    private const string GroundShader="""
-        cbuffer Camera:register(b0){
-            row_major float4x4 vp; float4 settings,sky,tone,night,effects,eye,detail,layers,shadow,balance,sunLight,options,orbit;
-        }
-        """ + OrbitProjection + """
+    private const string GroundShader=SurfaceCamera + """
         cbuffer LampBatch:register(b5){uint lampOffset; float taxiwaySpread,taxiwayDimming; uint taxiwayEnabled;}
         cbuffer MapQuality:register(b9){float4 mapQuality;}
         Texture2D<uint4> lights:register(t7);
@@ -47,6 +43,7 @@ internal sealed partial class TerrainPass
             float4 p=ProjectOrbit(world);
             V v=(V)0;
             if(p.w<=0 || any(abs(p.xy)>p.w*1.06))return v;
+            if(HorizonMargin(world)<0)return v;
             uint k=data.w&255, phase=data.w>>16, rgb=palette[k];
             bool city=k<7 || (k>=14 && k<=17);
             float3 color=float3(rgb>>16,(rgb>>8)&255,rgb&255)/255.;

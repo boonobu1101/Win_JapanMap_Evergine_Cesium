@@ -67,20 +67,14 @@ internal sealed partial class TerrainPass
         float zoom = Math.Clamp(1 + MathF.Log2(2000/distance)*.095f,.88f,1.4f);
         int tier = distance>1450 ? 0 : distance>620 ? 1 : 2;
         float cityFont = font*float.Lerp(1,zoom,Math.Clamp((distance-.16f)/4,0,1));
-        const double radius=6371000;
-        double vertical=radius+eye.Z;
-        double eyeHorizon=Math.Sqrt(Math.Max(0,vertical*vertical-radius*radius+(double)eye.X*eye.X+(double)eye.Y*eye.Y));
         foreach(var (label,local,elevation) in localPlaces)
         {
             if(label.Icon is { } icon && icon.Tier>tier)continue;
             var position=local;
-            position.Z+=elevation*scale+(label.Icon==null?30:0);
-            // Labels draw over clouds, but cities behind the curved Earth stay hidden.
-            if(label.Icon!=null)
-            {
-                double h=Math.Max(0,elevation*scale);
-                if(Vector3.Distance(eye,position)>eyeHorizon+Math.Sqrt(h*(2*radius+h)))continue;
-            }
+            position.Z+=elevation*scale;
+            // Test the anchor before the cosmetic text lift, for both label styles.
+            if(!horizon.Visible(position))continue;
+            if(label.Icon==null)position.Z+=30;
             var clip=Vector4.Transform(new Vector4(position,1),matrix);
             if(clip.W<=0||Math.Abs(clip.X)>clip.W||Math.Abs(clip.Y)>clip.W||clip.Z<0||clip.Z>clip.W)continue;
             if(placeNames.Contains(label.Name))continue;

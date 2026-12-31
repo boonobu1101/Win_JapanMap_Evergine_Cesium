@@ -24,14 +24,12 @@ public sealed partial class TileRenderer
 }
 internal sealed partial class TerrainPass
 {
-    private const string BuildingShader="""
-        cbuffer Camera:register(b0){row_major float4x4 vp;float4 settings;float4 sky;float4 tone;float4 night;float4 effects;float4 eye;float4 detail;float4 layers;float4 shadow;float4 balance;float4 sunLight;float4 options;float4 orbit;}
-        """ + OrbitProjection + AtmosphereShader + MapFiltering + """
+    private const string BuildingShader=SurfaceCamera + AtmosphereShader + MapFiltering + """
         cbuffer Origin:register(b4){float4 origin;}
         Texture2D<float4> vertices:register(t5);
         Texture2D<float4> image:register(t6);
         SamplerState repeatSampler:register(s1);
-        struct V {float4 p:SV_Position;float3 color:COLOR;float3 uv:TEXCOORD0;float3 local:TEXCOORD1;float3 emission:TEXCOORD2; nointerpolation float feature:TEXCOORD3;};
+        struct V {float4 p:SV_Position;float horizon:SV_CullDistance0;float3 color:COLOR;float3 uv:TEXCOORD0;float3 local:TEXCOORD1;float3 emission:TEXCOORD2; nointerpolation float feature:TEXCOORD3;};
         V VS(uint id:SV_VertexID){
             uint2 at=uint2(id*2%1024,id/512);
             float4 a=vertices.Load(int3(at,0));
@@ -51,6 +49,7 @@ internal sealed partial class TerrainPass
             float3 world=origin.xyz+a.xyz;
             world.z+=(settings.y-1)*(signVertex ? props.w : origin.w+(props.z<-.5?props.y:0));
             o.p=ProjectOrbit(world);
+            o.horizon=HorizonMargin(world);
             return o;
         }
         // Port of the old ota-scenery.js facade shader. Geometry remains unchanged.
