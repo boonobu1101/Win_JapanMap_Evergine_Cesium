@@ -4,6 +4,7 @@ using System.Windows.Data;
 using Win_JapanMap;
 using Win_JapanMap.Aircraft;
 using Win_JapanMap.Settings;
+using Win_JapanMap.Services;
 using Win_AirMap.ViewModels;
 namespace Win_AirMap;
 
@@ -11,7 +12,8 @@ public partial class SettingsWindow : Window
 {
     internal TextBlock WeatherStatus { get; } = new() { TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,6,0,6) };
     internal event Action? WeatherRefresh;
-    internal event Action<string,bool>? SolarTestRequested;
+    internal Func<AircraftPreviewChoice[]> OrbitFlightChoices { get; set; } = ()=>[];
+    internal event Action<string,AircraftPreview>? AircraftPreviewRequested;
     internal event Action<string,AirportFilmMode>? AirportFilmTestRequested;
     public SettingsWindow(MainViewModel vm){InitializeComponent();DataContext=vm;}
 
@@ -452,12 +454,43 @@ public partial class SettingsWindow : Window
         SliderField("FineMapLabelsUpdateIntervalSeconds","カメラ移動時の更新間隔（1～120秒）",1,120);
         Page("地名");
         Heading("Wide の機体追従");
-        var targetBox=new TextBox{Width=340,HorizontalAlignment=HorizontalAlignment.Left};
+        panel.Children.Add(new TextBlock{Style=(Style)FindResource("SettingLabel"),Text="便名・機体名（選択または手入力）"});
+        var targetRow=new StackPanel{Orientation=Orientation.Horizontal};
+        var targetBox=new ComboBox{Style=(Style)FindResource("ReadabilityCombo"),Width=340,
+            IsEditable=true,IsTextSearchEnabled=false,MaxDropDownHeight=320};
+        var refreshFlights=new Button{Content="更新",Margin=new Thickness(8,0,8,0)};
+        var flightCount=new TextBlock{Style=(Style)FindResource("SettingLabel")};
+        targetRow.Children.Add(targetBox);
+        targetRow.Children.Add(refreshFlights);
+        targetRow.Children.Add(flightCount);
+        panel.Children.Add(targetRow);
+        AircraftPreviewChoice? missing=null;
+        AircraftPreviewChoice? SelectedFlight()
+        {
+            if(targetBox.SelectedItem is AircraftPreviewChoice item && targetBox.Text==item.Label)return item;
+            return missing!=null && targetBox.Text==missing.Label+"（対象外）" ? missing : null;
+        }
+        string OrbitTarget() => SelectedFlight()?.Key ?? targetBox.Text;
+        void RefreshFlights()
+        {
+            var selected=SelectedFlight();
+            string text=targetBox.Text;
+            var choices=OrbitFlightChoices();
+            targetBox.ItemsSource=choices;
+            var retained=selected==null ? null : choices.FirstOrDefault(c=>c.Key==selected.Key);
+            targetBox.SelectedItem=retained;
+            // Keep a missing target explicit. A blank field would start a different aircraft.
+            missing=retained==null ? selected : null;
+            targetBox.Text=missing!=null ? missing.Label+"（対象外）" : retained?.Label ?? text;
+            flightCount.Text=$"飛行中の大型機 {choices.Length}機";
+        }
+        targetBox.Loaded+=(_,_)=>{if(targetBox.ItemsSource==null)RefreshFlights();};
+        refreshFlights.Click+=(_,_)=>RefreshFlights();
         var distanceBox=new TextBox{Text="2500",Width=340,HorizontalAlignment=HorizontalAlignment.Left};
         var pitchBox=new TextBox{Text="18",Width=340,HorizontalAlignment=HorizontalAlignment.Left};
         var speedBox=new TextBox{Text=settings.ManualAircraftOrbitSpeedDegPerSecond.ToString(),Width=340,HorizontalAlignment=HorizontalAlignment.Left};
-        foreach(var (label,box) in new[]{("機体名",targetBox),("距離（m）",distanceBox),("俯角（°）",pitchBox),("最大旋回速度（°/秒）",speedBox)})
-        { panel.Children.Add(new TextBlock{Text=label});panel.Children.Add(box); }
+        foreach(var (label,box) in new[]{("距離（m）",distanceBox),("俯角（°）",pitchBox),("最大旋回速度（°/秒）",speedBox)})
+        { panel.Children.Add(new TextBlock{Style=(Style)FindResource("SettingLabel"),Text=label});panel.Children.Add(box); }
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,0)};
         foreach(var type in new[]{"開始・適用","朝日","夕日","通常旋回","Stop"})
         {
@@ -468,21 +501,49 @@ public partial class SettingsWindow : Window
                    ||d<100||d>20000||p<0||p>75||speed<.5||speed>60)
                 {MessageBox.Show(this,"距離100～20000m、俯角0～75°、速度0.5～60°/秒を指定してください。");return;}
                 settings.ManualAircraftOrbitSpeedDegPerSecond=speed;
-                startOrbit(targetBox.Text,d,p,speed,type);
+                startOrbit(OrbitTarget(),d,p,speed,type);
             };
             buttons.Children.Add(button);
         }
         panel.Children.Add(buttons);
-        Heading("大型機の朝日・夕日テスト");
-        panel.Children.Add(new TextBlock { TextWrapping=TextWrapping.Wrap,
-            Text="機体名が空欄なら飛行中の大型機を自動選択します。60秒で接近し、30秒間で太陽が昇る・沈む演出を確認できます。途中で終了するには Stop を押してください。" });
-        var tests=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,0)};
-        foreach(bool rising in new[]{true,false})
+        Heading("上空から大型機を追尾");
+        void OrbitNote(string text) => panel.Children.Add(new TextBlock {
+            Style=(Style)FindResource("SettingLabel"),TextWrapping=TextWrapping.Wrap,Text=text,Margin=new Thickness(0,3,0,6) });
+        OrbitNote("「更新」で候補を取得し、便名を選択してください。登録番号の手入力もできます。空欄なら飛行中の大型機を自動選択します。ボタンを押すと Wide で1回再生し、終了後は元の表示や巡回に戻ります。途中で止めるには Stop を押してください。");
+        OrbitNote("側面 Orbit は空港巡回の大型機設定を使います。ほかの演出は60秒で接近します。固定追尾は9方向から1つを選び、接近後に30秒間追尾します。");
+        Button PreviewButton(string label, AircraftPreview preview)
         {
-            var button=new Button{Content=rising?"朝日テスト":"夕日テスト",Margin=new Thickness(2),Padding=new Thickness(8,4,8,4)};
-            button.Click+=(_,_)=>SolarTestRequested?.Invoke(targetBox.Text,rising);
-            tests.Children.Add(button);
+            var button=new Button { Content=label, Margin=new Thickness(2), Padding=new Thickness(6,3,6,3) };
+            button.Click+=(_,_)=>AircraftPreviewRequested?.Invoke(OrbitTarget(),preview);
+            return button;
         }
+        var shots=new System.Windows.Controls.Primitives.UniformGrid { Columns=3 };
+        shots.Children.Add(PreviewButton("側面 Orbit（接近・離脱）",new(AircraftPreviewMode.Orbit)));
+        shots.Children.Add(PreviewButton("固定追尾（9方向）",new(AircraftPreviewMode.Fixed)));
+        shots.Children.Add(PreviewButton("おまかせ（下の15種類）",new(AircraftPreviewMode.Cinematic)));
+        void Camera(string label, AircraftShotKind kind) =>
+            shots.Children.Add(PreviewButton(label,new(AircraftPreviewMode.Cinematic,kind)));
+        Camera("上を回り込む",AircraftShotKind.Over);
+        Camera("下を回り込む",AircraftShotKind.Under);
+        Camera("前を回り込む",AircraftShotKind.Front);
+        Camera("後ろを回り込む",AircraftShotKind.Back);
+        Camera("斜め旋回",AircraftShotKind.Diagonal);
+        Camera("波打つ旋回",AircraftShotKind.Wave);
+        Camera("自由旋回",AircraftShotKind.Free);
+        Camera("追い越し撮影",AircraftShotKind.Overtake);
+        Camera("正面すれ違い",AircraftShotKind.HeadOn);
+        Camera("真上からの追尾",AircraftShotKind.Top);
+        Camera("下からの見上げ",AircraftShotKind.Belly);
+        Camera("後方追尾",AircraftShotKind.Tail);
+        Camera("螺旋降下 Orbit",AircraftShotKind.Spiral);
+        Camera("定点通過撮影",AircraftShotKind.Flyby);
+        Camera("引き離し撮影",AircraftShotKind.PullAway);
+        panel.Children.Add(shots);
+        Heading("大型機の朝日・夕日テスト");
+        OrbitNote("60秒で接近し、30秒間で太陽が昇る・沈む演出を確認できます。");
+        var tests=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,0)};
+        tests.Children.Add(PreviewButton("朝日テスト",new(AircraftPreviewMode.Sunrise)));
+        tests.Children.Add(PreviewButton("夕日テスト",new(AircraftPreviewMode.Sunset)));
         panel.Children.Add(tests);
         Page("飛行機 Orbit");
         Tabs.SelectedIndex=0;

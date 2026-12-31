@@ -102,7 +102,8 @@ internal static partial class Program
             var filmRandom = new Random(287);
             AirportTourShot? airportShot = null;
             var largeKeys = new HashSet<string>();
-            var cinematic = CinematicExamples().ToArray();
+            var cinematic = Enum.GetValues<AircraftShotKind>();
+            var previewRandom = new Random(793);
             var kinds = new HashSet<AircraftShotKind>();
             int polls=0, updates=0, snapshots=0, aircraft=0, targets=0, largeShots=0, frames=0, scheduleIndex=0;
             DateTime last=DateTime.MinValue, next=DateTime.MinValue, start=DateTime.MinValue;
@@ -173,6 +174,9 @@ internal static partial class Program
                         var large=LargeAircraftSelector.Select(visible,settings.MaxAgeSeconds,null,random);
                         if(large!=null)
                         {
+                            var choice=AircraftPreviewChoice.From(visible,settings.MaxAgeSeconds).Single(c=>c.Key==large.Key);
+                            var target=GeoPreview.FindPreviewTarget(visible,choice.Key,settings.MaxAgeSeconds);
+                            Check(target.Plane==large,"Manual aircraft selection during replay");
                             var sample=LargeAircraftOrbitPath.Sample(90,large.TrackDeg!.Value,12000,1,60);
                             renderer.LargeOrbitTargetKey=large.Key;
                             renderer.LargeOrbitBaseDistance=12000;
@@ -182,7 +186,11 @@ internal static partial class Program
                             renderer.Draw((float)sample.Yaw,(float)(sample.Pitch*Math.PI/180),(float)sample.Distance,1,true);
                             Check(renderer.AircraftPixels>20,"Missing close-up replay aircraft");
                             // Isolate the selected aircraft so background traffic cannot pass the visibility test.
-                            var shot = cinematic[largeShots % cinematic.Length];
+                            var selected = cinematic[largeShots % cinematic.Length];
+                            var preview = new AircraftPreview(AircraftPreviewMode.Cinematic,selected);
+                            var shot = preview.CreatePath(large,new DateTimeOffset(now),
+                                tour.LargeAircraftOrbitDistanceMeters,previewRandom)!.Value.Shot!;
+                            Check(shot.Kind==selected,"Manual shot selection during replay");
                             var subject = poses.Single(a=>a.Key==large.Key);
                             renderer.UpdateAircraft([subject]);
                             var view = shot.Sample((60+shot.TotalSeconds)/2, subject.TrackDegrees);

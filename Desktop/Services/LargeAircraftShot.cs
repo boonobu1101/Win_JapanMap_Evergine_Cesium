@@ -22,9 +22,10 @@ internal sealed record LargeAircraftShot(AircraftShotKind Kind, int Side, double
         _ => 150
     });
 
-    internal static LargeAircraftShot Choose(Random random, double speedKt, double sideDistance)
+    internal static LargeAircraftShot Choose(Random random, double speedKt, double sideDistance,
+        AircraftShotKind? requested = null)
     {
-        var kind = Kinds[random.Next(Kinds.Length)];
+        var kind = requested ?? Kinds[random.Next(Kinds.Length)];
         int side = random.Next(2) == 0 ? 1 : -1;
         // The seven orbits use either the original side approach or the adjacent
         // 40-degree-grid view of the close approach.

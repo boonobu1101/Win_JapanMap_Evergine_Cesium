@@ -276,7 +276,7 @@ internal sealed partial class GeoPreview
         }
         orbitTimer.Tick+=(_,_)=>{
             double now=GeoPane.Now;
-            if(!solarTesting)AdvanceView(now);
+            if(!flightPreviewActive)AdvanceView(now);
 
         };
         wide.BeforeOrbitFrame = now =>
@@ -494,9 +494,9 @@ internal sealed partial class GeoPreview
         var starTime=DesktopApp.Rendering.StarrySkyEnableBit && DesktopApp.Rendering.StarCount>0 ? playbackTime : null;
         detail?.UpdateSolarTime(starTime);
         airport?.UpdateSolarTime(starTime);
-        if(solarTesting)
+        if(flightPreviewActive)
         {
-            if(GeoPane.Now-orbitStarted>=LargeAircraftFollowPath.DurationSeconds)FinishSolarTest();
+            if(GeoPane.Now-orbitStarted>=largeViewSeconds)FinishFlightPreview();
             return;
         }
         if (airportTestUntil is {} finish)

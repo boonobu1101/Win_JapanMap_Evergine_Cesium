@@ -79,18 +79,11 @@ internal static partial class Program
         var rendering = RenderingSettings.Load(Path.Combine(directory,"rendering.json"));
         var fixedTour = new FixedCameraTourSettings();
         var airportTour = new AirportTourSettings();
-        window.Configure(aircraft,airportTour,settings,new(),rendering,(_,_,_,_,_)=>{},()=>{},fixedTour,["A1","A2","A3","C2"]);
-        var orbitTab=window.Tabs.Items.OfType<TabItem>().Single(i=>i.Header as string=="飛行機 Orbit");
-        var orbitPanel=(StackPanel)((ScrollViewer)orbitTab.Content).Content;
-        var testButtons=orbitPanel.Children.OfType<StackPanel>().SelectMany(row=>row.Children.OfType<Button>())
-            .ToDictionary(b=>b.Content.ToString()!);
-        var requests=new List<(string,bool)>();
-        window.SolarTestRequested+=(target,rising)=>requests.Add((target,rising));
-        testButtons["朝日テスト"].RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
-        orbitPanel.Children.OfType<TextBox>().First().Text="ANA793";
-        testButtons["夕日テスト"].RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
-        Check(requests.SequenceEqual(new[]{("",true),("ANA793",false)}),"Solar preview auto and specified aircraft");
-        Console.WriteLine("PASS solar preview buttons");
+        int stopped=0;
+        (string Target,string Mode) manual=default;
+        window.Configure(aircraft,airportTour,settings,new(),rendering,(target,_,_,_,mode)=>manual=(target,mode),()=>stopped++,fixedTour,["A1","A2","A3","C2"]);
+        TestAircraftPreviewButtons(window);
+        Check(manual==("flight-JA123A","通常旋回") && stopped==1,"Manual orbit and Stop buttons preserved");
         TestTourWeights(window, airportTour, directory);
         TestAirportFilmSettings(window, airportTour, directory);
         TestAirportFilmPaths();

@@ -296,7 +296,7 @@ internal sealed partial class GeoPreview
     private bool tourCameraLocked;
     private async void NextAirport()
     {
-        if(solarTesting)FinishSolarTest();
+        if(flightPreviewActive)FinishFlightPreview();
         LeaveFixedTour();
         if(tourTransition!=null)return;
         var stop=planned??PlanNext();
@@ -431,7 +431,8 @@ internal sealed partial class GeoPreview
         w.Configure(options,tour,scenery,lod,rendering,StartManualPlaneOrbit,StopManualPlaneOrbit,
             fixedTour,wide.CameraNames);
         settingsWindow=w;
-        w.SolarTestRequested+=StartSolarTest;
+        w.OrbitFlightChoices=()=>AircraftPreviewChoice.From(latest,vm.Settings.MaxAgeSeconds);
+        w.AircraftPreviewRequested+=StartFlightPreview;
         w.AirportFilmTestRequested+=StartAirportTest;
         w.WeatherRefresh+=()=>UpdateCloudLayers(force:true);
         UpdateCloudLayers();
@@ -450,7 +451,7 @@ internal sealed partial class GeoPreview
             settingsWindow=null;
             planned=null;
             if(!largeOrbitActive && airportStay==null)nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
-            if(!solarTesting)
+            if(!flightPreviewActive)
             {
                 if(fixedTour.EnableBit){
                     if(!stopping)StartFixedTour();
