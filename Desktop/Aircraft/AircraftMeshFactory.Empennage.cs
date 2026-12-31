@@ -20,6 +20,41 @@ public static partial class AircraftMeshFactory
         var mount = bodyCenterY + (profile.TTail ? height * 0.956f : bodyHeight * 0.14f);
         var rise = halfSpan * (profile.TTail ? -0.035f : 0.105f);
 
+        if (profile.Family != WidebodyFamily.None)
+        {
+            // The shorter and stretched airframes share these tail surfaces.
+            // Chord endpoints below are metres forward of the tail cone.
+            var (foot, finLead, finTrail, stabilizer, tip, at, up) = profile.Family switch
+            {
+                WidebodyFamily.B777 => (12.2f, 3.90f, 1.00f, 11.60f, 2.0f, 1.00f, 1.30f),
+                WidebodyFamily.B787 => (11.9f, 4.25f, 1.10f, 10.50f, 1.9f, .76f, 1.05f),
+                _ => (11.4f, 3.80f, .60f, 10.55f, 1.6f, 1.30f, 1.18f)
+            };
+            mount = bodyCenterY + at * dimensionScale;
+            rise = up * dimensionScale;
+            float Chord(float metres) => metres / profile.Length;
+            Loft(0, [
+                (bodyCenterY + bodyHeight * .16f, Chord(foot + 4), Chord(2.1f), finWidth),
+                (bodyCenterY + bodyHeight * .49f, Chord(foot + 4), Chord(2.05f), finWidth * .94f),
+                (bodyCenterY + bodyHeight * .53f, Chord(foot + 1.3f), Chord(2), finWidth * .91f),
+                (bodyCenterY + bodyHeight * .64f, Chord(foot), Chord(1.95f), finWidth * .86f),
+                (bodyCenterY + height * .96f, Chord(finLead + .42f), Chord(finTrail), finWidth * .32f),
+                (bodyCenterY + height * .99f, Chord(finLead + .08f), Chord(finTrail + .03f), finWidth * .28f),
+                (bodyCenterY + height, Chord(finLead - .15f), Chord(finTrail + .18f), finWidth * .24f)
+            ]);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Loft(side, [
+                    (0, Chord(stabilizer), Chord(3.4f), dimensionScale * .84f),
+                    (.18f, Chord(stabilizer - 1.44f), Chord(2.88f), dimensionScale * .74f),
+                    (.90f, Chord(tip + .94f), Chord(.41f), dimensionScale * .23f),
+                    (.98f, Chord(tip + .13f), Chord(.14f), dimensionScale * .15f),
+                    (1, Chord(tip - .13f), Chord(.18f), dimensionScale * .10f)
+                ]);
+            }
+            return;
+        }
+
         // The first sections blend the dorsal fillet into the swept vertical fin.
         Loft(0, [
             (bodyCenterY + bodyHeight * 0.11f, dorsalLead, 0.032f, finWidth),

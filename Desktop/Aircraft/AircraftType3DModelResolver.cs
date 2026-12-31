@@ -8,6 +8,8 @@ namespace Win_JapanMap.Aircraft;
 public static class AircraftType3DModelResolver
 {
     public const string LegacyShapeKey = "legacy";
+    // Preserve the original stand-in for types without their own four-engine mesh.
+    internal const string LegacyWidebodyKey = "legacy-widebody";
     public const string GenericAirlinerShapeKey = "generic-airliner";
 
     private static readonly IReadOnlyDictionary<string, string> ShapeByTypeCode =
@@ -29,16 +31,21 @@ public static class AircraftType3DModelResolver
             ["A333"] = "a330-300",
             ["A332"] = "a330-300",
             ["A339"] = "a330-300",
+            // The orbit selector also accepts family-only reports. Use one
+            // representative mesh without rewriting the received type or label.
+            ["A350"] = "a350-900",
+            ["B777"] = "b777-300er",
+            ["B787"] = "b787-9",
             ["A359"] = "a350-900",
-            ["A35K"] = "a350-900",
-            ["B772"] = "b777-300er",
-            ["B773"] = "b777-300er",
-            ["B77L"] = "b777-300er",
+            ["A35K"] = "a350-1000",
+            ["B772"] = "b777-200",
+            ["B773"] = "b777-300",
+            ["B77L"] = "b777f",
             ["B77W"] = "b777-300er",
-            ["B744"] = "b777-300er",
-            ["B748"] = "b777-300er",
-            ["A388"] = "b777-300er",
-            ["BLCF"] = "b777-300er",
+            ["B744"] = LegacyWidebodyKey,
+            ["B748"] = LegacyWidebodyKey,
+            ["A388"] = LegacyWidebodyKey,
+            ["BLCF"] = LegacyWidebodyKey,
             ["B788"] = "b787-8",
             ["B789"] = "b787-9",
             ["B78X"] = "b787-10",
@@ -196,7 +203,7 @@ public static class AircraftType3DModelResolver
         string? typeCode, string? flight, string? registration, bool forceShow, out string modelType)
     {
         modelType = Normalize(typeCode);
-        // The 747 and A380 share the 777 mesh, so match the reported type before choosing the mesh.
+        // Only override a reported 777 for the Japanese government aircraft.
         if (modelType is "B772" or "B773" or "B77L" or "B77W" or "B778" or "B779"
                 or "B777" or "777" or "77W" or "B777300ER" or "777300ER" or "BOEING777300ER" or "BOEING777"
             && !Normalize(flight).StartsWith("JAFL", StringComparison.Ordinal)

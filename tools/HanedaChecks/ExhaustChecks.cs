@@ -10,7 +10,8 @@ internal static partial class Program
             AircraftType3DModelResolver.GenericAirlinerShapeKey,
             "b737-800", "b737-max8", "a320ceo", "a320neo", "a321ceo", "a321neo", "e190",
             "b767-300er", "a330-300", "a350-900", "b777-300er", "b787-8", "b787-9", "b787-10",
-            "global-6000"
+            "b777-200", "b777f", "b777-300", "a350-1000",
+            AircraftType3DModelResolver.LegacyWidebodyKey, "global-6000"
         ];
         foreach (var shape in shapes)
         foreach (var level in Enum.GetValues<AircraftMeshLevel>())

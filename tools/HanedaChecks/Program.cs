@@ -45,6 +45,7 @@ internal static partial class Program
             TestSettings(folder.FullName);
             TestSeaAtlas();
             TestExhausts();
+            TestWidebodies();
             TestContrailSettings();
             TestTrackedFlightEffects();
             TestSolarPalette();

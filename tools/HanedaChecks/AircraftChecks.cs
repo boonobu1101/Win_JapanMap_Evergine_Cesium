@@ -41,7 +41,7 @@ internal static partial class Program
     private static void TestAircraftPolygons(GeoAircraftAdapter adapter)
     {
         var models=new HashSet<AircraftGeometry>(ReferenceEqualityComparer.Instance);
-        foreach(string code in "B738 B38M A320 A20N A321 A21N E190 B763 A333 A359 B77W B788 B789 B78X GLEX".Split())
+        foreach(string code in "B738 B38M A320 A20N A321 A21N E190 B763 A333 A359 A35K B772 B773 B77L B77W B788 B789 B78X GLEX".Split())
         foreach(bool high in new[]{false,true})
         {
             var aircraft=new RenderedAircraft { Key=code, Flight="ANA793", TypeCode=code, Lat=35.55,
@@ -63,7 +63,7 @@ internal static partial class Program
             "Helicopter label-only presentation");
         Check(AircraftType3DModelResolver.ResolvePresentation("","ANA793","","",false,true,false,true).UsesGenericAirliner3DModel,
             "Generic airliner for missing FR24 type");
-        Console.WriteLine("PASS polygon sharing, gear and lights for 15 types at two precision levels, government 777 and FR24");
+        Console.WriteLine("PASS polygon sharing, gear and lights for 19 types at two precision levels, government 777 and FR24");
     }
 
     private static void TestAircraft()

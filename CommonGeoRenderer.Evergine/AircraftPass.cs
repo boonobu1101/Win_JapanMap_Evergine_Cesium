@@ -1,5 +1,6 @@
 using System.IO.MemoryMappedFiles;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Vortice.Direct3D11;
 using Vortice.D3DCompiler;
 using Vortice.DXGI;
@@ -162,10 +163,11 @@ internal sealed partial class TerrainPass
         public bool MotionDirty, PaintDirty;
     }
 
-    private sealed class ModelBatch(ID3D11ShaderResourceView vertices, uint vertexCount, bool shadow = false)
+    private sealed class ModelBatch(ID3D11ShaderResourceView vertices, uint count, ID3D11Buffer? indices, bool shadow = false)
     {
         public readonly ID3D11ShaderResourceView Vertices = vertices;
-        public readonly uint VertexCount = vertexCount;
+        public readonly ID3D11Buffer? Indices = indices;
+        public readonly uint ElementCount = count;
         public readonly bool Shadow = shadow;
         public readonly List<Page> Pages = [];
         public int Count;
@@ -252,20 +254,30 @@ internal sealed partial class TerrainPass
         {
             dc.VSSetShader(shadows?silhouetteVs:aircraftVs);
             dc.PSSetShader(shadows?aircraftShadowPs:aircraftPs);
+            bool indexed = false;
             foreach(var model in models.Values)
             {
                 if(model.Count==0 || model.Shadow!=shadows)continue;
                 dc.VSSetShaderResource(2,model.Vertices);
+                if (model.Indices != null)
+                {
+                    dc.IASetIndexBuffer(model.Indices, Format.R16_UInt, 0);
+                    indexed = true;
+                }
                 for(int i=0;i*Capacity<model.Count;i++)
                 {
                     var page=model.Pages[i];
                     dc.VSSetConstantBuffer(1,page.Poses);
                     if (!shadows) dc.VSSetConstantBuffer(2,page.Colors!);
-                    dc.DrawInstanced(model.VertexCount,(uint)page.Count,0,0);
+                    if (model.Indices != null)
+                        dc.DrawIndexedInstanced(model.ElementCount, (uint)page.Count, 0, 0, 0);
+                    else
+                        dc.DrawInstanced(model.ElementCount, (uint)page.Count, 0, 0);
                     if(!shadows)AircraftInstances+=page.Count;
                     AircraftDrawCalls++;
                 }
             }
+            if (indexed) dc.IASetIndexBuffer(terrainIndices, Format.R32_UInt, 0);
         }
         dc.OMSetBlendState(aircraftShadowBlend);
         dc.OMSetDepthStencilState(SelectDepth(aircraftShadowDepth),0);
@@ -356,7 +368,7 @@ internal sealed partial class TerrainPass
             // This also applies to labels, shadows and individual trail samples.
             if (!horizon.Visible(local)) return false;
             clip = Vector4.Transform(new Vector4(local, 1), matrix);
-            float realSize=58*(a.Ground?Style.GroundSize:Style.AircraftSize);
+            float realSize=a.Model.LengthMetres*(a.Ground?Style.GroundSize:Style.AircraftSize);
             float length=Math.Max(realSize,clip.W*1.03f*(a.Ground?10*Style.GroundSize:Style.FarPixels)/size);
             if (!a.Ground && a.Key==largeOrbitTargetKey)
             {
@@ -581,20 +593,45 @@ internal sealed partial class TerrainPass
         return points;
     }
 
+    // Compact large meshes once, after packing UVs and individual cabin-light
+    // IDs into W. Coincident vertices on different materials must stay distinct.
+    // SV_VertexID then addresses the same texel in both body and shadow passes.
+    private ModelBatch UploadAircraftMesh(AircraftGeometry model)
+    {
+        var points = AircraftUploadVertices(model);
+        int count = model.Triangles.Length;
+        int rows = points.Length / 256;
+        ID3D11Buffer? indices = null;
+        if (count is >= 16384 and <= ushort.MaxValue)
+        {
+            var unique = new Dictionary<Vector4, ushort>(count / 3);
+            var order = new ushort[count];
+            for (int i = 0; i < count; i++)
+            {
+                var vertex = points[i];
+                ref ushort index = ref CollectionsMarshal.GetValueRefOrAddDefault(unique, vertex, out bool found);
+                if (!found)
+                {
+                    index = (ushort)(unique.Count - 1);
+                    points[index] = vertex;
+                }
+                order[i] = index;
+            }
+            rows = (unique.Count + 255) / 256;
+            indices = Keep(device.CreateBuffer(order, BindFlags.IndexBuffer, ResourceUsage.Immutable));
+        }
+        var texture = Keep(device.CreateTexture2D<Vector4>(points, Format.R32G32B32A32_Float, 256, (uint)rows, 1, 1));
+        return new(Keep(device.CreateShaderResourceView(texture)), (uint)count, indices);
+    }
+
     private ModelBatch AddInstance(AircraftGeometry model, Vector4 start, Vector4 end, Vector4 angles,
         Vector4[]? palette, AircraftLivery? livery, ModelBatch? body = null)
     {
         if (!models.TryGetValue(model, out var batch))
         {
-            if (body != null)
-                models[model] = batch = new(body.Vertices, body.VertexCount, shadow: true);
-            else
-            {
-                var points = AircraftUploadVertices(model);
-                int rows = points.Length / 256;
-                var texture = Keep(device.CreateTexture2D<Vector4>(points, Format.R32G32B32A32_Float, 256, (uint)rows, 1, 1));
-                models[model] = batch = new(Keep(device.CreateShaderResourceView(texture)), (uint)model.Triangles.Length);
-            }
+            models[model] = batch = body == null
+                ? UploadAircraftMesh(model)
+                : new(body.Vertices, body.ElementCount, body.Indices, shadow: true);
         }
         int index = batch.Count / Capacity;
         int slot = batch.Count++ % Capacity;

@@ -9,7 +9,7 @@ public static partial class AircraftMeshFactory
     // Approximate dimensions in metres, rounded from the landing gear footprints in
     // the airport planning manuals. Stations follow the wings of our representative meshes.
     private readonly record struct GearFootprint(float Track, float MainDiameter, float NoseDiameter,
-        float TwinSpacing, int Axles = 1, float AxlePitch = 0);
+        float TwinSpacing, int Axles = 1, float AxlePitch = 0, float NoseOffset = 0, float Wheelbase = 0);
 
     private static readonly Dictionary<string, GearFootprint> MobileGearFootprints = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -25,11 +25,16 @@ public static partial class AircraftMeshFactory
         ["global-6000"] = new(4.06f, .97f, .53f, .72f),
         ["b767-300er"]  = new(9.30f, 1.17f, .94f, 1.14f, 2, 1.42f),
         ["a330-300"]    = new(10.68f, 1.40f, 1.05f, 1.40f, 2, 1.98f),
-        ["a350-900"]    = new(10.60f, 1.40f, 1.05f, 1.74f, 2, 2.04f),
-        ["b777-300er"]  = new(10.97f, 1.32f, 1.09f, 1.40f, 3, 1.46f),
-        ["b787-8"]      = new(9.80f, 1.27f, 1.02f, 1.30f, 2, 1.46f),
-        ["b787-9"]      = new(9.80f, 1.37f, 1.02f, 1.52f, 2, 1.51f),
-        ["b787-10"]     = new(9.80f, 1.37f, 1.02f, 1.52f, 2, 1.51f)
+        [AircraftType3DModelResolver.LegacyWidebodyKey] = new(10.97f, 1.32f, 1.09f, 1.40f, 3, 1.46f),
+        ["a350-900"]    = new(10.60f, 1.40f, 1.05f, 1.74f, 2, 2.04f, 4.63f, 28.66f),
+        ["a350-1000"]   = new(10.73f, 1.40f, 1.05f, 1.40f, 3, 1.47f, 4.63f, 32.48f),
+        ["b777-200"]    = new(10.97f, 1.32f, 1.09f, 1.40f, 3, 1.46f, 5.72f, 25.89f),
+        ["b777-300"]    = new(10.97f, 1.32f, 1.09f, 1.40f, 3, 1.46f, 5.72f, 31.22f),
+        ["b777f"]       = new(10.97f, 1.32f, 1.09f, 1.40f, 3, 1.46f, 5.72f, 25.89f),
+        ["b777-300er"]  = new(10.97f, 1.32f, 1.09f, 1.40f, 3, 1.46f, 5.72f, 31.22f),
+        ["b787-8"]      = new(9.80f, 1.27f, 1.02f, 1.30f, 2, 1.46f, 5.37f, 22.78f),
+        ["b787-9"]      = new(9.80f, 1.37f, 1.02f, 1.52f, 2, 1.51f, 5.37f, 25.83f),
+        ["b787-10"]     = new(9.80f, 1.37f, 1.02f, 1.52f, 2, 1.51f, 5.37f, 28.91f)
     };
 
     private static readonly ConcurrentDictionary<AircraftGeometry, AircraftGeometry> MobileGearCache =
@@ -52,15 +57,16 @@ public static partial class AircraftMeshFactory
         GearFootprint gear)
     {
         const int metal = 1, lens = 4, rubber = 5, fanMetal = 7;
-        const float noseStation = (float)MobileNoseGearRatio;
-        var lamp = new Vector3(0, -.022f, .389f);
+        bool wide = shape.Family != WidebodyFamily.None;
+        float noseStation = wide ? .522f - gear.NoseOffset / shape.Length : (float)MobileNoseGearRatio;
+        var lamp = new Vector3(0, -.022f, noseStation + .004f);
         var scale = model.Length / shape.Length;
         bool typed = model.WingLampRatio.HasValue;
         var added = new List<Vector4>(3800);
 
         // The original lowest point is usually a nacelle. Leave clearance there and below
         // the nose lamp even on the smaller rear-engined model. All tires meet one plane.
-        float ground = Math.Min(model.Bottom / scale - shape.Diameter * .095f,
+        float ground = wide ? model.Bottom / scale - .75f : Math.Min(model.Bottom / scale - shape.Diameter * .095f,
             lamp.Y * shape.Length - 1.18f * gear.NoseDiameter);
         float noseZ = noseStation * shape.Length;
         var nose = new Vector3(0, ground + gear.NoseDiameter * .475f, noseZ);
@@ -74,9 +80,8 @@ public static partial class AircraftMeshFactory
         float halfTrack = gear.Track * .5f;
         float root = shape.Diameter * .38f;
         float t = (halfTrack - root) / (shape.Span * .5f - root);
-        float wingY = typed ? shape.Diameter * (shape.RearEngines ? .102f : .108f) + WingRise(t, shape.Length, shape.Wingtip)
-            : .24f / scale;
-        float mainZ = Lerp(Lerp(shape.WingRootTrail, shape.WingTipTrail, t),
+        float wingY = typed ? shape.WingHeight + WingRise(t, shape, shape.Length) : .24f / scale;
+        float mainZ = wide ? noseZ - gear.Wheelbase : Lerp(Lerp(shape.WingRootTrail, shape.WingTipTrail, t),
             Lerp(shape.WingRootLead, shape.WingTipLead, t), .33f);
         float mainY = ground + gear.MainDiameter * .475f;
         for (int side = -1; side <= 1; side += 2)
@@ -91,9 +96,19 @@ public static partial class AircraftMeshFactory
                 Tube(pivot - span, pivot + span, gear.MainDiameter * .13f, gear.MainDiameter * .13f);
             for (int i = 0; i < gear.Axles; i++)
                 Axle(pivot - span + Vector3.UnitZ * (gear.AxlePitch * i), gear.MainDiameter, gear.TwinSpacing);
-            if (typed) Fan(side);
+            if (wide)
+            {
+                // Open nose-wheel doors and the short panels on the main legs.
+                // The large wheel-bay doors close again after extension.
+                Door(new(side * .47f, noseTop.Y, noseZ), .96f, 1.28f);
+                Door(top + Vector3.UnitX * (side * .39f), 1.45f, 1.15f);
+                Brace(pivot, top, new(side * root, wingY, mainZ - shape.Diameter * .31f), gear.MainDiameter);
+                Scissor(pivot, top, gear.MainDiameter);
+            }
+            else if (typed) Fan(side);
         }
 
+        if (wide) Scissor(nose, noseTop, gear.NoseDiameter);
         var vertices = new Vector4[model.Triangles.Length + added.Count];
         model.Triangles.CopyTo(vertices, 0);
         added.CopyTo(vertices, model.Triangles.Length);
@@ -113,6 +128,21 @@ public static partial class AircraftMeshFactory
         {
             Triangle(a, b, c, colour);
             Triangle(a, c, d, colour);
+        }
+
+        void Door(Vector3 mount, float depth, float chord)
+        {
+            var end = mount - depth * Vector3.UnitY;
+            var half = chord * .5f * Vector3.UnitZ;
+            Strip(mount + half, mount - half, end - .80f * half, end + .66f * half, metal);
+        }
+
+        void Scissor(Vector3 axle, Vector3 top, float diameter)
+        {
+            var joint = Vector3.Lerp(axle, top, .33f) - Vector3.UnitZ * (.32f * diameter);
+            float radius = diameter * .044f;
+            Tube(Vector3.Lerp(axle, top, .22f), joint, radius, radius);
+            Tube(Vector3.Lerp(axle, top, .44f), joint, radius, radius);
         }
 
         void Fan(int side)
@@ -180,7 +210,7 @@ public static partial class AircraftMeshFactory
         void Tire(Vector3 center, float diameter, int side)
         {
             // Flank, tread, rounded outer shoulder, sidewall and a recessed metal hub.
-            const int segments = 8;
+            int segments = wide ? 12 : 8;
             var width = Vector3.UnitX * (side * diameter * .19f);
             var inner = center - width * .76f;
             var outer = center + width * .76f;
