@@ -1,5 +1,8 @@
 cbuffer CloudCamera : register(b10) {
     float4 eye, forward, right, up, bounds, parameters, meridian;
+#ifdef JAPAN_DISTANT_CLOUDS
+    float4 distantUv, distantInfo;
+#endif
 }
 Texture2D<float4> field : register(t33);
 Texture2D<float> depth : register(t34);
@@ -16,6 +19,27 @@ Vertex VS(uint id : SV_VertexID) {
 
 float2 geographic(float3 p) {
     return bounds.xy + bounds.zw * float2(atan2(p.y, p.x), atan2(p.z * parameters.z, length(p.xy)));
+}
+
+#ifdef JAPAN_DISTANT_CLOUDS
+Texture2D<float4> distantField : register(t42);
+#endif
+
+float4 cloudAt(float2 uv, float2 mips, float localWeight) {
+#ifdef JAPAN_DISTANT_CLOUDS
+    [branch] if (localWeight < 1) {
+        float4 wide = distantField.SampleLevel(linearClamp, distantUv.xy + uv*distantUv.zw, mips.y);
+        if (localWeight <= 0) return wide;
+        float4 close = distantInfo.y > 0 ? field.SampleLevel(linearClamp,uv,mips.x) : 0;
+        // Clear texels have no meaningful cloud height. Interpolating their
+        // height directly would make the cloud deck sink at the seam.
+        float density = lerp(wide.a,close.a,localWeight);
+        float weight = localWeight*close.a/max(.00001,density);
+        return float4(lerp(wide.rgb,close.rgb,weight),density);
+    }
+    if (distantUv.z > 0 && distantInfo.y == 0) return 0;
+#endif
+    return field.SampleLevel(linearClamp,uv,mips.x);
 }
 
 // Same earth-fixed lattice as Win Hima Air. No screen-space noise or temporal jitter.
@@ -70,6 +94,10 @@ float4 PS(Vertex v) : SV_Target {
                        / max(.25,dot(n.xy,sat)-.1511);
     float pixelMetres = meridian.z * (start + .5*span) / factor;
     float lod = max(0,log2(max(1,parameters.y * (start + .5*span) / factor))-.38);
+    float2 mips = lod.xx;
+#ifdef JAPAN_DISTANT_CLOUDS
+    mips.y = max(0,log2(max(1,distantInfo.x * (start + .5*span) / factor))-.38);
+#endif
     float2 sunUv = metresToUv * float2(-.74,.42) * max(1250,pixelMetres*1.75);
     float detailFade = 1-smoothstep(350,2200,pixelMetres);
     float grazing = 1 - smoothstep(.12,.75,abs(b + start) / R);
@@ -91,8 +119,19 @@ float4 PS(Vertex v) : SV_Target {
         float h = length(pointOnRay) - R;
         float2 uv = lerp(a,c,t) + bend * (t*(1-t)) + parallax * max(0,h);
         float margin = .5 - max(abs(uv.x-.5), abs(uv.y-.5));
+        float localWeight = 1;
+#ifdef JAPAN_DISTANT_CLOUDS
+        // Blend only in the outer 8% of the local image. Keep the actual
+        // observation boundary, never extrapolate cloud beyond the satellite.
+        [branch] if (distantUv.z > 0 && margin < .08) {
+            float2 wideUv = distantUv.xy + uv*distantUv.zw;
+            float edge = .5 - max(abs(wideUv.x-.5),abs(wideUv.y-.5));
+            if (edge > 0) localWeight = smoothstep(0,.08,margin);
+            margin = max(margin,edge);
+        }
+#endif
         if (margin <= 0) continue;
-        float4 sample = field.SampleLevel(linearClamp, uv, lod);
+        float4 sample = cloudAt(uv,mips,localWeight);
         float dh = max(1, dr * abs(dot(pointOnRay, dir)) / R);
         float top = sample.r * 20000;
         float bottom = max(0, top - max(420, sample.g * 12000));
@@ -109,7 +148,7 @@ float4 PS(Vertex v) : SV_Target {
         float fine = 0;
         [branch] if (detailFade > 0) fine = cloudNoise(pos*1.11 + mid*1.2)*detailFade;
         float detail = (.63*coarse+.48*mid+.38*fine)*(1-.36*saturate(lod*.75));
-        float4 mean = field.SampleLevel(linearClamp,uv,lod+1.45);
+        float4 mean = cloudAt(uv,mips+1.45,localWeight);
         float contrast = clamp(sample.b-mean.b,-.23,.23);
         float side = 1-smoothstep(.50,.95,relative);
         float billow = (.66*mid+.48*fine)*side;
@@ -122,8 +161,8 @@ float4 PS(Vertex v) : SV_Target {
                         * dr * overlap / (dh * max(420,top-bottom));
         float amount = (1-exp(-optical))*smoothstep(0,.035,margin);
         if (amount < .0003) continue;
-        float4 front = field.SampleLevel(linearClamp,uv+sunUv,lod+.42);
-        float4 back = field.SampleLevel(linearClamp,uv-sunUv,lod+.42);
+        float4 front = cloudAt(uv+sunUv,mips+.42,localWeight);
+        float4 back = cloudAt(uv-sunUv,mips+.42,localWeight);
         float slope = clamp((back.r-front.r)*20000*min(front.a,back.a)/max(1250,pixelMetres*1.75)*1.45
                             +.78*(back.a-front.a)+.51*(back.b-front.b),-1,1);
         float shadow = front.a*saturate((front.r*20000-.5*(high+low)-700)/2400);

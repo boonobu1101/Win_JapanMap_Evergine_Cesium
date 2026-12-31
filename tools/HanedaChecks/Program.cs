@@ -24,6 +24,7 @@ internal static partial class Program
         var folder = Directory.CreateTempSubdirectory("HanedaChecks-");
         try
         {
+            if (args is ["--cloud-horizon"]) { TestCloudHorizon(); return; }
             if (args is ["--replay-tour", var recording]) { TestReplayTour(recording); return; }
             if (args is ["--tour-clouds", var name]) { TestCloudSwitches(name); return; }
             TestGroundCamera();
@@ -39,6 +40,7 @@ internal static partial class Program
             HorizonChecks.Run();
             TestFallingWeather();
             TestSwitchResources();
+            TestCloudHorizon();
             TestCitySkyline(folder.FullName);
             TestLayers();
             TestPreloadAsync().GetAwaiter().GetResult();

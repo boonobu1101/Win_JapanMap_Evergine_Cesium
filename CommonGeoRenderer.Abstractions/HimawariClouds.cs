@@ -9,4 +9,9 @@ namespace CommonGeoRenderer;
 /// The producer must not mutate the array after publication.
 /// </summary>
 public sealed record HimawariClouds(double West, double South, double East, double North,
-    int Width, int Height, byte[] Rgba, DateTimeOffset ObservedAt, byte[]? Weather = null);
+    int Width, int Height, byte[] Rgba, DateTimeOffset ObservedAt, byte[]? Weather = null)
+{
+    // Same observation, lower resolution. The primary patch remains authoritative
+    // for nearby clouds, weather, wind and the point readout.
+    public HimawariClouds? Distant { get; init; }
+}

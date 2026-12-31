@@ -16,16 +16,16 @@ internal sealed partial class TerrainPass
     // at pose endpoints, without rendering the atmosphere again for each frame.
     private AircraftVisibility AircraftTransmission(in AircraftPose pose, float eyeMetres, Vector2 horizontal)
     {
-        if (cloudTexture == null || appliedClouds is not { Opacity: > 0 } layer)
+        if ((cloudTexture == null && distantCloudSurface == null) || appliedClouds is not { Opacity: > 0 } layer)
             return new(1, 1);
-        var patch = layer.Patch;
         var lon = pose.Longitude;
         var lat = pose.Latitude;
-        Vector4 Sample(double longitude, double latitude)
+        static Vector4 Read(HimawariClouds patch, double longitude, double latitude, out float margin)
         {
             double u = (longitude - patch.West) / (patch.East - patch.West);
             double v = (patch.North - latitude) / (patch.North - patch.South);
-            if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return default;
+            margin = (float)Math.Min(Math.Min(u,1-u),Math.Min(v,1-v));
+            if (!(margin > 0)) return default;
             double x = Math.Clamp(u * patch.Width - .5, 0, patch.Width - 1);
             double y = Math.Clamp(v * patch.Height - .5, 0, patch.Height - 1);
             int x0 = (int)x, y0 = (int)y;
@@ -36,9 +36,23 @@ internal sealed partial class TerrainPass
                 return new(p[i], p[i+1], p[i+2], p[i+3]);
             }
             Vector4 Row(int iy) => Vector4.Lerp(At(x0,iy), At(Math.Min(x0+1,patch.Width-1),iy), (float)(x-x0));
-            var value = Vector4.Lerp(Row(y0), Row(Math.Min(y0+1,patch.Height-1)), (float)(y-y0)) / 255;
-            double margin = Math.Min(Math.Min(u,1-u),Math.Min(v,1-v));
-            value.W *= FlightLighting.Smooth((float)margin/.04f);
+            return Vector4.Lerp(Row(y0), Row(Math.Min(y0+1,patch.Height-1)), (float)(y-y0)) / 255;
+        }
+        Vector4 Sample(double longitude, double latitude)
+        {
+            var value = Read(layer.Patch,longitude,latitude,out float margin);
+            if (margin < .08f && distantCloudSurface != null && layer.Patch.Distant is {} distant)
+            {
+                var wide = Read(distant,longitude,latitude,out float edge);
+                if (edge > 0)
+                {
+                    float weight = FlightLighting.Smooth(margin/.08f);
+                    float density = float.Lerp(wide.W,value.W,weight);
+                    value = Vector4.Lerp(wide,value,weight*value.W/Math.Max(1e-5f,density)) with { W=density };
+                    margin = Math.Max(margin,edge);
+                }
+            }
+            value.W *= FlightLighting.Smooth(margin/.04f);
             return value;
         }
 

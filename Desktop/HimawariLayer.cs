@@ -31,9 +31,13 @@ internal sealed class HimawariTransfers(HimawariCloudClient client)
     // Do not reacquire another pane's old generation during a manual refresh.
     internal void Invalidate() => live.Clear();
 
-    internal Transfer Acquire(Key query, long now, CancellationToken lifetime)
+    internal Transfer Acquire(Key query, long now, CancellationToken lifetime, DateTimeOffset? minimumObservation = null)
     {
-        if (!live.TryGetValue(query, out var transfer) || !transfer.Fresh(now))
+        // A moving local patch can discover a new observation before the wide
+        // raster's next poll. Revalidate that raster without invalidating other panes.
+        if (!live.TryGetValue(query, out var transfer) || !transfer.Fresh(now) ||
+            minimumObservation.HasValue && transfer.Ready.IsCompletedSuccessfully &&
+            transfer.Ready.Result.Data?.ObservedAt < minimumObservation)
         {
             // An unchanged reply is useful only together with the pixels of this exact query.
             var previous = transfer?.Ready.IsCompletedSuccessfully == true ? transfer.Ready.Result.Data : null;
@@ -85,7 +89,10 @@ internal sealed class HimawariLayer(HimawariTransfers transfers, Action<Himawari
     internal HimawariLayer(HimawariCloudClient client, Action<HimawariClouds?, float> publish)
         : this(new HimawariTransfers(client), publish) { }
 
-    private HimawariTransfers.Transfer? active, prepared;
+    private static readonly CloudRegion Japan = new(118, 20, 155, 50, 1024, 832);
+    private HimawariTransfers.Transfer? active, prepared, distant;
+    private bool needDistant;
+    private DateTimeOffset? distantFor;
     private Task pending = Task.CompletedTask;
     internal Task PendingInitialPatch => patch == null ? pending : Task.CompletedTask;
     private HimawariClouds? patch;
@@ -99,7 +106,7 @@ internal sealed class HimawariLayer(HimawariTransfers transfers, Action<Himawari
     {
         // Far views use the full observation. At airports leave room for the
         // horizon and orbit so ordinary movement needs no further transfers.
-        if (view.Level <= 6) return new(118, 20, 155, 50, 1024, 832);
+        if (view.Level <= 6) return Japan;
         int km = view.Level switch { 7 => 1100, 8 => 600, 9 => 320, _ => 150 };
         // Resolve the 500 m visible product locally. Keep the same IPC and texture cap.
         int size = Math.Min(1024, km * 4);
@@ -159,6 +166,9 @@ internal sealed class HimawariLayer(HimawariTransfers transfers, Action<Himawari
         pending = Task.CompletedTask;
         CancelPreload();
         transfers.Release(ref active);
+        transfers.Release(ref distant);
+        needDistant = false;
+        distantFor = null;
         Clear("");
     }
 
@@ -175,10 +185,48 @@ internal sealed class HimawariLayer(HimawariTransfers transfers, Action<Himawari
         return prepared.Ready;
     }
 
-    internal Task UpdateAsync(TerrainView view, int percent, long now, CancellationToken lifetime,
-        bool requestWeather = false)
+    internal async Task UpdateAsync(TerrainView view, int percent, long now, CancellationToken lifetime,
+        bool requestWeather = false, bool highFlight = false)
     {
-        if (lifetime.IsCancellationRequested) return Task.CompletedTask;
+        if (lifetime.IsCancellationRequested) return;
+        needDistant = highFlight && percent > 0 && view.Level > 6;
+        if (!needDistant && distant != null)
+        {
+            transfers.Release(ref distant);
+            distantFor = null;
+            if (patch?.Distant != null)
+            {
+                patch = patch with { Distant = null };
+                Rebind();
+            }
+        }
+
+        // Local clouds and weather take priority on the single pipe. The fade
+        // waits only for this first publication, never for the extra coverage.
+        var local = UpdateLocal(view, percent, now, lifetime, requestWeather);
+        await local;
+        if (lifetime.IsCancellationRequested || !needDistant || local != pending || patch == null) return;
+
+        // The first 100 km aerial framing already starts this shared request.
+        // Keep it through the descent and through local recentering at 500 m/px.
+        if (distant == null || !distant.Fresh(now) || distantFor != patch.ObservedAt)
+        {
+            var next = transfers.Acquire(new(Japan, false, false), now, lifetime, patch.ObservedAt);
+            transfers.Release(ref distant);
+            distant = next;
+            distantFor = patch.ObservedAt;
+        }
+        var request = distant;
+        var result = await request.Ready;
+        if (lifetime.IsCancellationRequested || request != distant || patch == null ||
+            result.Data is not {} image || image.ObservedAt != patch.ObservedAt ||
+            ReferenceEquals(patch.Distant?.Rgba, image.Rgba)) return;
+        patch = patch with { Distant = ToPatch(image) };
+        Rebind();
+    }
+
+    private Task UpdateLocal(TerrainView view, int percent, long now, CancellationToken lifetime, bool requestWeather)
+    {
         bool omitClouds = requestWeather && percent == 0;
         // Prefer the actual requested destination over the current region's recentering margin.
         bool usePrepared = prepared is { Query: var candidate } && candidate.Weather == requestWeather &&
@@ -229,15 +277,21 @@ internal sealed class HimawariLayer(HimawariTransfers transfers, Action<Himawari
         if (!ReferenceEquals(published, image)) Publish(image);
     }
 
-    private void Publish(CloudReply image)
+    private static HimawariClouds ToPatch(CloudReply image, HimawariClouds? far = null)
     {
         var region = image.Region;
+        return new(region.West, region.South, region.East, region.North,
+            region.Width, region.Height, image.Rgba, image.ObservedAt, image.Weather) { Distant = far };
+    }
+
+    private void Publish(CloudReply image)
+    {
         published = image;
         heightMode = image.HeightMode;
         weatherAvailable = image.WeatherAvailable;
         windAvailable = image.WindAvailable;
-        patch = new(region.West, region.South, region.East, region.North,
-            region.Width, region.Height, image.Rgba, image.ObservedAt, image.Weather);
+        var far = patch?.Distant;
+        patch = ToPatch(image, far?.ObservedAt == image.ObservedAt ? far : null);
         Rebind();
     }
 }
@@ -299,7 +353,10 @@ internal sealed partial class GeoPane
         animateWeather = animate;
         weatherStrength = settings.HimawariWeatherStrengthPercent;
         if (force) layer.Reset();
-        _ = layer.UpdateAsync(view, percent, Environment.TickCount64, lifetime.Token, weather);
+        // Flight tracking sets FocusHeight before navigating. Zoom expresses
+        // distance to the aircraft and cannot tell us how far the horizon is.
+        _ = layer.UpdateAsync(view, percent, Environment.TickCount64, lifetime.Token, weather,
+            highFlight: renderer.FocusHeight >= 1500);
         if (restyle) layer.Rebind();
         // The render worker can finish the first frame after WPF unsubscribes.
         if (animate && renderer.IsAnimatingWeather) Subscribe();

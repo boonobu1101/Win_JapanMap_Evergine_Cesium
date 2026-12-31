@@ -418,7 +418,7 @@ internal sealed partial class TerrainPass : IDisposable
             if (verify) ReadPixels(checkEdges: true);
             DrawBuildings();
             dc.OMSetDepthStencilState(null, 0);
-            if (cloudTexture != null) DrawClouds(eye, matrix, projection);
+            if (cloudTexture != null || distantCloudSurface != null) DrawClouds(eye, matrix, projection);
             if (cache) SaveBackground();
         }
         if (AnimatingWeather) DrawPrecipitation(matrix, eye, seconds);
@@ -483,6 +483,7 @@ internal sealed partial class TerrainPass : IDisposable
     public void Dispose()
     {
         cloudSurface?.Dispose();
+        distantCloudSurface?.Dispose();
         cityTexture?.Dispose();
         weatherSurface?.Dispose();
         ReleasePavement();
