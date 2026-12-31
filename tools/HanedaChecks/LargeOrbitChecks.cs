@@ -183,6 +183,7 @@ internal static partial class Program
         renderer.Style=liveStyle;
         renderer.SolarTime=previousTime;
         Console.WriteLine("PASS DX11 solar follow target framing");
+        TestCinematicFrames(renderer);
         var masks=new HashSet<uint>();
         foreach(double t in new[]{0d,30,60,90,120,150,180})
         {

@@ -46,6 +46,8 @@ internal static partial class Program
             var schedule = AirportScheduleSnapshot.Empty;
             var airports = new List<string>();
             var largeKeys = new HashSet<string>();
+            var cinematic = CinematicExamples().ToArray();
+            var kinds = new HashSet<AircraftShotKind>();
             int polls=0, updates=0, snapshots=0, aircraft=0, targets=0, largeShots=0, frames=0, scheduleIndex=0;
             DateTime last=DateTime.MinValue, next=DateTime.MinValue, start=DateTime.MinValue;
             AirportApproachPath? path=null;
@@ -121,6 +123,16 @@ internal static partial class Program
                             renderer.Upload(TerrainMesh.Build(new(large.Lon,large.Lat,14),dem,width,default),map);
                             renderer.Draw((float)sample.Yaw,(float)(sample.Pitch*Math.PI/180),(float)sample.Distance,1,true);
                             Check(renderer.AircraftPixels>20,"Missing close-up replay aircraft");
+                            // Isolate the selected aircraft so background traffic cannot pass the visibility test.
+                            var shot = cinematic[largeShots % cinematic.Length];
+                            var subject = poses.Single(a=>a.Key==large.Key);
+                            renderer.UpdateAircraft([subject]);
+                            var view = shot.Sample((60+shot.TotalSeconds)/2, subject.TrackDegrees);
+                            float pitch = LargeAircraftShot.ClearTerrain((float)(view.Pitch*Math.PI/180),
+                                (float)view.Distance, renderer.FocusHeight.Value * renderer.Style.AltitudeScale, 0);
+                            renderer.Draw((float)view.Yaw,pitch,(float)view.Distance,1,true);
+                            Check(renderer.AircraftPixels>5, $"Missing replay subject {large.TypeCode} in {shot.Kind}");
+                            kinds.Add(shot.Kind);
                             largeKeys.Add(large.Key);
                             largeShots++;
                             renderer.LargeOrbitTargetKey=null;
@@ -136,7 +148,7 @@ internal static partial class Program
             Check(polls>0 && frames>0,$"No replayable airport traffic in {file}");
             Console.WriteLine($"PASS replay {Path.GetFileName(file)} polls={polls} updates={updates} snapshots={snapshots} aircraftRows={aircraft} " +
                 $"airportFrames={frames} aerialCloudChecks={airports.Count} uniqueAirports={airports.Distinct().Count()} " +
-                $"arrivalDepartureCandidates={targets} largeShots={largeShots} uniqueLarge={largeKeys.Count} airports={string.Join(",",airports)}");
+                $"arrivalDepartureCandidates={targets} largeShots={largeShots} uniqueLarge={largeKeys.Count} cinematicKinds={kinds.Count} airports={string.Join(",",airports)}");
         }
         finally { folder.Delete(recursive:true); }
     }

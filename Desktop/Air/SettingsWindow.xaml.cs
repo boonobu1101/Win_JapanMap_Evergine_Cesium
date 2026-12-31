@@ -290,6 +290,8 @@ public partial class SettingsWindow : Window
         WeightedCamera(nameof(tour.AirportOrbitEnableBit), nameof(tour.AirportOrbitWeight), "空港の周りを旋回");
         WeightedCamera(nameof(tour.AircraftOrbitEnableBit), nameof(tour.AircraftOrbitWeight), "離着陸機 Orbit（飛行機を追従）");
         WeightedCamera(nameof(tour.LargeAircraftOrbitEnableBit), nameof(tour.LargeAircraftOrbitWeight), "大型機 上空からOrbit");
+        Field(tour,nameof(tour.LargeAircraftCinematicEnableBit),"大型機の立体旋回・特殊撮影（15種類）");
+        Field(tour,nameof(tour.LargeAircraftCinematicPercent),"朝夕演出を除く選択確率（0～100％）");
         Field(tour,nameof(tour.LargeAircraftContrailEnableBit),"大型機のエンジン後方に飛行機雲を表示（濃さはランダム）");
         Field(tour,nameof(tour.LargeAircraftContrailPercent),"飛行機雲の発生確率（0～100％）");
         Field(tour,nameof(tour.LargeAircraftContrailAltitudeFt),"飛行機雲の最低高度（0～60,000 ft）");
@@ -298,7 +300,7 @@ public partial class SettingsWindow : Window
         Field(tour,nameof(tour.LargeAircraftApproachSeconds),"上空から側面への移動（3～60秒）");
         Field(tour,nameof(tour.LargeAircraftOrbitSpeedDegPerSecond),"大型機の旋回速度（0.5～15度／秒）");
         panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
-            Text="大型機は通常、旋回と固定追尾を各50%で抽選します。日の出・日没の前後30分は朝日または夕日追尾60%、旋回・固定追尾各20%です。朝夕は60秒で接近し、30秒間で太陽が昇降します。上の3項目は旋回用です。\n旋回は500 m～6 kmを片道30秒で往復します。固定追尾は60秒で9方向のいずれか（俯角0～17度、距離500～700 m）に移動し、30秒追尾します。" });
+            Text="日の出・日没の前後30分は朝日または夕日追尾を60％で優先します。残りの抽選で立体旋回・特殊撮影を指定確率で選び、それ以外は通常旋回と固定追尾を半々で選びます。\n立体旋回・特殊撮影は60秒で接近し、上下・前後の旋回、追い越し、定点通過、広域への引きなどから1種類を選びます。\n直前の距離・移動時間・速度は通常旋回用です。通常旋回は500 m～6 kmを片道30秒で往復します。固定追尾は60秒で9方向のいずれか（俯角0～17度、距離500～700 m）に移動し、30秒追尾します。" });
         Field(tour,"AirportOrbitSpeedDegPerSecond","旋回速度（度／秒）");
         Field(tour,"AircraftOrbitSpeedDegPerSecond","離着陸機の旋回速度（度／秒）");
         Field(tour,"MinimumPitchDeg","最小俯角（度）");

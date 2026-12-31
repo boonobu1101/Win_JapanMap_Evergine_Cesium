@@ -250,7 +250,9 @@ internal sealed partial class GeoPreview
             {
                 var now = vm.IsDataPlaying && vm.DataPlaybackTime is {} playback
                     ? new DateTimeOffset(playback) : DateTimeOffset.UtcNow;
-                return new(null,camera,LargeAircraftFollowPath.Choose(Random.Shared,wide.NearSunEvent(large,now)));
+                return new(null,camera,LargeAircraftFollowPath.Choose(Random.Shared,wide.NearSunEvent(large,now),
+                    tour.LargeAircraftCinematicEnableBit ? tour.LargeAircraftCinematicPercent : 0,
+                    large.GroundSpeedKt ?? 0, tour.LargeAircraftOrbitDistanceMeters));
             }
         }
         return shot==null ? null : TourStop.ForAirport(shot,tour.AirportApproachEnableBit,Random.Shared,camera);

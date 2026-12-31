@@ -46,6 +46,7 @@ internal static partial class Program
     private static void TestLargeFollow()
     {
         TestSolarFollow();
+        TestCinematicShots();
         const int trials = 36000;
         var random = new Random(793);
         var directions = new int[9];

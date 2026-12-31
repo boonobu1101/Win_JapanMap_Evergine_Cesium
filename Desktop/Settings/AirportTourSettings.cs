@@ -49,6 +49,18 @@ public sealed class AirportTourSettings : ObservableObject
         get => _largeAircraftOrbitWeight;
         set => SetProperty(ref _largeAircraftOrbitWeight, Math.Clamp(value, 1, MaximumWeight));
     }
+    private bool _largeAircraftCinematicEnableBit = true;
+    private int _largeAircraftCinematicPercent = 50;
+    public bool LargeAircraftCinematicEnableBit
+    {
+        get => _largeAircraftCinematicEnableBit;
+        set => SetProperty(ref _largeAircraftCinematicEnableBit, value);
+    }
+    public int LargeAircraftCinematicPercent
+    {
+        get => _largeAircraftCinematicPercent;
+        set => SetProperty(ref _largeAircraftCinematicPercent, Math.Clamp(value, 0, 100));
+    }
     private bool _largeAircraftContrailEnableBit = true;
     public bool LargeAircraftContrailEnableBit
     {

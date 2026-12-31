@@ -72,7 +72,7 @@ internal sealed partial class GeoPreview
         wide.TrackFlight(live,orbitDistance,orbitPitch,orbitRate,0,0,orbitMode,true,GeoPane.Now,approachDuration,follow);
         if(tour.FadeOutBeforeCameraChangeEnableBit) await wide.FadeTo(0,tour.FadeSeconds,ct);
         orbitStarted=GeoPane.Now;
-        nextTour=DateTime.Now.AddSeconds(follow.HasValue ? LargeAircraftFollowPath.DurationSeconds :
+        nextTour=DateTime.Now.AddSeconds(follow?.TotalSeconds ??
             LargeAircraftOrbitPath.Duration(approachDuration,tour.StaySeconds));
     }
 
@@ -227,6 +227,7 @@ internal sealed partial class GeoPane
 {
     // The map zoom is capped at level 14; the camera may continue toward the aircraft.
     private float? largeOrbitDistance;
+    private FlybyAnchor? flybyAnchor;
     private double lastFlightTerrain=-10;
     private DateTimeOffset? realSolarTime,orbitSolarTime;
     private double solarLat,solarLon,solarElevation;
@@ -267,6 +268,7 @@ internal sealed partial class GeoPane
         flightEffectsSettings=null;
         renderer.LargeOrbitBaseDistance=0;
         largeOrbitDistance=null;
+        flybyAnchor=null;
         renderer.FocusHeight=null;
         orbitSolarTime=null;solarMode=null;
         renderer.SolarTime=realSolarTime;
@@ -385,6 +387,11 @@ internal sealed partial class GeoPane
             {
                 double track=sample?.TrackDegrees??aircraft.TrackDeg??0;
                 var path=follow?.Sample(elapsed,track) ?? LargeAircraftOrbitPath.Sample(elapsed,track,distance,rate,approachSeconds);
+                if (follow?.Shot is { Kind: AircraftShotKind.Flyby } && elapsed >= approachSeconds)
+                {
+                    flybyAnchor ??= FlybyAnchor.Place(lat, lon, renderer.FocusHeight.Value, path);
+                    path = flybyAnchor.Value.LookAt(lat, lon, renderer.FocusHeight.Value);
+                }
                 yaw=(float)path.Yaw;
                 pitchRad=path.Pitch*Math.PI/180;
                 distance=path.Distance;
@@ -403,6 +410,25 @@ internal sealed partial class GeoPane
         tilt=(float)pitchRad;
         var center=new TerrainView(lon,lat,9);
         var targetView=(center with{Zoom=9+Math.Log2(center.Distance/distance)}).Clamp();
+        if (follow?.Shot != null && pitchRad < Math.PI/3)
+        {
+            // The mesh may lag the camera during LOD changes. Sample the loaded
+            // terrain at the eye, then recheck after lifting it (radius changes).
+            float floor = 0;
+            if (displayed is {} mesh && groundPoints != null && groundPoints.TryGetTarget(out var points))
+            {
+                var (east, north) = TerrainExtent.Offset(mesh, targetView);
+                for (int i=0; i<3; i++)
+                {
+                    float radius=(float)distance*MathF.Cos(tilt);
+                    floor=Math.Max(floor,GroundCamera.SurfaceHeight(points,radius,east,north,yaw,scale));
+                    float safe=LargeAircraftShot.ClearTerrain(tilt,(float)distance,renderer.FocusHeight.Value,floor);
+                    if (safe <= tilt) break;
+                    tilt=safe;
+                }
+            }
+            else tilt=LargeAircraftShot.ClearTerrain(tilt,(float)distance,renderer.FocusHeight.Value,floor);
+        }
         view=targetView;
         if(now-lastFlightTerrain>=1 && pending==null && (displayed==null || displayed.Value.Level!=targetView.Level ||
             Math.Abs(TerrainExtent.Offset(displayed.Value,targetView).East)>100 || Math.Abs(TerrainExtent.Offset(displayed.Value,targetView).North)>100))

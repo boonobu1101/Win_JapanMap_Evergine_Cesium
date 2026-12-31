@@ -69,10 +69,17 @@ internal readonly record struct GroundCamera(double Steps = 0, float SkyPitch = 
     // and the selected terrain scale. The outer rows have non-uniform spacing.
     internal float Focus(Vector4[] points, Pose pose, int east, int north, float yaw, float scale)
     {
+        const int width = TerrainExtent.Width, center = width / 2 * width + width / 2;
+        float ground = SurfaceHeight(points, pose.Radius, east, north, yaw, scale);
+        return Math.Max(ground + 2 - pose.Height, float.Lerp(points[center].W * scale, ground, (float)Math.Min(1, Steps / MaxSteps)));
+    }
+
+    internal static float SurfaceHeight(Vector4[] points, float radius, int east, int north, float yaw, float scale)
+    {
         const int width = TerrainExtent.Width, mid = width / 2, center = mid * width + mid;
         float spacing = points[center + 1].X - points[center].X;
-        float x = east * spacing + MathF.Sin(yaw) * pose.Radius;
-        float y = north * spacing - MathF.Cos(yaw) * pose.Radius;
+        float x = east * spacing + MathF.Sin(yaw) * radius;
+        float y = north * spacing - MathF.Cos(yaw) * radius;
         int row = 0, high = width - 1;
         while (high - row > 1)
         {
@@ -91,8 +98,7 @@ internal readonly record struct GroundCamera(double Steps = 0, float SkyPitch = 
         float u = Math.Clamp((x - a.X) / (b.X - a.X), 0, 1);
         float v = Math.Clamp((y - a.Y) / (c.Y - a.Y), 0, 1);
         Vector4 p = u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
-        float ground = p.Z + p.W * scale;
-        return Math.Max(ground + 2 - pose.Height, float.Lerp(points[center].W * scale, ground, (float)Math.Min(1, Steps / MaxSteps)));
+        return p.Z + p.W * scale;
     }
 }
 

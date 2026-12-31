@@ -81,6 +81,14 @@ internal static partial class Program
         approach.SetCurrentValue(CheckBox.IsCheckedProperty,true);
         Check(tour.AirportApproachEnableBit,"Airport approach control binding");
         TestAirportApproaches(tour);
+        var cinematic = panel.Children.OfType<CheckBox>().Single(b =>
+            b.GetBindingExpression(CheckBox.IsCheckedProperty)?.ParentBinding.Path.Path == nameof(tour.LargeAircraftCinematicEnableBit));
+        Check(cinematic.IsChecked == true && tour.LargeAircraftCinematicPercent == 50, "Cinematic defaults");
+        cinematic.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+        Check(!tour.LargeAircraftCinematicEnableBit, "Cinematic switch binding");
+        tour.LargeAircraftCinematicPercent = 150;
+        Check(tour.LargeAircraftCinematicPercent == 100, "Cinematic upper limit");
+        tour.LargeAircraftCinematicPercent = 37;
         int[] weights=[1,2,7,10,1,2,7];
         for(int i=0;i<rows.Length;i++)
             rows[i].Children.OfType<ComboBox>().Single().SetCurrentValue(ComboBox.SelectedItemProperty,weights[i]);
@@ -95,6 +103,8 @@ internal static partial class Program
             original.MajorAirportZoomWeight==1,"Legacy tour weights");
         tour.Save(path);
         var saved=AirportTourSettings.Load(path);
+        Check(original.LargeAircraftCinematicEnableBit && original.LargeAircraftCinematicPercent == 50 &&
+            !saved.LargeAircraftCinematicEnableBit && saved.LargeAircraftCinematicPercent == 37, "Cinematic settings round trip");
         Check(!original.AirportApproachEnableBit && saved.AirportApproachEnableBit,"Airport approach legacy and saved settings");
         Check(original.LargeAircraftApproachSeconds==60 && original.LargeAircraftOrbitSpeedDegPerSecond==1 &&
             !original.LargeAircraftOrbitEnableBit && original.LargeAircraftOrbitWeight==1 &&
