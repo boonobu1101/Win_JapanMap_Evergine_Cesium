@@ -118,6 +118,31 @@ internal static partial class Program
 
         foreach (bool night in new[]{ false,true })
         {
+            // Compare identical scenes so even a thin bright rim on a dark runway is detected.
+            foreach (bool ground in new[] { false, true })
+            {
+                var style = new FlightStyle { Night=night, ForceNight=night, GroundShadows=false,
+                    Labels=false, Lights=false, AircraftGear=true };
+                var aircraft = Pose(style,ground:ground) with { Decoration=null };
+                Draw(style,aircraft,.65f,220);
+                var clear = renderer.VerifiedPixels.ToArray();
+                Draw(style with { GroundShadows=true },aircraft,.65f,220);
+                var shaded = renderer.VerifiedPixels;
+                int darker=0, brighter=0;
+                for (int i=0; i<clear.Length; i++)
+                {
+                    if (clear[i]==shaded[i]) continue;
+                    for (int shift=0; shift<24; shift+=8)
+                    {
+                        int delta=(byte)(shaded[i]>>shift)-(byte)(clear[i]>>shift);
+                        if (delta>1) brighter++;
+                        if (delta< -1) darker++;
+                    }
+                }
+                Check(brighter==0 && darker>0,
+                    $"Ground shadow night={night} ground={ground} brighter={brighter} darker={darker}");
+            }
+            Console.WriteLine($"PASS aircraft shadows only darken terrain, airborne and taxiing, night={night}");
             var legacy = new FlightStyle { Night=night,ForceNight=night,Lights=true };
             uint original = Draw(legacy,Pose(legacy));
             Check(renderer.Lights==5,"Legacy navigation lights");
