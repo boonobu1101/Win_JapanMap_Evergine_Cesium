@@ -16,6 +16,8 @@ public sealed record AircraftLivery(AircraftPaintAtlas Atlas, Vector2 Offset);
 // Model axes: X right, Y up, Z nose. W indexes the seven profile colours or 7 for fan metal.
 public sealed record AircraftGeometry(Vector4[] Triangles, float Length, float Bottom)
 {
+    // Exhaust centres in the same model coordinates as Triangles, before instance scaling.
+    public Vector3[] Exhausts { get; init; } = [];
     // Optional per-vertex coordinates relative to the aircraft's livery tile.
     // Zero denotes an untextured surface (windows, lights, engines, etc.).
     public Vector2[]? PaintTexels { get; init; }

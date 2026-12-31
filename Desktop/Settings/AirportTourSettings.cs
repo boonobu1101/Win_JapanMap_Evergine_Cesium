@@ -49,6 +49,30 @@ public sealed class AirportTourSettings : ObservableObject
         get => _largeAircraftOrbitWeight;
         set => SetProperty(ref _largeAircraftOrbitWeight, Math.Clamp(value, 1, MaximumWeight));
     }
+    private bool _largeAircraftContrailEnableBit = true;
+    public bool LargeAircraftContrailEnableBit
+    {
+        get => _largeAircraftContrailEnableBit;
+        set => SetProperty(ref _largeAircraftContrailEnableBit, value);
+    }
+    private int _largeAircraftContrailPercent = 65;
+    public int LargeAircraftContrailPercent
+    {
+        get => _largeAircraftContrailPercent;
+        set => SetProperty(ref _largeAircraftContrailPercent, Math.Clamp(value, 0, 100));
+    }
+    private int _largeAircraftContrailAltitudeFt = 26000;
+    public int LargeAircraftContrailAltitudeFt
+    {
+        get => _largeAircraftContrailAltitudeFt;
+        set => SetProperty(ref _largeAircraftContrailAltitudeFt, Math.Clamp(value, 0, 60000));
+    }
+    private bool _largeAircraftSwayEnableBit = true;
+    public bool LargeAircraftSwayEnableBit
+    {
+        get => _largeAircraftSwayEnableBit;
+        set => SetProperty(ref _largeAircraftSwayEnableBit, value);
+    }
     public double LargeAircraftOrbitDistanceMeters
     {
         get => _largeAircraftOrbitDistance;

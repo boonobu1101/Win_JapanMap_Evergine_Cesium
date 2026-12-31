@@ -56,6 +56,7 @@ public sealed partial class TileRenderer
         if (terrain == null || chain == null) throw new InvalidOperationException();
         terrain.Motion = frame.Motion;
         terrain.SetLargeOrbitTarget(frame.LargeOrbitTargetKey,frame.LargeOrbitBaseDistance);
+        terrain.TrackingEffects=frame.TrackingEffects;
         terrain.Rasterize = Rasterize;
         terrain.SetPlaces(frame.Places);
         terrain.Aspect=frame.Aspect;terrain.LookUp=frame.LookUp;terrain.FocusHeight=frame.FocusHeight;terrain.Fade=frame.Fade;
@@ -264,7 +265,7 @@ internal sealed partial class TerrainPass : IDisposable
         SetBuildings(mesh);
         surface=mesh with{Pavement=null,Scenery=[],Lamps=[],LampGround=[],Emission=null,MidPhoto=null,FarPhoto=null};
     }
-    private readonly Vector4[] constants = new Vector4[21];
+    private readonly Vector4[] constants = new Vector4[22];
 
     public void Setup(nint nativeDevice, nint swap, TerrainMesh mesh, byte[] pixels, uint side,uint rows)
     {
@@ -388,6 +389,7 @@ internal sealed partial class TerrainPass : IDisposable
         horizon = new CameraHorizon(surface.View.Latitude, eye);
         constants[19] = horizon.Plane;
         constants[20] = horizon.Axis;
+        constants[21] = largeOrbitTargetKey != null ? TrackingEffects.Bank(seconds) : default;
         PrepareShadow();
         constants[15].X=Fade;
         constants[15].Z=MapQualityEnabled ? -1 : 1; // sign of screen-space depth offsets
@@ -424,7 +426,7 @@ internal sealed partial class TerrainPass : IDisposable
         }
         if (AnimatingWeather) DrawPrecipitation(matrix, eye, seconds);
         if (constants[5].W>0) DrawGround();
-        DrawAircraft(matrix, scale);
+        DrawAircraft(matrix, scale, seconds);
         DrawFade();
         ResolveScene();
         return verify ? ReadPixels(checkEdges: false) : 0;

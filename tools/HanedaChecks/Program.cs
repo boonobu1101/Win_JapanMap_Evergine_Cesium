@@ -37,6 +37,9 @@ internal static partial class Program
             }
             TestSettings(folder.FullName);
             TestSeaAtlas();
+            TestExhausts();
+            TestContrailSettings();
+            TestTrackedFlightEffects();
             TestSolarPalette();
             HorizonChecks.Run();
             TestFallingWeather();

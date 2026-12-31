@@ -28,8 +28,8 @@ public sealed partial class TileRenderer
 internal sealed partial class TerrainPass
 {
     private const string AircraftShader = """
-        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 gain; float4 night; float4 spread; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; float4 options; float4 orbit; }
-        """ + OrbitProjection + AtmosphereShader + OpacityShader + """
+        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 gain; float4 night; float4 spread; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; float4 options; float4 orbit; float4 reservedCamera[4]; float4 bank; }
+        """ + BankShader + OrbitProjection + AtmosphereShader + OpacityShader + """
         cbuffer MotionData : register(b1) { float4 poses[384]; }
         cbuffer Paint : register(b2) { float4 colors[1024]; }
         Texture2D<float4> mesh : register(t2);
@@ -40,6 +40,8 @@ internal sealed partial class TerrainPass
             uint start = instance * 3;
             float4 a = poses[start], b = poses[start+1], angles = poses[start+2];
             float t = saturate(settings.w * angles.z);
+            bool tracked = a.w < 0;
+            a.w = abs(a.w);
             float4 center = lerp(a,b,t);
             float2 dir;
             sincos(angles.x + angles.y*t, dir.x, dir.y);
@@ -48,6 +50,10 @@ internal sealed partial class TerrainPass
             if (projectShadow) p.y=0;
             V v;
             v.local = float3(right*p.x + dir*p.z, p.y) * center.w;
+            if (tracked && bank.w>0) {
+                float2 rolled=BankOffset(p.xy*center.w);
+                v.local=float3(right*rolled.x+dir*(p.z*center.w),rolled.y);
+            }
             v.pos = ProjectOrbit(center.xyz + v.local);
             v.opacity=MotionOpacity(angles.w,t);
             uint packed = (uint)p.w;
@@ -226,7 +232,7 @@ internal sealed partial class TerrainPass
     public long AircraftPaletteBytes { get; private set; }
     public long AircraftBatchBuilds { get; private set; }
 
-    private void DrawAircraft(Matrix4x4 matrix, float scale)
+    private void DrawAircraft(Matrix4x4 matrix, float scale, double seconds)
     {
         AircraftInstances = AircraftDrawCalls = 0;
         if ((!Style.AirlineLivery || !Style.Models) && liveryView != null)
@@ -300,6 +306,7 @@ internal sealed partial class TerrainPass
         dc.OMSetBlendState(null);
         dc.OMSetDepthStencilState(null,0);
         DrawForwardBeams(matrix);
+        DrawContrails(seconds);
         Paint(tracks,true);
         // In close tracking views the opaque model must cover labels and leader lines.
         // Keep text independent of terrain depth so place names remain visible on the map.
@@ -376,6 +383,7 @@ internal sealed partial class TerrainPass
     private void BuildBatches(Matrix4x4 matrix, float scale)
     {
         MovingInstances = 0;
+        exhaustSource=default;
         ResetOverlays();
         foreach (var model in models.Values) model.Count = 0;
         var frame = new AircraftFrame(surface.View);
@@ -471,6 +479,9 @@ internal sealed partial class TerrainPass
             if (changes && rate > 0) MovingInstances++;
             var angles = new Vector4((float)(a.TrackDegrees * Math.PI / 180), (float)(turn * Math.PI / 180),
                 changes ? rate : 0, tracked ? 1f : PoseOpacity(opacity*first.Body,opacity*last.Body));
+            // A negative starting scale marks only the tracked body and lamp
+            // offsets. Labels, shadows, flight history and camera keep the real pose.
+            var displayStart = tracked && !b.Ground ? start with { W=-start.W } : start;
             if (b.Decoration is { } info)
             {
                 float alpha=info.Opacity*opacity;
@@ -496,12 +507,14 @@ internal sealed partial class TerrainPass
                 if (info.LabelOnly) return;
                 float beacon=PoseOpacity(alpha*first.Beacon,alpha*last.Beacon);
                 info=info with {Opacity=PoseOpacity(alpha*first.Body,alpha*last.Body)};
-                if (opacity>0 && Style.Models && Style.Lights) AddLights(info,start,end,angles,b.Model,beacon);
-                if (opacity>0 && Style.Models && Style.AircraftHeadlights) AddForwardLights(b,info,start,end,angles,beacon);
+                if (opacity>0 && Style.Models && Style.Lights) AddLights(info,displayStart,end,angles,b.Model,beacon);
+                if (opacity>0 && Style.Models && Style.AircraftHeadlights) AddForwardLights(b,info,displayStart,end,angles,beacon);
             }
             if (Style.Models)
             {
-                var body = AddInstance(b.Model,start,end,angles,b.Palette,Style.AirlineLivery ? b.Livery : null);
+                if (tracked && !b.Ground && b.Model.Exhausts.Length>0)
+                    exhaustSource=new(start,end,angles,b.Model,(float)a.HeightMetres,(float)b.HeightMetres);
+                var body = AddInstance(b.Model,displayStart,end,angles,b.Palette,Style.AirlineLivery ? b.Livery : null);
                 var shadow = opacity>0 && Style.GroundShadows ? ShadowGeometry(b.Model) : null;
                 double? shadowOffset = deployed ? .025 : null;
                 if(shadow != null && Project(b with{Ground=true,GroundOffset=shadowOffset,HeightMetres=0,Model=shadow},out var shadowEnd,out _))

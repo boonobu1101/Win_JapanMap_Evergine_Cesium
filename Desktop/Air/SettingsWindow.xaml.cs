@@ -284,6 +284,10 @@ public partial class SettingsWindow : Window
         WeightedCamera(nameof(tour.AirportOrbitEnableBit), nameof(tour.AirportOrbitWeight), "空港の周りを旋回");
         WeightedCamera(nameof(tour.AircraftOrbitEnableBit), nameof(tour.AircraftOrbitWeight), "離着陸機 Orbit（飛行機を追従）");
         WeightedCamera(nameof(tour.LargeAircraftOrbitEnableBit), nameof(tour.LargeAircraftOrbitWeight), "大型機 上空からOrbit");
+        Field(tour,nameof(tour.LargeAircraftContrailEnableBit),"大型機のエンジン後方に飛行機雲を表示（濃さはランダム）");
+        Field(tour,nameof(tour.LargeAircraftContrailPercent),"飛行機雲の発生確率（0～100％）");
+        Field(tour,nameof(tour.LargeAircraftContrailAltitudeFt),"飛行機雲の最低高度（0～60,000 ft）");
+        Field(tour,nameof(tour.LargeAircraftSwayEnableBit),"追尾中の大型機をわずかに左右に揺らす");
         Field(tour,nameof(tour.LargeAircraftOrbitDistanceMeters),"側面到達時の距離（6,000～50,000 m）");
         Field(tour,nameof(tour.LargeAircraftApproachSeconds),"上空から側面への移動（3～60秒）");
         Field(tour,nameof(tour.LargeAircraftOrbitSpeedDegPerSecond),"大型機の旋回速度（0.5～15度／秒）");

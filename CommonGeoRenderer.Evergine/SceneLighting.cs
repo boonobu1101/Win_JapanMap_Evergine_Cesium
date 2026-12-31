@@ -42,11 +42,12 @@ internal sealed partial class TerrainPass
     private (Vector3 Forward, Vector3 Right, Vector3 Up) atmosphereRay;
     private Vector4 localHorizon;
     private float atmosphericHeight, atmosphericDensity, mieDensity;
-    private float daylight, hazeIllumination, directExposure, refractionAtSeaLevel;
+    private float daylight, hazeIllumination, directExposure, refractionAtSeaLevel, solarGlow;
 
     private void BindAtmosphere(Matrix4x4 matrix, Vector3 eye)
     {
         drawSky = Style.Atmosphere;
+        solarGlow = 0;
         if (!drawSky)
         {
             // Distance fading remains active when solar scattering is disabled.
@@ -90,7 +91,6 @@ internal sealed partial class TerrainPass
             : Vector4.Zero;
         // Use the horizon seen from the camera, including its dip at cruising altitude.
         // Peak colour at the crossing, then ease back to the ordinary daytime palette.
-        float solarGlow = 0;
         Vector4 palette = default;
         if (animatedSun && sunVisible)
         {

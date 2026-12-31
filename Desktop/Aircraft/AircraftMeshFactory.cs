@@ -1,6 +1,7 @@
 // Aircraft geometry from Win_AirMap_Evergine a5bfb23, plus the FR24 neutral airliner.
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using Win_AirMap.Models;
@@ -234,10 +235,11 @@ public static partial class AircraftMeshFactory
             var indices=new List<ushort>();
             var primitives=new List<MeshPrimitive>();
             (int Start, int End, int Stride) windows = default;
+            Vector3[] exhausts = [];
             if (typed)
-                windows = BuildTypeSpecificAirModel(positions,indices,primitives,shape,key.Level);
+                windows = BuildTypeSpecificAirModel(positions,indices,primitives,shape,key.Level,out exhausts);
             else if(key.Ground) BuildGroundModel(positions,indices,primitives,key.Level);
-            else BuildAirModel(positions,indices,primitives,key.Level);
+            else exhausts = BuildAirModel(positions,indices,primitives,key.Level);
             var triangles=new List<System.Numerics.Vector4>(indices.Count);
             foreach(var primitive in primitives)
                 for(int i=primitive.StartIndex;i<primitive.StartIndex+primitive.IndexCount;i++)
@@ -248,6 +250,7 @@ public static partial class AircraftMeshFactory
             var length = triangles.Max(v => v.Z) - triangles.Min(v => v.Z);
             return new(triangles.ToArray(), length, triangles.Min(v => v.Y))
             {
+                Exhausts = exhausts,
                 CabinWindows = windows,
                 PaintTexels = key.Ground ? null :
                     LiveryCoordinates(triangles, shape, length, key.Level),
@@ -267,7 +270,7 @@ public static partial class AircraftMeshFactory
 
         if (TypeSpecificProfiles.TryGetValue(shapeKey, out var shapeProfile))
         {
-            BuildTypeSpecificAirModel(positions, indices, primitives, shapeProfile, level);
+            BuildTypeSpecificAirModel(positions, indices, primitives, shapeProfile, level, out _);
         }
         else if (isGround)
         {
@@ -462,7 +465,7 @@ public static partial class AircraftMeshFactory
         }
     }
 
-    private static void BuildAirModel(
+    private static Vector3[] BuildAirModel(
         List<float> positions,
         List<ushort> indices,
         List<MeshPrimitive> primitives,
@@ -470,8 +473,7 @@ public static partial class AircraftMeshFactory
     {
         if (level == AircraftMeshLevel.HighPrecision)
         {
-            BuildHighPrecisionAirModel(positions, indices, primitives);
-            return;
+            return BuildHighPrecisionAirModel(positions, indices, primitives);
         }
 
         if (level == AircraftMeshLevel.Simple)
@@ -485,7 +487,7 @@ public static partial class AircraftMeshFactory
             AddQuadPrism(positions, indices, primitives, -0.14f, -2.74f, -1.36f, -3.16f, -1.10f, -3.48f, -0.14f, -3.54f, 0.38f, 0.05f, 1);
             AddVerticalTriPrism(positions, indices, primitives, 0, 0.13f, 0.58f, -2.78f, 1.58f, -3.20f, 0.54f, -3.76f, 2);
             AddBox(positions, indices, primitives, 0, 0.64f, 2.16f, 0.18f, 0.05f, 1.10f, 3);
-            return;
+            return []; // This legacy silhouette has no engine geometry.
         }
 
         AddEllipticPrism(positions, indices, primitives, 0, 0.34f, -2.96f, 3.05f, 0.58f, 0.64f, 0, 16);
@@ -496,14 +498,16 @@ public static partial class AircraftMeshFactory
         AddBox(positions, indices, primitives, 0, 0.64f, 2.42f, 0.22f, 0.06f, 1.26f, 3);
         AddQuadPrism(positions, indices, primitives, 0.22f, 1.04f, 4.42f, -0.18f, 3.24f, -0.84f, 0.22f, -1.14f, 0.24f, 0.08f, 1);
         AddQuadPrism(positions, indices, primitives, -0.22f, 1.04f, -4.42f, -0.18f, -3.24f, -0.84f, -0.22f, -1.14f, 0.24f, 0.08f, 1);
-        AddEllipticPrism(positions, indices, primitives, -1.30f, -0.04f, -0.50f, 0.42f, 0.34f, 0.32f, 3, 12);
-        AddEllipticPrism(positions, indices, primitives, 1.30f, -0.04f, -0.50f, 0.42f, 0.34f, 0.32f, 3, 12);
+        Vector3[] exhausts = [new(-1.30f, -0.04f, -0.50f), new(1.30f, -0.04f, -0.50f)];
+        foreach (var outlet in exhausts)
+            AddEllipticPrism(positions, indices, primitives, outlet.X, outlet.Y, outlet.Z, 0.42f, 0.34f, 0.32f, 3, 12);
         AddBox(positions, indices, primitives, -1.30f, 0.14f, -0.04f, 0.18f, 0.06f, 0.32f, 4);
         AddBox(positions, indices, primitives, 1.30f, 0.14f, -0.04f, 0.18f, 0.06f, 0.32f, 4);
         AddQuadPrism(positions, indices, primitives, 0.16f, -2.82f, 1.72f, -3.24f, 1.34f, -3.62f, 0.16f, -3.70f, 0.39f, 0.06f, 1);
         AddQuadPrism(positions, indices, primitives, -0.16f, -2.82f, -1.72f, -3.24f, -1.34f, -3.62f, -0.16f, -3.70f, 0.39f, 0.06f, 1);
         AddVerticalTriPrism(positions, indices, primitives, 0, 0.14f, 0.58f, -2.82f, 1.78f, -3.28f, 0.54f, -3.88f, 2);
         AddBox(positions, indices, primitives, 0, 0.75f, 4.14f, 0.16f, 0.14f, 0.16f, 4);
+        return exhausts;
     }
 
     private static (int Start, int End, int Stride) BuildTypeSpecificAirModel(
@@ -511,7 +515,8 @@ public static partial class AircraftMeshFactory
         List<ushort> indices,
         List<MeshPrimitive> primitives,
         AircraftShapeProfile profile,
-        AircraftMeshLevel level)
+        AircraftMeshLevel level,
+        out Vector3[] exhausts)
     {
         var modelLength = level == AircraftMeshLevel.HighPrecision ? 8.95f : 8.20f;
         var dimensionScale = modelLength / profile.Length;
@@ -553,11 +558,11 @@ public static partial class AircraftMeshFactory
 
         if (profile.RearEngines)
         {
-            AddRearEngines(positions, indices, primitives, profile, dimensionScale, bodyCenterY, bodyHeight, level);
+            exhausts = AddRearEngines(positions, indices, primitives, profile, dimensionScale, bodyCenterY, bodyHeight, level);
         }
         else
         {
-            AddUnderwingEngines(positions, indices, primitives, profile, dimensionScale, wingY, level);
+            exhausts = AddUnderwingEngines(positions, indices, primitives, profile, dimensionScale, wingY, level);
         }
 
         var windows = AddAircraftWindowDetails(positions, indices, primitives, profile, bodyWidth, bodyHeight,
@@ -754,7 +759,7 @@ public static partial class AircraftMeshFactory
         AddBox(positions, indices, primitives, 0.18f, 0.03f, -1.18f, 0.10f, 0.08f, 0.12f, 3);
     }
 
-    private static void BuildHighPrecisionAirModel(
+    private static Vector3[] BuildHighPrecisionAirModel(
         List<float> positions,
         List<ushort> indices,
         List<MeshPrimitive> primitives)
@@ -794,8 +799,9 @@ public static partial class AircraftMeshFactory
         AddEllipticPrism(positions, indices, primitives, 1.52f, -0.05f, -0.85f, 0.50f, 0.46f, 0.40f, 3, 20);
         AddCone(positions, indices, primitives, -1.52f, -0.05f, 0.50f, 0.66f, 0.40f, 0.34f, 4, 20);
         AddCone(positions, indices, primitives, 1.52f, -0.05f, 0.50f, 0.66f, 0.40f, 0.34f, 4, 20);
-        AddCone(positions, indices, primitives, -1.52f, -0.05f, -0.85f, -1.00f, 0.34f, 0.30f, 3, 20);
-        AddCone(positions, indices, primitives, 1.52f, -0.05f, -0.85f, -1.00f, 0.34f, 0.30f, 3, 20);
+        Vector3[] exhausts = [new(-1.52f, -0.05f, -1.00f), new(1.52f, -0.05f, -1.00f)];
+        foreach (var outlet in exhausts)
+            AddCone(positions, indices, primitives, outlet.X, outlet.Y, -0.85f, outlet.Z, 0.34f, 0.30f, 3, 20);
         AddBox(positions, indices, primitives, -1.52f, 0.18f, -0.24f, 0.16f, 0.20f, 0.46f, 1);
         AddBox(positions, indices, primitives, 1.52f, 0.18f, -0.24f, 0.16f, 0.20f, 0.46f, 1);
 
@@ -806,6 +812,7 @@ public static partial class AircraftMeshFactory
 
         AddBox(positions, indices, primitives, 0, 0.83f, 0.20f, 0.10f, 0.08f, 0.10f, 4);
         AddBox(positions, indices, primitives, 0, 0.17f, 4.50f, 0.08f, 0.08f, 0.08f, 4);
+        return exhausts;
     }
 
     private static void AddCabinWindows(

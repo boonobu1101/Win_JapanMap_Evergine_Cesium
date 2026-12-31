@@ -67,8 +67,8 @@ internal sealed partial class TerrainPass
     }
 
     private const string BeamShader = """
-        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings,sky,tone,night,effects,eye,detail,layers,shadow,balance,sunLight,options,orbit; }
-        """ + OrbitProjection + OpacityShader + """
+        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings,sky,tone,night,effects,eye,detail,layers,shadow,balance,sunLight,options,orbit; float4 reservedCamera[4]; float4 bank; }
+        """ + BankShader + OrbitProjection + OpacityShader + """
         cbuffer Instances : register(b3) { float4 items[2560]; }
         cbuffer Reconstruction : register(b4) { row_major float4x4 inverseVP; }
         Texture2D<float> sceneDepth : register(t31);
@@ -88,8 +88,10 @@ internal sealed partial class TerrainPass
             float2 dir;
             sincos(motion.x+motion.y*t,dir.x,dir.y);
             float2 side=float2(dir.y,-dir.x);
-            float scale=lerp(motion.z,motion.w,t);
-            float3 origin=lerp(a.xyz,b.xyz,t) + float3(side*lens.x+dir*lens.z,lens.y)*scale;
+            float scale=lerp(abs(motion.z),motion.w,t);
+            float3 offset=lens.xyz*scale;
+            if (motion.z<0) offset.xy=BankOffset(offset.xy);
+            float3 origin=lerp(a.xyz,b.xyz,t) + float3(side*offset.x+dir*offset.z,offset.y);
             // The displayed aircraft is level even on final. Aim the approach
             // pattern farther down the runway, allowing for the 20 m altitude floor.
             float reach=(lens.w==3 ? 435 : lens.w==1 ? 285 : 110)*clamp(.76+scale*.004,.82,1.38);

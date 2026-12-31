@@ -9,8 +9,8 @@ internal sealed partial class TerrainPass
 {
     // Each quad carries both motion endpoints. Camera time is shared with the aircraft shader.
     private const string OverlayShader = """
-        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; float4 eye,detail,layers,shadow,balance,sunLight,options,orbit; }
-        """ + OrbitProjection + OpacityShader + """
+        cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; float4 eye,detail,layers,shadow,balance,sunLight,options,orbit; float4 reservedCamera[4]; float4 bank; }
+        """ + BankShader + OrbitProjection + OpacityShader + """
         cbuffer Quads : register(b3) { float4 items[2560]; }
         Texture2D<float> atlas : register(t4);
         Texture2D<float4> cities : register(t41);
@@ -48,8 +48,9 @@ internal sealed partial class TerrainPass
             } else {
                 float2 dir;
                 sincos(e.x+e.y*t,dir.x,dir.y);
-                float3 offset = float3(float2(dir.y,-dir.x)*d.x + dir*d.y,d.z);
-                float3 source = point3+offset*lerp(e.z,e.w,t);
+                float3 offset = d.xyz*lerp(abs(e.z),e.w,t);
+                if (e.z<0) offset.xz=BankOffset(offset.xz);
+                float3 source = point3+float3(float2(dir.y,-dir.x)*offset.x + dir*offset.y,offset.z);
                 p = ProjectOrbit(source);
                 float diameter = abs(d.w);
                 if (a.w==3.5) {
@@ -134,9 +135,8 @@ internal sealed partial class TerrainPass
         if (glyphs.Count > 900) glyphs.Clear();
     }
 
-    private void UploadOverlays()
+    private void EnsureOverlayPipeline()
     {
-        if (text.Data.Count + lamps.Data.Count + tracks.Data.Count + beams.Data.Count + GroundCount == 0) return;
         if (overlayVs == null)
         {
             overlayVs = Keep(device.CreateVertexShader(Compiler.Compile(OverlayShader,"VS","FlightOverlay","vs_5_0").Span));
@@ -147,6 +147,12 @@ internal sealed partial class TerrainPass
             noDepth = Keep(device.CreateDepthStencilState(DepthStencilDescription.None));
             readDepth = CreateReadDepth(DepthStencilDescription.DepthRead);
         }
+    }
+
+    private void UploadOverlays()
+    {
+        if (text.Data.Count + lamps.Data.Count + tracks.Data.Count + beams.Data.Count + GroundCount == 0) return;
+        EnsureOverlayPipeline();
         if (fontDirty && fontData != null)
         {
             if (fontTexture == null)

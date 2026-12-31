@@ -1,8 +1,10 @@
+using System.Numerics;
+
 namespace Win_JapanMap.Aircraft;
 
 public static partial class AircraftMeshFactory
 {
-    private static void AddUnderwingEngines(
+    private static Vector3[] AddUnderwingEngines(
         List<float> positions, List<ushort> indices, List<MeshPrimitive> primitives,
         AircraftShapeProfile profile, float dimensionScale, float wingY, AircraftMeshLevel level)
     {
@@ -27,10 +29,10 @@ public static partial class AircraftMeshFactory
                 centerY + radius * 0.70f, centerZ - length * 0.28f, 1);
         }
 
-        AddNacellePair(positions, indices, primitives, profile, dimensionScale, centerY, level);
+        return AddNacellePair(positions, indices, primitives, profile, dimensionScale, centerY, level);
     }
 
-    private static void AddRearEngines(
+    private static Vector3[] AddRearEngines(
         List<float> positions, List<ushort> indices, List<MeshPrimitive> primitives,
         AircraftShapeProfile profile, float dimensionScale, float bodyCenterY, float bodyHeight,
         AircraftMeshLevel level)
@@ -48,10 +50,10 @@ public static partial class AircraftMeshFactory
                 centerY, bodyHeight * 0.11f, 1);
         }
 
-        AddNacellePair(positions, indices, primitives, profile, dimensionScale, centerY, level);
+        return AddNacellePair(positions, indices, primitives, profile, dimensionScale, centerY, level);
     }
 
-    private static void AddNacellePair(
+    private static Vector3[] AddNacellePair(
         List<float> positions, List<ushort> indices, List<MeshPrimitive> primitives,
         AircraftShapeProfile profile, float dimensionScale, float centerY, AircraftMeshLevel level)
     {
@@ -89,10 +91,12 @@ public static partial class AircraftMeshFactory
         ];
         var start = positions.Count / 3;
         var verticesPerEngine = 2 + segments * (stations.Length - 2);
-        for (var side = -1; side <= 1; side += 2)
+        var exhaustZ = centerZ + length * stations[0].Z;
+        Vector3[] exhausts = [new(-centerX, centerY, exhaustZ), new(centerX, centerY, exhaustZ)];
+        foreach (var exhaust in exhausts)
         {
-            var x = side * centerX;
-            positions.AddRange([x, centerY, centerZ + length * stations[0].Z]);
+            var x = exhaust.X;
+            positions.AddRange([x, exhaust.Y, exhaust.Z]);
             for (var ring = 1; ring < stations.Length - 1; ring++)
             {
                 var station = stations[ring];
@@ -121,7 +125,7 @@ public static partial class AircraftMeshFactory
         foreach (var material in (ReadOnlySpan<int>)[3, 1, 5])
         {
             var primitive = BeginPrimitive(indices, primitives, material);
-            for (var engine = 0; engine < 2; engine++)
+            for (var engine = 0; engine < exhausts.Length; engine++)
             {
                 var offset = start + engine * verticesPerEngine;
                 for (var ring = 1; ring < stations.Length; ring++)
@@ -155,5 +159,6 @@ public static partial class AircraftMeshFactory
             }
             primitive.IndexCount = indices.Count - primitive.StartIndex;
         }
+        return exhausts;
     }
 }

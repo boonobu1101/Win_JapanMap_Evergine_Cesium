@@ -1,6 +1,8 @@
 using CommonGeoRenderer;
 using Win_AirMap.Models;
 using Win_JapanMap.Services;
+using Win_JapanMap.Settings;
+using CommonGeoRenderer.Native;
 using System.Windows;
 
 namespace Win_JapanMap;
@@ -67,7 +69,7 @@ internal sealed partial class GeoPreview
             tour.LargeAircraftOrbitSpeedDegPerSecond,"通常旋回",true);
         largeOrbitActive=true;
         TickLabels();
-        wide.StartLargeOrbitView(plannedPlane,plane,orbitDistance,follow);
+        wide.StartLargeOrbitView(plannedPlane,plane,orbitDistance,follow,tour);
     }
 
     internal static string LargeFlightCaption(RenderedAircraft plane, string destination)
@@ -246,6 +248,8 @@ internal sealed partial class GeoPane
     {
         renderer.AnimateSun=false;
         renderer.LargeOrbitTargetKey=null;
+        renderer.TrackingEffects=default;
+        flightEffectsSettings=null;
         renderer.LargeOrbitBaseDistance=0;
         largeOrbitDistance=null;
         renderer.FocusHeight=null;
@@ -290,8 +294,26 @@ internal sealed partial class GeoPane
     internal void PreloadLargeOrbit(RenderedAircraft plane,double distance,LargeAircraftFollowPath? follow) =>
         PreloadView(LargeStart(plane,distance,follow),plane.Key);
 
-    internal void StartLargeOrbitView(RenderedAircraft planned,RenderedAircraft current,double distance,LargeAircraftFollowPath? follow)
+    private AirportTourSettings? flightEffectsSettings;
+    private int contrailRoll;
+    private float effectSeed;
+
+    private void UpdateFlightEffects(RenderedAircraft plane)
     {
+        if (flightEffectsSettings is not {} settings) return;
+        renderer.TrackingEffects = new TrackedFlightEffects(effectSeed,settings.LargeAircraftSwayEnableBit,
+            settings.LargeAircraftContrailEnableBit && contrailRoll<settings.LargeAircraftContrailPercent,
+            settings.LargeAircraftContrailAltitudeFt*.3048f,(float)(plane.GroundSpeedKt??0)*.514444f);
+    }
+
+    internal void StartLargeOrbitView(RenderedAircraft planned,RenderedAircraft current,double distance,
+        LargeAircraftFollowPath? follow,AirportTourSettings settings)
+    {
+        // One draw per visit, independent of camera choice and frame rate.
+        flightEffectsSettings=settings;
+        contrailRoll=Random.Shared.Next(100);
+        effectSeed=Random.Shared.NextSingle()*256;
+        UpdateFlightEffects(current);
         renderer.LargeOrbitTargetKey=current.Key;
         renderer.LargeOrbitBaseDistance=follow.HasValue ? 12000f : (float)distance;
         var start=follow?.Sample(0,current.TrackDeg??0) ?? LargeAircraftOrbitPath.Sample(0,current.TrackDeg??0,distance,0,1);
@@ -316,6 +338,7 @@ internal sealed partial class GeoPane
 
     internal void TrackFlight(RenderedAircraft aircraft,double distance,double pitch,double rate,double delta,double elapsed,string mode,bool automatic,double now,double approachSeconds=0,LargeAircraftFollowPath? follow=null)
     {
+        UpdateFlightEffects(aircraft);
         var sample=renderer.SampleAircraft(aircraft.Key,now);
         double lat=sample?.Latitude??aircraft.Lat,lon=sample?.Longitude??aircraft.Lon;
         double altitude=sample?.HeightMetres??(aircraft.AltitudeFt??0)*.3048;
