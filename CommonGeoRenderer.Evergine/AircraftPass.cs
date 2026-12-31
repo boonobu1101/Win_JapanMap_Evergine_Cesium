@@ -108,6 +108,44 @@ internal sealed partial class TerrainPass
         float4 PSShadow(Silhouette v):SV_Target {
             return float4(0,0,0,saturate(v.opacity));
         }
+        // Reflect the apparent sun and the surrounding warm sky in the paint.
+        // The camera ray and the mesh derivatives are both in the local ENU frame.
+        float3 AircraftSolarLight(float3 lit, float3 paint, float3 n, float2 pixel) {
+            float3 ray = AtmosphereRay(pixel);
+            // Some panels are double-sided. Orient the visible face towards the eye.
+            if (dot(n,ray) > 0) n = -n;
+            float3 sun = atmosphereDisc.xyz;
+            float3 reflected = reflect(ray,n);
+            float3 delta = reflected - sun;
+            float d2 = dot(delta,delta);
+            float up = dot(n,atmosphereUp.xyz);
+            float toward = dot(n,sun);
+            float dawn = solarPalette.x;
+            float radius = solarPalette.z;
+            float visible = smoothstep(-radius,radius,solarPalette.y);
+            float3 amber = lerp(float3(1,.43,.14),float3(1,.60,.39),dawn);
+            float3 gold = lerp(float3(1,.75,.36),float3(1,.86,.62),dawn);
+            float3 sunlight = lerp(amber,gold,smoothstep(-.015,.060,solarPalette.y));
+
+            // A wide sky reflection plus a tighter glint on grazing surfaces.
+            // Broaden the solar disc for the roughness of painted metal.
+            float sky = exp2(-5*d2) * smoothstep(-.15,.55,up);
+            float sheen = exp2(-22*d2) * smoothstep(-.38,.03,toward);
+            float glint = exp2(-95*d2) * smoothstep(-.24,.015,toward);
+            // Curved panels also pick up the rose horizon and the brighter
+            // upper sky. Keep the underside and the livery in shadow.
+            float3 rose = lerp(float3(1,.29,.115),float3(1,.47,.39),dawn);
+            float skyHeight = dot(reflected,atmosphereUp.xyz);
+            float wrap = smoothstep(-.10,.82,skyHeight)*smoothstep(-.2,.68,up);
+            float shoulder = smoothstep(.42,.99,up);
+            float3 bounce = lerp(rose,amber,shoulder) *
+                (.19*wrap + .31*shoulder + .23*sky) * (.38+.62*paint);
+            float rim = (1-smoothstep(.14,.62,-dot(n,ray))) * smoothstep(-.25,.8,up) * smoothstep(-.65,.05,toward);
+            float3 direct = sunlight * (.68*paint*saturate(toward) + .29*sheen + .32*rim);
+            float3 shine = lerp(gold,float3(1,.97,.80),.56) * (.29*glint);
+            return lit + (1-lit) * atmosphereFactors.z *
+                   saturate(bounce*(.46+.54*visible) + visible*(direct + shine));
+        }
         float4 PS(V v):SV_Target {
             float2 dx = ddx(v.paintUV), dy = ddy(v.paintUV);
             if (v.paintUV.y != 0)
@@ -116,6 +154,8 @@ internal sealed partial class TerrainPass
             float3 n = normalize(cross(ddy(v.local),ddx(v.local)));
             float light = sunLight.w * (.65 + .35 * abs(dot(n, normalize(sunLight.xyz))));
             float3 lit = v.color * AtmosphereSurfaceLight(n,light.xxx);
+            [branch] if (atmosphereFactors.z > 0)
+                lit = AircraftSolarLight(lit,v.color,n,v.pos.xy);
             if (v.glow>0) lit=lerp(lit,float3(1,.854,.656),v.glow);
             if (v.glow<0) lit+=v.color*(-v.glow)*.37;
             return float4(lit, settings.z > 0 ? 253.0/255.0 : 1);

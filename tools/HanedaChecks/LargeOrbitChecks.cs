@@ -56,7 +56,7 @@ internal static partial class Program
         Console.WriteLine("PASS DX11 dawn/dusk gradients, sea reflection, visible and submerged disc, OFF restoration");
     }
 
-    private static void CheckSolarGlow(CommonGeoRenderer.Native.TileRenderer renderer,float yaw,float pitch,string name)
+    private static void CheckSolarGlow(CommonGeoRenderer.Native.TileRenderer renderer,float yaw,float pitch,string name,DateTimeOffset hiddenSun)
     {
         uint[] Draw(bool effect,float direction)
         {
@@ -83,16 +83,37 @@ internal static partial class Program
         var normal=Draw(false,yaw);
         var warm=Draw(true,yaw);
         double clearGain=Gain(normal,warm);
-        int airframe=0;
-        for(int i=0;i<normal.Length;i++)
+        // Measure the added light only inside the aircraft coverage mask.
+        // Retain unlit panels and the exact silhouette even at the brightest time.
+        static (int count,int warm,int shade,int peak) Reflection(uint[] before,uint[] after)
         {
-            if((normal[i]>>24)!=253)continue;
-            Check(normal[i]==warm[i],"Solar glow must leave aircraft pixels unchanged");
-            airframe++;
+            int count=0,warm=0,shade=0,peak=0;
+            for(int i=0;i<before.Length;i++)
+            {
+                bool body=(before[i]>>24)==253;
+                Check(body==((after[i]>>24)==253),"Solar reflection changed silhouette");
+                if(!body)continue;
+                int red=(int)(after[i]&255)-(int)(before[i]&255);
+                if(Warmth(after[i])-Warmth(before[i])>12)warm++;
+                if(red<5)shade++;
+                peak=Math.Max(peak,red);
+                count++;
+            }
+            return (count,warm,shade,peak);
         }
-        Check(airframe>100 && clearGain>15,"Solar horizon warmth "+clearGain);
+        var airframe=Reflection(normal,warm);
+        Check(airframe.count>100 && clearGain>15,"Solar horizon warmth "+clearGain);
+        Check(airframe.warm>airframe.count/20 && airframe.shade>airframe.count/20 && airframe.peak>80,
+            "Expected highlights and shadow on aircraft "+airframe);
+        var current=renderer.SolarTime;
+        renderer.SolarTime=hiddenSun;
+        var submerged=Reflection(Draw(false,yaw),Draw(true,yaw));
+        Check(submerged.peak+30<airframe.peak,"Direct glint must fade below horizon "+submerged);
+        renderer.SolarTime=current;
         var opposite=Draw(false,yaw+MathF.PI);
-        Check(opposite.SequenceEqual(Draw(true,yaw+MathF.PI)),"Glow must not tint opposite sky");
+        var oppositeLit=Draw(true,yaw+MathF.PI);
+        for(int i=0;i<opposite.Length;i++)
+            if((opposite[i]>>24)!=253)Check(opposite[i]==oppositeLit[i],"Glow must not tint opposite sky");
         renderer.SetHimawariClouds(new(134,30,146,41,1,1,[164,96,255,255],DateTimeOffset.UnixEpoch),1);
         var deck=Draw(false,yaw);
         double cloudGain=Gain(deck,Draw(true,yaw));
@@ -100,7 +121,7 @@ internal static partial class Program
         renderer.SetHimawariClouds(null,0);
         Check(normal.SequenceEqual(Draw(false,yaw)),"Restored sky after solar follow");
         renderer.AnimateSun=true;
-        Console.WriteLine($"PASS solar {name} red-blue gain sky={clearGain:F1}, cloud={cloudGain:F1}, aircraft unchanged={airframe}");
+        Console.WriteLine($"PASS solar {name} red-blue gain sky={clearGain:F1}, cloud={cloudGain:F1}, aircraft warm={airframe.warm}/{airframe.count}, peak={airframe.peak}, submerged={submerged.peak}");
     }
 
     private static void TestLargeOrbitFrames(CommonGeoRenderer.Native.TileRenderer renderer, Win_JapanMap.Aircraft.GeoAircraftAdapter adapter)
@@ -130,7 +151,8 @@ internal static partial class Program
             {
                 var pose=sun.Sample(seconds,35.55,139.78,plane.HeightMetres);
                 renderer.SolarTime=pose.Time;
-                if(seconds==75) CheckSolarGlow(renderer,(float)pose.Yaw,(float)(pose.Pitch*Math.PI/180),sun.Name);
+                if(seconds==75) CheckSolarGlow(renderer,(float)pose.Yaw,(float)(pose.Pitch*Math.PI/180),
+                    sun.Name,sun.Sample(rising?60:90,35.55,139.78,plane.HeightMetres).Time);
                 renderer.Draw((float)pose.Yaw,(float)(pose.Pitch*Math.PI/180),600,1,true,seconds:seconds);
                 Check(renderer.AircraftPixels>100 && Math.Abs(renderer.AircraftCentre.X-384)<16 &&
                     Math.Abs(renderer.AircraftCentre.Y-256)<16,"Solar tracking target framing");
