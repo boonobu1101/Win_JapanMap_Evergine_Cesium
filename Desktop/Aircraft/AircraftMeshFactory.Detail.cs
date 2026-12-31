@@ -11,6 +11,8 @@ public static partial class AircraftMeshFactory
         internal static AircraftGeometry Geometry(string shape, bool highPrecision, bool gear)
         {
             var level = highPrecision ? AircraftMeshLevel.HighPrecision : AircraftMeshLevel.Detailed;
+            if (!gear && TypeSpecificProfiles.TryGetValue(shape, out var profile) && profile.PropellerCode is { } code)
+                gear = FixedPropellerGear(code);
             return gear && MobileGearFootprints.ContainsKey(shape)
                 ? RunwayFollowGeometry(shape, level)
                 : NativeGeometry(shape, false, level);

@@ -15,16 +15,23 @@ public static class AircraftVisibilityPreFilter
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
         Regex.InfiniteMatchTimeout);
 
-    // These fixed-wing codes are also added to legacy HelicopterTypeCodeRegex settings.
+    // Only the current list is appended to the default type filter.
     internal static IReadOnlyList<string> FixedWingBlockTypeCodes { get; } = Array.AsReadOnly<string>(
     [
-        "C30J", "C130", "C17", "C5M", "C68A", "KC2", "K35R",
-        "P1", "P8", "R135", "E767", "V22", "B762", "B350", "B190", "BE20", "C560", "D228", "C208",
-        "C525", "E135", "F2TH", "F900", "E35L", "C700", "C680", "C510", "H25B", "LJ60",
-        "GA5C", "GA6C", "GA7C", "GA8C", "PA27", "SR20", "TBM7", "T206", "DA40", "DA42", "BE36", "BE58",
-        "BT36", "G109", "GLIM", "US2", "C25A"
+        "C30J", "C130", "C17", "C5M", "KC2", "K35R", "P1", "P8", "R135", "E767", "V22",
+        "C525", "E135", "F900", "E35L", "C700", "C680", "H25B", "LJ60",
+        "GA5C", "GA6C", "GA7C", "GA8C", "PA27", "SR20", "TBM7", "T206", "DA42", "BE36", "BE58",
+        "BT36", "G109", "GLIM", "US2"
     ]);
-    private static readonly HashSet<string> FixedWingBlockTypes = new(FixedWingBlockTypeCodes, StringComparer.Ordinal);
+
+    // Old JapanMap/AirMap profiles included these civil types automatically.
+    // Keep the existing switch semantics for an explicit fixed-wing exclusion.
+    internal static IReadOnlyList<string> LegacyCivilBlockTypeCodes { get; } = Array.AsReadOnly<string>(
+    [
+        "C68A", "B762", "B350", "B190", "BE20", "C560", "D228", "C208", "F2TH", "C510", "DA40", "C25A"
+    ]);
+    private static readonly HashSet<string> FixedWingBlockTypes =
+        new(FixedWingBlockTypeCodes.Concat(LegacyCivilBlockTypeCodes), StringComparer.Ordinal);
     private static readonly Regex MilitaryRegistrationRegex = new(
         @"^\d{6}$",
         RegexOptions.CultureInvariant,

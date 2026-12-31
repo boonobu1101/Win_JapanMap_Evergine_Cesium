@@ -103,10 +103,16 @@ public static partial class AircraftMeshFactory
         float nose = body[^1].Z;
         bool fine = level == AircraftMeshLevel.HighPrecision;
         bool dreamliner = profile.Family == WidebodyFamily.B787;
-        float halfWidth = dreamliner ? .145f : .135f;
-        float halfHeight = dreamliner ? .235f : .190f;
-        float sill = dreamliner ? .74f : .70f;
-        var (forward, aft, doors) = WidebodyDoors(profile);
+        bool singleAisle = profile.Airliner != AirlinerFamily.None && profile.Diameter < 5f;
+        float halfWidth = singleAisle ? .126f : dreamliner ? .145f : .135f;
+        float halfHeight = singleAisle ? .172f : dreamliner ? .235f : .190f;
+        float sill = profile.IsCivil ? profile.BodyHeight * .122f : dreamliner ? .74f : .70f;
+        var (forward, aft, doors) = profile.Entries is { } exits
+            ? (exits[0] + (singleAisle ? 2.5f : 4.3f), exits[^1] - (singleAisle ? 2.7f : 4.5f), exits)
+            : WidebodyDoors(profile);
+        bool Hatch(int j) => profile.IsCivil && j > 0 && j < doors.Length - 1 &&
+            (doors[j] - doors[j-1] < 1.15f || doors[j+1] - doors[j] < 1.15f
+             || (doors.Length == 3 && singleAisle));
         int count = level == AircraftMeshLevel.Simple ? profile.CabinWindowCount / 2 : profile.CabinWindowCount;
         int points = fine ? 12 : 8;
         int start = indices.Count;
@@ -118,8 +124,11 @@ public static partial class AircraftMeshFactory
                 float d = Lerp(doors[0] + 1.10f, doors[^1] - 1.10f, (float)i / (count-1));
                 bool gap = false;
                 for (int j = 1; j < doors.Length - 1; j++)
-                    if (Math.Abs(d - doors[j]) < .78f) gap = true;
-                if (gap) continue;
+                    if (Math.Abs(d - doors[j]) < (Hatch(j) ? .47f : .78f)) gap = true;
+                if (!gap) Pane(d);
+            }
+            void Pane(float d)
+            {
                 for (int side = -1; side <= 1; side += 2)
                 {
                     int first = positions.Count / 3;
@@ -131,23 +140,29 @@ public static partial class AircraftMeshFactory
                     for (int k = 2; k < points; k++) Tri(side, first, first + k - 1, first + k);
                 }
             }
+            if (fine)
+                for (int j = 1; j < doors.Length - 1; j++)
+                    if (Hatch(j)) Pane(doors[j]);
             glass.IndexCount = indices.Count - start;
         }
         int end = indices.Count;
         if (fine)
         {
             var frames = BeginPrimitive(indices, primitives, 7);
-            foreach (float entry in doors)
+            for (int j = 0; j < doors.Length; j++)
             {
-                Frame(-1, entry, .49f, 1.05f, 1.97f);
-                Frame(1, entry, .49f, 1.05f, 1.97f);
+                var (y, width, height) = Hatch(j) ? (sill - .19f, .65f, 1.04f)
+                    : singleAisle ? (.26f, .86f, 1.82f) : (.49f, 1.05f, 1.97f);
+                Frame(-1, doors[j], y, width, height);
+                Frame(1, doors[j], y, width, height);
             }
-            Frame(1, forward, -1.38f, 2.70f, 1.70f);
-            Frame(1, aft, -1.38f, 2.70f, 1.70f);
+            float cargoY = singleAisle ? -profile.BodyHeight * .25f : -1.38f;
+            Frame(1, forward, cargoY, singleAisle ? 1.46f : 2.70f, singleAisle ? .94f : 1.70f);
+            Frame(1, aft, cargoY, singleAisle ? 1.46f : 2.70f, singleAisle ? .94f : 1.70f);
             if (count == 0) Frame(-1, 41.20f, .97f, 3.72f, 3.05f);
             frames.IndexCount = indices.Count - frames.StartIndex;
         }
-        AppendWideCockpit(positions, indices, primitives, profile.Family, body, scale);
+        AppendWideCockpit(positions, indices, primitives, profile, body, scale);
         return end == start ? default : (start, end, (points-2)*3);
 
         void Frame(int side, float d, float y, float width, float height)
@@ -213,18 +228,24 @@ public static partial class AircraftMeshFactory
     }
 
     private static void AppendWideCockpit(List<float> positions, List<ushort> indices, List<MeshPrimitive> primitives,
-        WidebodyFamily family, FuselageSection[] body, float scale)
+        AircraftShapeProfile profile, FuselageSection[] body, float scale)
     {
         // Distances of the centre post and outer edges from the nose, then
         // wrap angle measured from the crown. The A350 has a continuous mask.
+        var family = profile.Family;
         var (lower, upper, aft, arc) = family switch
         {
+            _ when profile.Airliner is AirlinerFamily.B737Classic or AirlinerFamily.B737NG or AirlinerFamily.B737Max
+                => (1.43f, 2.04f, 3.39f, 1.31f),
+            _ when profile.Airliner is AirlinerFamily.B757 or AirlinerFamily.B767 => (1.35f, 2.10f, 3.65f, 1.25f),
+            _ when profile.Airliner == AirlinerFamily.A320 => (1.76f, 2.38f, 3.77f, 1.30f),
+            _ when profile.Airliner == AirlinerFamily.EJet => (1.55f, 2.16f, 3.52f, 1.36f),
             WidebodyFamily.B777 => (1.06f,1.57f,3.61f,1.22f),
             WidebodyFamily.B787 => (1.52f,2.36f,3.95f,1.18f),
             _ => (1.94f,2.88f,4.62f,1.20f)
         };
         bool mask = family == WidebodyFamily.A350;
-        int panes = family == WidebodyFamily.B787 ? 2 : 3;
+        int panes = family == WidebodyFamily.B787 || profile.Airliner == AirlinerFamily.EJet ? 2 : 3;
         if (mask) Band(5, 1, .023f);
         Band(mask ? 7 : 5, panes, mask ? .048f : .026f);
 

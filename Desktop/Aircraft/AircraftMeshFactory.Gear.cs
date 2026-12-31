@@ -9,22 +9,13 @@ public static partial class AircraftMeshFactory
     // Approximate dimensions in metres, rounded from the landing gear footprints in
     // the airport planning manuals. Stations follow the wings of our representative meshes.
     private readonly record struct GearFootprint(float Track, float MainDiameter, float NoseDiameter,
-        float TwinSpacing, int Axles = 1, float AxlePitch = 0, float NoseOffset = 0, float Wheelbase = 0);
+        float TwinSpacing, int Axles = 1, float AxlePitch = 0, float NoseOffset = 0, float Wheelbase = 0,
+        float GroundY = 0, float MountY = 0, bool SingleWheels = false, bool SingleNoseWheel = false);
 
-    private static readonly Dictionary<string, GearFootprint> MobileGearFootprints = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, GearFootprint> MobileGearFootprints = WithCivilGear(new(StringComparer.OrdinalIgnoreCase)
     {
         // JapanMap also supports a neutral FR24 airliner with no reported type.
         [AircraftType3DModelResolver.GenericAirlinerShapeKey] = new(9.8f, 1.25f, .98f, 1.25f, 2, 1.65f),
-        ["b737-800"]    = new(5.72f, 1.13f, .69f, .86f),
-        ["b737-max8"]   = new(5.72f, 1.13f, .69f, .86f),
-        ["a320ceo"]     = new(7.59f, 1.17f, .76f, .93f),
-        ["a320neo"]     = new(7.59f, 1.17f, .76f, .93f),
-        ["a321ceo"]     = new(7.59f, 1.27f, .76f, .93f),
-        ["a321neo"]     = new(7.59f, 1.27f, .76f, .93f),
-        ["e190"]        = new(6.73f, 1.07f, .69f, .87f),
-        ["global-6000"] = new(4.06f, .97f, .53f, .72f),
-        ["b767-300er"]  = new(9.30f, 1.17f, .94f, 1.14f, 2, 1.42f),
-        ["a330-300"]    = new(10.68f, 1.40f, 1.05f, 1.40f, 2, 1.98f),
         [AircraftType3DModelResolver.LegacyWidebodyKey] = new(10.97f, 1.32f, 1.09f, 1.40f, 3, 1.46f),
         ["a350-900"]    = new(10.60f, 1.40f, 1.05f, 1.74f, 2, 2.04f, 4.63f, 28.66f),
         ["a350-1000"]   = new(10.73f, 1.40f, 1.05f, 1.40f, 3, 1.47f, 4.63f, 32.48f),
@@ -35,7 +26,7 @@ public static partial class AircraftMeshFactory
         ["b787-8"]      = new(9.80f, 1.27f, 1.02f, 1.30f, 2, 1.46f, 5.37f, 22.78f),
         ["b787-9"]      = new(9.80f, 1.37f, 1.02f, 1.52f, 2, 1.51f, 5.37f, 25.83f),
         ["b787-10"]     = new(9.80f, 1.37f, 1.02f, 1.52f, 2, 1.51f, 5.37f, 28.91f)
-    };
+    });
 
     private static readonly ConcurrentDictionary<AircraftGeometry, AircraftGeometry> MobileGearCache =
         new(ReferenceEqualityComparer.Instance);
@@ -58,21 +49,28 @@ public static partial class AircraftMeshFactory
     {
         const int metal = 1, lens = 4, rubber = 5, fanMetal = 7;
         bool wide = shape.Family != WidebodyFamily.None;
-        float noseStation = wide ? .522f - gear.NoseOffset / shape.Length : (float)MobileNoseGearRatio;
+        bool typed = model.WingLampRatio.HasValue;
+        bool civil = typed && shape.IsCivil;
+        bool measured = wide || civil;
+        bool small = shape.PropellerCode != null || shape.BusinessCode != null;
+        float noseStation = measured ? .522f - gear.NoseOffset / shape.Length : (float)MobileNoseGearRatio;
         var lamp = new Vector3(0, -.022f, noseStation + .004f);
         var scale = model.Length / shape.Length;
-        bool typed = model.WingLampRatio.HasValue;
         var added = new List<Vector4>(3800);
 
         // The original lowest point is usually a nacelle. Leave clearance there and below
         // the nose lamp even on the smaller rear-engined model. All tires meet one plane.
-        float ground = wide ? model.Bottom / scale - .75f : Math.Min(model.Bottom / scale - shape.Diameter * .095f,
+        float ground = civil ? gear.GroundY : wide ? model.Bottom / scale - .75f : Math.Min(model.Bottom / scale - shape.Diameter * .095f,
             lamp.Y * shape.Length - 1.18f * gear.NoseDiameter);
+        if (civil) lamp.Y = (ground + gear.NoseDiameter * 1.14f) / shape.Length;
         float noseZ = noseStation * shape.Length;
         var nose = new Vector3(0, ground + gear.NoseDiameter * .475f, noseZ);
         // The generic mesh has fixed wing and nose heights in model coordinates.
-        var noseTop = new Vector3(0, typed ? shape.Diameter * .13f : .30f / scale, noseZ);
-        Axle(nose, gear.NoseDiameter, gear.NoseDiameter * .68f);
+        float mount = small ? shape.BodyHeight * .52f : civil ? shape.BodyHeight * .21f
+            : typed ? shape.Diameter * .13f : .30f / scale;
+        var noseTop = new Vector3(0, mount, noseZ);
+        if (gear.SingleWheels || gear.SingleNoseWheel) Tire(nose, gear.NoseDiameter, 1, single: true);
+        else Axle(nose, gear.NoseDiameter, gear.NoseDiameter * .68f);
         Strut(nose, noseTop, gear.NoseDiameter);
         Tube(new(0, lamp.Y * shape.Length, noseZ), lamp * shape.Length,
             gear.NoseDiameter * .15f, gear.NoseDiameter * .12f, true);
@@ -80,22 +78,38 @@ public static partial class AircraftMeshFactory
         float halfTrack = gear.Track * .5f;
         float root = shape.Diameter * .38f;
         float t = (halfTrack - root) / (shape.Span * .5f - root);
-        float wingY = typed ? shape.WingHeight + WingRise(t, shape, shape.Length) : .24f / scale;
-        float mainZ = wide ? noseZ - gear.Wheelbase : Lerp(Lerp(shape.WingRootTrail, shape.WingTipTrail, t),
+        float wingY = small ? gear.MountY : typed ? shape.WingHeight + WingRise(t, shape, shape.Length) : .24f / scale;
+        float mainZ = measured ? noseZ - gear.Wheelbase : Lerp(Lerp(shape.WingRootTrail, shape.WingTipTrail, t),
             Lerp(shape.WingRootLead, shape.WingTipLead, t), .33f);
         float mainY = ground + gear.MainDiameter * .475f;
+        float mountX = shape.PropellerCode switch
+        {
+            "C172" or "C208" => shape.Diameter * .27f,
+            "DA40" => .80f,
+            "AT46" or "AT76" => 1.50f,
+            "D228" => 1.15f,
+            _ => halfTrack
+        };
+        // Turboprops with nacelle gear have no diagonal brace to the fuselage.
+        float braceX = shape.PropellerCode is "DH8D" or "DH8C" or "BE20" or "B350" or "B190"
+            ? mountX - .25f : root;
         for (int side = -1; side <= 1; side += 2)
         {
-            Brace(nose, noseTop, new(side * root * .48f, noseTop.Y, noseZ - shape.Diameter * .47f), gear.NoseDiameter);
+            if (!gear.SingleWheels)
+                Brace(nose, noseTop, new(side * root * .48f, noseTop.Y, noseZ - shape.Diameter * .47f), gear.NoseDiameter);
             var pivot = new Vector3(side * halfTrack, mainY, mainZ);
-            var top = new Vector3(pivot.X, wingY, mainZ);
+            var top = new Vector3(side * mountX, wingY, mainZ);
             Strut(pivot, top, gear.MainDiameter);
-            Brace(pivot, top, new(side * root, wingY, mainZ + shape.Diameter * .24f), gear.MainDiameter);
+            if (!gear.SingleWheels)
+                Brace(pivot, top, new(side * braceX, wingY, mainZ + shape.Diameter * .24f), gear.MainDiameter);
             var span = Vector3.UnitZ * ((gear.Axles - 1) * gear.AxlePitch * .5f);
             if (gear.Axles > 1)
                 Tube(pivot - span, pivot + span, gear.MainDiameter * .13f, gear.MainDiameter * .13f);
-            for (int i = 0; i < gear.Axles; i++)
-                Axle(pivot - span + Vector3.UnitZ * (gear.AxlePitch * i), gear.MainDiameter, gear.TwinSpacing);
+            if (gear.SingleWheels)
+                Tire(pivot, gear.MainDiameter, side, single: true);
+            else
+                for (int i = 0; i < gear.Axles; i++)
+                    Axle(pivot - span + Vector3.UnitZ * (gear.AxlePitch * i), gear.MainDiameter, gear.TwinSpacing);
             if (wide)
             {
                 // Open nose-wheel doors and the short panels on the main legs.
@@ -105,10 +119,21 @@ public static partial class AircraftMeshFactory
                 Brace(pivot, top, new(side * root, wingY, mainZ - shape.Diameter * .31f), gear.MainDiameter);
                 Scissor(pivot, top, gear.MainDiameter);
             }
-            else if (typed) Fan(side);
+            else if (civil && !gear.SingleWheels)
+            {
+                if (!small)
+                {
+                    Door(new(side * .48f * gear.NoseDiameter, noseTop.Y, noseZ),
+                        mount - ground - gear.NoseDiameter * 1.04f, gear.NoseDiameter * 1.24f);
+                    Door(top + Vector3.UnitX * (side * gear.TwinSpacing * .27f),
+                        (wingY - mainY) * .57f, gear.MainDiameter * .81f);
+                }
+                Scissor(pivot, top, gear.MainDiameter);
+            }
+            else if (typed && !civil) Fan(side);
         }
 
-        if (wide) Scissor(nose, noseTop, gear.NoseDiameter);
+        if (measured && !gear.SingleWheels) Scissor(nose, noseTop, gear.NoseDiameter);
         var vertices = new Vector4[model.Triangles.Length + added.Count];
         model.Triangles.CopyTo(vertices, 0);
         added.CopyTo(vertices, model.Triangles.Length);
@@ -185,6 +210,7 @@ public static partial class AircraftMeshFactory
         void Tube(Vector3 a, Vector3 b, float radiusA, float radiusB, bool light = false)
         {
             const int segments = 6;
+            if (Vector3.DistanceSquared(a, b) < 1e-9f) return;
             var axis = Vector3.Normalize(b - a);
             var u = Vector3.Normalize(Vector3.Cross(axis, Math.Abs(axis.Y) < .9f ? Vector3.UnitY : Vector3.UnitZ));
             var v = Vector3.Cross(axis, u);
@@ -207,10 +233,32 @@ public static partial class AircraftMeshFactory
             Tire(center - offset, diameter, -1);
         }
 
-        void Tire(Vector3 center, float diameter, int side)
+        // Streamlined fairings on the fixed DA40 gear. Their lower edges
+        // leave the tyre contact patch and part of the sidewall visible.
+        void WheelFairing(Vector3 axle, float diameter)
         {
+            ReadOnlySpan<(float Z, float Width, float Height)> rings =
+            [
+                (-1.14f,.03f,.08f), (-.82f,.19f,.27f), (-.38f,.28f,.40f),
+                (.05f,.30f,.44f), (.39f,.25f,.37f), (.56f,.13f,.22f), (.60f,.01f,.04f)
+            ];
+            const int steps = 12;
+            for (int i = 1; i < rings.Length; i++)
+            for (int j = 0; j < steps; j++)
+                Strip(Point(rings[i-1],j), Point(rings[i-1],j+1), Point(rings[i],j+1), Point(rings[i],j), 0);
+
+            Vector3 Point((float Z, float Width, float Height) ring, int j)
+            {
+                var (s,c) = MathF.SinCos(j % steps * MathF.Tau / steps);
+                return axle + diameter * new Vector3(c*ring.Width, .13f+s*ring.Height, ring.Z);
+            }
+        }
+
+        void Tire(Vector3 center, float diameter, int side, bool single = false)
+        {
+            if (shape.PropellerCode == "DA40") WheelFairing(center, diameter);
             // Flank, tread, rounded outer shoulder, sidewall and a recessed metal hub.
-            int segments = wide ? 12 : 8;
+            int segments = measured ? 12 : 8;
             var width = Vector3.UnitX * (side * diameter * .19f);
             var inner = center - width * .76f;
             var outer = center + width * .76f;
@@ -223,7 +271,12 @@ public static partial class AircraftMeshFactory
             for (int i = 1; i <= segments; i++)
             {
                 var s = Radius(i);
-                Triangle(inner, inner + s, inner + r, rubber);
+                if (single)
+                {
+                    Strip(inner + s, inner + r, inner + r * .46f, inner + s * .46f, rubber);
+                    Triangle(inner, inner + s * .46f, inner + r * .46f, metal);
+                }
+                else Triangle(inner, inner + s, inner + r, rubber);
                 Strip(inner + r, inner + s, outer + s, outer + r, rubber);
                 var shoulderA = center + width + r * .83f;
                 var shoulderB = center + width + s * .83f;

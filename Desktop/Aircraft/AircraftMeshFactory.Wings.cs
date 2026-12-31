@@ -12,6 +12,56 @@ public static partial class AircraftMeshFactory
         _ => 1f
     };
 
+    // Layout is measured along the projected semi-span, not the curved
+    // surface. The published span includes the horizontal run of the winglet.
+    private static float WingLightFraction(AircraftShapeProfile profile)
+    {
+        float bend = profile.Airliner switch
+        {
+            AirlinerFamily.B737NG => 1.03f,
+            AirlinerFamily.B737Max => 1.27f,
+            AirlinerFamily.A320 when profile.Wingtip == WingtipStyle.Sharklet => 1.61f,
+            AirlinerFamily.EJet => profile.Wingtip == WingtipStyle.Raked ? 1.93f : .56f,
+            AirlinerFamily.A330 => profile.Neo ? 2.90f : 1.24f,
+            _ => 0
+        };
+        return bend > 0 ? 1 - bend / (profile.Span * .5f - profile.Diameter * .38f)
+            : WingLightFraction(profile.Wingtip);
+    }
+
+    // Approximate trailing-edge break, outboard flap tracks and root depth
+    // (metres) from Boeing ACAP 2.2, Airbus AC 2-2-0 and Embraer APM 2.2.
+    // Stretched derivatives retain the same wing, independent of body length.
+    private readonly record struct WingPlan(float Break, float Middle, float Outer,
+        float Depth, float Fairing, float Dihedral, float Flex);
+
+    private static WingPlan AirlinerWing(AirlinerFamily family) => family switch
+    {
+        AirlinerFamily.B737Classic => new(5.10f, 7.05f, 9.84f, .87f, .51f, .075f, .015f),
+        AirlinerFamily.B737NG or AirlinerFamily.B737Max => new(5.58f, 8.18f, 11.92f, .98f, .59f, .082f, .021f),
+        AirlinerFamily.A320 => new(4.87f, 8.30f, 11.91f, .96f, .61f, .083f, .021f),
+        AirlinerFamily.EJet => new(4.26f, 7.12f, 9.86f, .74f, .46f, .069f, .017f),
+        AirlinerFamily.B757 => new(7.42f, 10.08f, 13.72f, 1.14f, .73f, .074f, .022f),
+        AirlinerFamily.B767 => new(8.12f, 11.32f, 16.16f, 1.42f, .90f, .077f, .022f),
+        AirlinerFamily.A300 => new(7.59f, 11.00f, 15.75f, 1.24f, .82f, .081f, .018f),
+        AirlinerFamily.A330 => new(10.88f, 14.21f, 17.65f, 1.55f, .99f, .078f, .023f),
+        _ => default
+    };
+
+    private static (float Lead, float Trail) WingEdges(AircraftShapeProfile p, WingPlan plan, float x)
+    {
+        float root = p.Diameter * .38f;
+        float tip = root + (p.Span * .5f - root) * WingLightFraction(p);
+        // The 767-400ER keeps the inboard 767 wing and adds a swept extension.
+        bool extended = p.Airliner == AirlinerFamily.B767 && p.Wingtip == WingtipStyle.Raked;
+        float end = extended ? 23.785f : tip;
+        float t = (x - root) / (end - root);
+        float lead = Lerp(p.WingRootLead, extended ? -4.72f : p.WingTipLead, t);
+        float trail = Lerp(p.WingRootTrail, extended ? -7.36f : p.WingTipTrail,
+            Math.Clamp((x-plan.Break) / (end-plan.Break), 0, 1));
+        return (lead, trail);
+    }
+
     private static float WingRise(float spanFraction, float modelLength, WingtipStyle style)
     {
         var t = Math.Clamp(spanFraction, 0f, WingLightFraction(style));
@@ -26,13 +76,18 @@ public static partial class AircraftMeshFactory
 
     private static float WingRise(float spanFraction, AircraftShapeProfile profile, float modelLength)
     {
-        if (profile.Family == WidebodyFamily.None)
+        if (profile.Family == WidebodyFamily.None && profile.Airliner == AirlinerFamily.None)
             return WingRise(spanFraction, modelLength, profile.Wingtip);
 
         // Body stretches share one wing. Scale the dihedral and representative
         // in-flight flex with exposed semi-span, independently of body length.
-        var t = Math.Clamp(spanFraction, 0f, WingLightFraction(profile.Wingtip));
+        var t = Math.Clamp(spanFraction, 0f, WingLightFraction(profile));
         var span = (profile.Span * .5f - profile.Diameter * .38f) * modelLength / profile.Length;
+        if (profile.Airliner != AirlinerFamily.None)
+        {
+            var plan = AirlinerWing(profile.Airliner);
+            return span * t * (plan.Dihedral + plan.Flex * t * t);
+        }
         var slope = profile.Family switch
         {
             WidebodyFamily.B787 => .071f + .115f * t * t,
@@ -50,21 +105,23 @@ public static partial class AircraftMeshFactory
     {
         var primitive = BeginPrimitive(indices, primitives, 1);
         var span = halfSpan - rootX;
-        var junction = WingLightFraction(style);
+        var junction = WingLightFraction(profile);
         var tipY = wingY + WingRise(junction, profile, modelLength);
         var tipChord = tipLeadZ - tipTrailZ;
         var tipCenter = (tipLeadZ + tipTrailZ) * .5f;
         var tipThickness = wingThickness * .38f;
         var scale = modelLength / profile.Length;
         bool wide = profile.Family != WidebodyFamily.None;
-        bool fine = wide && level == AircraftMeshLevel.HighPrecision;
+        bool airliner = profile.Airliner != AirlinerFamily.None;
+        bool fine = (wide || airliner) && level == AircraftMeshLevel.HighPrecision;
         int count = fine ? 12 : 8;
         List<int>? panels = fine ? new(12) : null;
         var previous = -1;
 
-        if (wide)
+        if (wide || airliner)
         {
-            WidePanels();
+            if (wide) WidePanels();
+            else AirlinerPanels();
             Cap();
             primitive.IndexCount = indices.Count - primitive.StartIndex;
             if (panels != null) PanelJoints(panels);
@@ -131,6 +188,94 @@ public static partial class AircraftMeshFactory
         }
         Cap();
         primitive.IndexCount = indices.Count - primitive.StartIndex;
+
+        void AirlinerPanels()
+        {
+            var plan = AirlinerWing(profile.Airliner);
+            float depth = plan.Depth * scale;
+            Section(rootX * .38f, wingY, rootLeadZ, rootTrailZ, depth);
+            Section(rootX, wingY, rootLeadZ, rootTrailZ, depth);
+
+            // The inboard trailing edge runs nearly parallel to the fuselage
+            // cross-section before sweeping back with the outer flaps.
+            float end = (rootX + span * junction) / scale;
+            bool raked767 = profile.Airliner == AirlinerFamily.B767 && style == WingtipStyle.Raked;
+            if (raked767) end = 23.785f;
+            if (profile.Airliner == AirlinerFamily.A330)
+                Track(7.46f, 1.03f);
+            Track(plan.Break, 1f);
+            Track(plan.Middle, .89f);
+            Track(plan.Outer, .76f);
+            Track(Lerp(plan.Outer, end, .58f), 0);
+            tipThickness = .09f * plan.Depth * scale;
+            if (raked767)
+            {
+                Track(end, 0);
+                Panel(24.52f, -5.44f, -7.85f, .115f);
+                Panel(25.42f, -6.89f, -8.40f, .085f);
+                tipThickness = .053f * scale;
+            }
+            Section(rootX + junction * span, tipY, tipLeadZ, tipTrailZ, tipThickness);
+            switch (style)
+            {
+                case WingtipStyle.Blended: // 737NG
+                    Bend(.36f, .09f, .08f, .97f, .50f);
+                    Bend(.66f, .43f, .27f, .90f, 1.07f);
+                    Bend(.83f, 1.04f, .55f, .72f, 1.38f);
+                    Bend(1, 2.46f, 1.30f, .29f, 1.44f);
+                    break;
+                case WingtipStyle.Split: // MAX upper and lower feathers
+                    Bend(.23f, .16f, .08f, .97f, .76f);
+                    Bend(.59f, .99f, .57f, .68f, 1.11f);
+                    Bend(.94f, 2.17f, 1.54f, .25f, 1.24f);
+                    Cap();
+                    Bend(-.015f, 0, .035f, .91f, -.58f);
+                    Bend(.51f, -.43f, .45f, .63f, -.65f);
+                    Bend(1, -.86f, 1.21f, .22f, -.68f);
+                    break;
+                case WingtipStyle.Fence: // triangular extensions above and below the tip
+                    Cap();
+                    Bend(0, -.68f, .72f, .19f, 1.57f);
+                    Bend(0, 0, .08f, 1.16f, 1.57f);
+                    Bend(0, .79f, .82f, .19f, 1.57f);
+                    break;
+                case WingtipStyle.Sharklet:
+                    Bend(.36f, .16f, .16f, .96f, .61f);
+                    Bend(.63f, .63f, .55f, .81f, 1.07f);
+                    Bend(.84f, 1.56f, 1.23f, .58f, 1.29f);
+                    Bend(1, 2.43f, 1.95f, .25f, 1.34f);
+                    break;
+                case WingtipStyle.SmallWinglet when profile.Airliner == AirlinerFamily.A330:
+                    Bend(.20f, .14f, .10f, .96f, .73f);
+                    Bend(1, 1.37f, 1.52f, .34f, .92f);
+                    break;
+                case WingtipStyle.Curved: // A330neo, longer swept tip
+                    Bend(.39f, .17f, .74f, .82f, .22f);
+                    Bend(.74f, .48f, 1.60f, .64f, .44f);
+                    Bend(.93f, .83f, 2.40f, .39f, .74f);
+                    Bend(1, 1.29f, 3.10f, .14f, 1.21f);
+                    break;
+                case WingtipStyle.SmallWinglet:
+                    Bend(.54f, .16f, .18f, .89f, 1.00f);
+                    Bend(1, 1.48f, 1.20f, .29f, 1.40f);
+                    break;
+                case WingtipStyle.Raked when profile.Airliner == AirlinerFamily.EJet:
+                    Bend(.32f, .09f, .25f, .91f, .25f);
+                    Bend(.67f, .38f, .75f, .66f, .50f);
+                    Bend(1, .99f, 1.46f, .27f, .91f);
+                    break;
+            }
+
+            void Track(float x, float fairing)
+            {
+                var (lead, trail) = WingEdges(profile, plan, x);
+                float thickness = plan.Depth * MathF.Pow((lead-trail) / (profile.WingRootLead-profile.WingRootTrail), 1.25f);
+                Panel(x, lead, trail, thickness, plan.Fairing * fairing);
+            }
+
+            void Bend(float fraction, float height, float sweep, float chord, float tilt)
+                => Tip(fraction, height / profile.Length, sweep / profile.Length, chord, tilt);
+        }
 
         void WidePanels()
         {
@@ -294,8 +439,8 @@ public static partial class AircraftMeshFactory
             var ring = positions.Count / 3;
             if (tilt == 0) panels?.Add(ring);
             var (sin, cos) = MathF.SinCos(tilt);
-            if (wide && tilt > 0)
-                x = MathF.Min(x, halfSpan - .39f * thickness * sin);
+            if ((wide || airliner) && tilt != 0)
+                x = MathF.Min(x, halfSpan - (sin > 0 ? .39f : -.61f) * thickness * sin);
             // Rounded leading edge, cambered upper surface, shallow belly and sharp trailing edge.
             Point(0, 0);
             if (fine) Point(.012f, .20f);

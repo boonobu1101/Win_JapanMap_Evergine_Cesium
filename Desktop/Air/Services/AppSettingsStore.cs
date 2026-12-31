@@ -114,9 +114,25 @@ public static class AppSettingsStore
             return;
         }
 
-        var existingCodes = pattern[prefix.Length..^suffix.Length]
-            .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var codes = pattern[prefix.Length..^suffix.Length].Split('|');
+        if (codes.Any(code => code.Length == 0 || !code.All(char.IsAsciiLetterOrDigit))) return;
+        var existingCodes = codes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var oldCivil = AircraftVisibilityPreFilter.LegacyCivilBlockTypeCodes;
+        if (oldCivil.All(existingCodes.Contains))
+        {
+            // The order differs between saved profiles. Migrate only the exact
+            // old default set, including the AirMap variant with EC55 and S61.
+            // Leave custom combinations untouched across repeated saves/loads.
+            int oldCount = RequiredBlockedNonAirplaneTypeCodes.Length + oldCivil.Count;
+            bool airMap = existingCodes.Contains("EC55") && existingCodes.Contains("S61");
+            if (codes.Length == existingCodes.Count && codes.Length == oldCount + (airMap ? 2 : 0)
+                && RequiredBlockedNonAirplaneTypeCodes.All(existingCodes.Contains))
+            {
+                var retained = codes.Where(code => !oldCivil.Contains(code, StringComparer.OrdinalIgnoreCase));
+                settings.HelicopterTypeCodeRegex = prefix + string.Join("|", retained) + suffix;
+            }
+            return;
+        }
         var missingCodes = RequiredBlockedNonAirplaneTypeCodes
             .Where(code => !existingCodes.Contains(code))
             .ToArray();

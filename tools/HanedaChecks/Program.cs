@@ -46,6 +46,8 @@ internal static partial class Program
             TestSeaAtlas();
             TestExhausts();
             TestWidebodies();
+            TestCivilAircraft();
+            TestCivilAircraftVisibility();
             TestContrailSettings();
             TestTrackedFlightEffects();
             TestSolarPalette();

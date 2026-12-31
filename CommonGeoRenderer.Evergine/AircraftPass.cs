@@ -419,7 +419,9 @@ internal sealed partial class TerrainPass
         {
             var a = path.Start;
             var b = path.End;
-            bool deployed = Style.AircraftGear && b.Model.TaxiLampRatio.HasValue;
+            // Fixed undercarriage is part of the airframe, including when
+            // optional retractable landing gear is disabled.
+            bool deployed = b.Model.TaxiLampRatio.HasValue;
             if (deployed)
             {
                 a=a with { GroundOffset=.10 };
@@ -449,7 +451,16 @@ internal sealed partial class TerrainPass
                 changes ? rate : 0, tracked ? 1f : PoseOpacity(opacity*first.Body,opacity*last.Body));
             // A negative starting scale marks only the tracked body and lamp
             // offsets. Labels, shadows, flight history and camera keep the real pose.
-            var displayStart = tracked && !b.Ground ? start with { W=-start.W } : start;
+            var displayStart = start;
+            var displayEnd = end;
+            if (tracked && !b.Ground)
+            {
+                // Keep the cabin centred even on magnified 500 m passes.
+                float axis = b.Model.CabinAxisRatio * b.Model.Length;
+                displayStart.Z -= axis * start.W;
+                displayEnd.Z -= axis * end.W;
+                displayStart.W = -start.W;
+            }
             if (b.Decoration is { } info)
             {
                 float alpha=info.Opacity*opacity;
@@ -479,15 +490,15 @@ internal sealed partial class TerrainPass
                     // Tracked models override angles.W; their lamps still use the cloud transmission.
                     float lamp=PoseOpacity(alpha*first.Body,alpha*last.Body);
                     float beacon=PoseOpacity(alpha*first.Beacon,alpha*last.Beacon);
-                    if (Style.Lights) AddLights(info,displayStart,end,angles,b.Model,lamp,beacon);
-                    if (Style.AircraftHeadlights) AddForwardLights(b,info,displayStart,end,angles,lamp,beacon);
+                    if (Style.Lights) AddLights(info,displayStart,displayEnd,angles,b.Model,lamp,beacon);
+                    if (Style.AircraftHeadlights) AddForwardLights(b,info,displayStart,displayEnd,angles,lamp,beacon);
                 }
             }
             if (Style.Models)
             {
                 if (tracked && !b.Ground && b.Model.Exhausts.Length>0)
-                    exhaustSource=new(start,end,angles,b.Model,(float)a.HeightMetres,(float)b.HeightMetres);
-                var body = AddInstance(b.Model,displayStart,end,angles,b.Palette,Style.AirlineLivery ? b.Livery : null);
+                    exhaustSource=new(displayStart with { W=start.W },displayEnd,angles,b.Model,(float)a.HeightMetres,(float)b.HeightMetres);
+                var body = AddInstance(b.Model,displayStart,displayEnd,angles,b.Palette,Style.AirlineLivery ? b.Livery : null);
                 var shadow = opacity>0 && Style.GroundShadows ? ShadowGeometry(b.Model) : null;
                 double? shadowOffset = deployed ? .025 : null;
                 if(shadow != null && Project(b with{Ground=true,GroundOffset=shadowOffset,HeightMetres=0,Model=shadow},out var shadowEnd,out _))
@@ -602,7 +613,8 @@ internal sealed partial class TerrainPass
         int count = model.Triangles.Length;
         int rows = points.Length / 256;
         ID3D11Buffer? indices = null;
-        if (count is >= 16384 and <= ushort.MaxValue)
+        // The smaller civil aircraft also reuse each ring vertex across faces.
+        if (count is >= 4096 and <= ushort.MaxValue)
         {
             var unique = new Dictionary<Vector4, ushort>(count / 3);
             var order = new ushort[count];

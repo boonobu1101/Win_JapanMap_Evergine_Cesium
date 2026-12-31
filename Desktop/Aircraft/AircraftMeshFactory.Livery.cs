@@ -28,6 +28,13 @@ public static partial class AircraftMeshFactory
             finBack = nose - length + 1.50f * scale;
         }
 
+        else if (shape.Airliner != AirlinerFamily.None)
+        {
+            var fin = AirlinerTail(shape.Airliner);
+            finFront = nose - length + fin.Root * .89f * scale;
+            finBack = nose - length + (fin.Trail + .27f) * scale;
+        }
+
         for (int i = 0; i < vertices.Length; i += 3)
         {
             var mid = (vertices[i] + vertices[i + 1] + vertices[i + 2]) / 3;
@@ -37,7 +44,8 @@ public static partial class AircraftMeshFactory
             // strips receive the body projection, leaving the nacelles solid.
             bool strip = mid.W == 3 && MathF.Abs(mid.X) < height * .7f;
             if (!fin && mid.W != 0 && !strip) continue;
-            bool radome = shape.Family != WidebodyFamily.None && nose - mid.Z < scale * 1.6f;
+            bool radome = shape.Family != WidebodyFamily.None && nose - mid.Z < scale * 1.6f
+                || shape.IsCivil && nose - mid.Z < scale * shape.Diameter * .30f;
             for (int j = i; j < i + 3; j++)
             {
                 var p = vertices[j];
@@ -54,12 +62,14 @@ public static partial class AircraftMeshFactory
                 {
                     float u = (nose - p.Z) / length;
                     float v = .5f - (p.Y - center) / height;
-                    if (shape.Family != WidebodyFamily.None)
+                    if (shape.Family != WidebodyFamily.None || shape.IsCivil)
                     {
                         // Compress the painted belt around the window line towards
                         // the radome. The existing atlas is shared by all airlines.
                         float distance = u * shape.Length;
-                        float taper = Math.Clamp((distance - 1.5f) / 6.5f, .07f, 1f);
+                        float taper = shape.IsCivil
+                            ? Math.Clamp((distance / shape.Diameter - .29f) / 1.15f, .07f, 1f)
+                            : Math.Clamp((distance - 1.5f) / 6.5f, .07f, 1f);
                         v = radome ? .2f : .60f + (v - .60f) / taper;
                     }
                     result[j] = new(Math.Clamp(u * 512, 2, 510), (right ? 64 : 0) + Math.Clamp(v * 64, 2, 62));

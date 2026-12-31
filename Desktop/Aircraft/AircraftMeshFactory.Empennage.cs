@@ -20,6 +20,34 @@ public static partial class AircraftMeshFactory
         var mount = bodyCenterY + (profile.TTail ? height * 0.956f : bodyHeight * 0.14f);
         var rise = halfSpan * (profile.TTail ? -0.035f : 0.105f);
 
+        if (profile.Airliner != AirlinerFamily.None)
+        {
+            var (root, lead, trail, panel, tip, at, up) = AirlinerTail(profile.Airliner);
+            float Station(float metres) => metres / profile.Length;
+            float cap = height + bodyCenterY;
+            float extension = profile.Airliner is AirlinerFamily.B737NG or AirlinerFamily.B737Max ? .51f : .28f;
+            Loft(0, [
+                (bodyCenterY + bodyHeight * .18f, Station(root * (1+extension)), Station(root*.17f), finWidth),
+                (bodyCenterY + bodyHeight * .47f, Station(root * (1+extension)), Station(root*.17f), finWidth*.88f),
+                (bodyCenterY + bodyHeight * .54f, Station(root * 1.11f), Station(root*.16f), finWidth*.80f),
+                (bodyCenterY + bodyHeight * .65f, Station(root), Station(root*.15f), finWidth*.74f),
+                (cap - height * .038f, Station(lead+.34f), Station(trail), finWidth*.32f),
+                (cap - height * .011f, Station(lead+.09f), Station(trail+.01f), finWidth*.29f),
+                (cap, Station(lead-.09f), Station(trail+.08f), finWidth*.25f)
+            ]);
+            mount = bodyCenterY + at * dimensionScale;
+            rise = up * dimensionScale;
+            for (int side = -1; side <= 1; side += 2)
+                Loft(side, [
+                    (0, Station(panel), Station(panel*.36f), bodyHeight*.133f),
+                    (.18f, Station(panel*.86f), Station(panel*.30f), bodyHeight*.107f),
+                    (.91f, Station(tip + panel*.078f), Station(.21f), bodyHeight*.043f),
+                    (.986f, Station(tip+.07f), Station(0), bodyHeight*.023f),
+                    (1, Station(tip-.09f), Station(.05f), bodyHeight*.016f)
+                ]);
+            return;
+        }
+
         if (profile.Family != WidebodyFamily.None)
         {
             // The shorter and stretched airframes share these tail surfaces.

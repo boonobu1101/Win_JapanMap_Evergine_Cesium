@@ -14,12 +14,16 @@ public static class AircraftTypeDisplayNameResolver
         {
             // Airbus
             ["A306"] = "A300-600",
+            ["A318"] = "A318",
+            ["A319"] = "A319-100",
+            ["A19N"] = "A319neo",
             ["A320"] = "A320-200",
             ["A20N"] = "A320neo",
             ["A321"] = "A321-200",
             ["A21N"] = "A321neo",
             ["A332"] = "A330-200",
             ["A333"] = "A330-300",
+            ["A338"] = "A330-800neo",
             ["A339"] = "A330-900neo",
             ["A359"] = "A350-900",
             ["A35K"] = "A350-1000",
@@ -27,11 +31,14 @@ public static class AircraftTypeDisplayNameResolver
 
             // Boeing
             ["B732"] = "B737-200",
+            ["B736"] = "B737-600",
             ["B737"] = "B737-700",
             ["B738"] = "B737-800",
             ["B739"] = "B737-900",
+            ["B37M"] = "B737 MAX 7",
             ["B38M"] = "B737 MAX 8",
             ["B39M"] = "B737 MAX 9",
+            ["B3XM"] = "B737 MAX 10",
             ["B744"] = "B747-400",
             ["B748"] = "B747-8",
             ["BLCF"] = "Dreamlifter",
@@ -51,8 +58,14 @@ public static class AircraftTypeDisplayNameResolver
             ["B78X"] = "B787-10",
 
             // Regional and turboprop aircraft
+            ["AT46"] = "ATR 42-600",
+            ["AT76"] = "ATR 72-600",
+            ["DH8C"] = "DHC-8-300",
             ["DH8D"] = "DHC-8-400",
             ["E170"] = "E170",
+            ["E75S"] = "E175",
+            ["E75L"] = "E175",
+            ["E175"] = "E175",
             ["E190"] = "E190",
             ["E195"] = "E195",
 
@@ -70,6 +83,7 @@ public static class AircraftTypeDisplayNameResolver
             ["CL60"] = "Challenger",
             ["D228"] = "Dornier 228",
             ["DA40"] = "DA40",
+            ["F2TH"] = "Falcon 2000",
             ["GLEX"] = "Global 6000",
             ["GL7T"] = "Global 7500",
             ["GLF4"] = "G-IV",

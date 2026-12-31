@@ -22,19 +22,10 @@ public static partial class AircraftMeshFactory
     // Dimensions are in metres. Wing leading/trailing edges are approximate stations
     // along the fuselage (+Z forward), not distances from the nose.
     private static readonly IReadOnlyDictionary<string, AircraftShapeProfile> TypeSpecificProfiles =
-        new Dictionary<string, AircraftShapeProfile>(StringComparer.OrdinalIgnoreCase)
+        WithCivilAirframes(new(StringComparer.OrdinalIgnoreCase)
         {
             // Neutral visual fallback; these proportions do not identify a real aircraft type.
             [AircraftType3DModelResolver.GenericAirlinerShapeKey] = new(58f, 55f, 5.5f, 9f, -9f, -5f, -7f, 18f, 11f, 5f, 9f, 1.5f, 6f, WingtipStyle.Classic, CabinWindowCount: 42, NoseRoundness: 0.6f),
-            ["b737-800"] = new(39.50f, 35.80f, 3.76f, 3.25f, -3.35f, -4.95f, -6.15f, 11.80f, 7.65f, 2.60f, 5.15f, 1.02f, 4.10f, WingtipStyle.Blended, CabinWindowCount: 34, CockpitWindows: CockpitWindowStyle.Boeing, NoseRoundness: 0.38f),
-            ["b737-max8"] = new(39.47f, 35.92f, 3.76f, 3.25f, -3.35f, -4.95f, -6.15f, 11.80f, 7.65f, 2.90f, 5.20f, 1.12f, 4.25f, WingtipStyle.Split, CabinWindowCount: 34, CockpitWindows: CockpitWindowStyle.Boeing, NoseRoundness: 0.40f),
-            ["a320ceo"] = new(37.57f, 34.10f, 3.95f, 3.2f, -3.55f, -4.3f, -5.4f, 12.45f, 7.35f, 1.80f, 5.05f, 0.86f, 3.45f, WingtipStyle.Fence, CabinWindowCount: 30, CockpitWindows: CockpitWindowStyle.Airbus, NoseRoundness: 0.55f),
-            ["a320neo"] = new(37.57f, 35.80f, 3.95f, 3.2f, -3.55f, -4.65f, -5.75f, 12.45f, 7.35f, 2.00f, 5.25f, 1.06f, 4.15f, WingtipStyle.Sharklet, CabinWindowCount: 30, CockpitWindows: CockpitWindowStyle.Airbus, NoseRoundness: 0.55f),
-            ["a321ceo"] = new(44.51f, 35.80f, 3.95f, 3.5f, -3.45f, -4.35f, -5.45f, 12.45f, 7.35f, 2.35f, 5.05f, 0.88f, 3.55f, WingtipStyle.Sharklet, CabinWindowCount: 38, CockpitWindows: CockpitWindowStyle.Airbus, NoseRoundness: 0.55f),
-            ["a321neo"] = new(44.51f, 35.80f, 3.95f, 3.5f, -3.45f, -4.35f, -5.45f, 12.45f, 7.35f, 2.40f, 5.25f, 1.06f, 4.15f, WingtipStyle.Sharklet, CabinWindowCount: 38, CockpitWindows: CockpitWindowStyle.Airbus, NoseRoundness: 0.55f),
-            ["e190"] = new(36.24f, 28.72f, 3.01f, 2.85f, -3.05f, -2.85f, -3.95f, 10.20f, 6.65f, 1.30f, 4.45f, 0.82f, 3.55f, WingtipStyle.SmallWinglet, CabinWindowCount: 27, CockpitWindows: CockpitWindowStyle.Embraer, NoseRoundness: 0.58f),
-            ["b767-300er"] = new(54.90f, 47.60f, 5.03f, 5.95f, -5.3f, -6.75f, -8.55f, 16.90f, 10.30f, 3.80f, 7.75f, 1.32f, 5.30f, WingtipStyle.Classic, CabinWindowCount: 42, CockpitWindows: CockpitWindowStyle.Boeing, NoseRoundness: 0.48f),
-            ["a330-300"] = new(63.66f, 60.30f, 5.64f, 6.65f, -5.25f, -9.55f, -11.25f, 19.40f, 11.70f, 5.80f, 10.00f, 1.56f, 5.90f, WingtipStyle.Fence, CabinWindowCount: 46, CockpitWindows: CockpitWindowStyle.Airbus, NoseRoundness: 0.58f),
             // Approximate stations in metres from the manufacturer airport planning three-views:
             // Boeing D6-58329, D6-58329-2, D6-58333 §2.2 and Airbus A350 AC §2-2-0.
             ["b777-200"]   = TripleSeven(63.73f, false, 9.40f, 58),
@@ -47,8 +38,7 @@ public static partial class AircraftMeshFactory
             ["a350-900"]   = A350(66.80f, 8.93f, 62),
             ["a350-1000"]  = A350(73.79f, 8.77f, 71),
             [AircraftType3DModelResolver.LegacyWidebodyKey] = new(73.90f, 64.80f, 6.19f, 8.1f, -5.7f, -12.8f, -14.5f, 21.50f, 12.35f, 7.00f, 11.40f, 2.08f, 7.40f, WingtipStyle.Raked, CabinWindowCount: 52, CockpitWindows: CockpitWindowStyle.Boeing, NoseRoundness: 0.68f),
-            ["global-6000"] = new(30.30f, 28.70f, 2.69f, 3.35f, -2.9f, -4.95f, -5.95f, 10.40f, 5.95f, -8.90f, 2.48f, 0.74f, 3.75f, WingtipStyle.SmallWinglet, RearEngines: true, TTail: true, CabinWindowCount: 12, CockpitWindows: CockpitWindowStyle.BusinessJet, NoseRoundness: 0.82f)
-        };
+        });
 
     private static AircraftShapeProfile TripleSeven(float length, bool raked, float engineZ, int windows) =>
         new(length, raked ? 64.8f : 60.93f, 6.20f, 12.15f, -1.65f, raked ? -9.75f : -7.05f, raked ? -10.55f : -9.10f,
@@ -254,9 +244,9 @@ public static partial class AircraftMeshFactory
             if (typed && key.Ground)
                 return NativeGeometry(key.Shape, false, key.Level) with { };
 
-            bool wide = shape.Family != WidebodyFamily.None;
-            var positions = new List<float>(wide ? 16384 : 0);
-            var indices = new List<ushort>(wide ? 25000 : 0);
+            bool measured = shape.Family != WidebodyFamily.None || shape.IsCivil;
+            var positions = new List<float>(measured ? 16384 : 0);
+            var indices = new List<ushort>(measured ? 25000 : 0);
             var primitives=new List<MeshPrimitive>();
             (int Start, int End, int Stride) windows = default;
             Vector3[] exhausts = [];
@@ -281,7 +271,8 @@ public static partial class AircraftMeshFactory
             var length = nose - tail;
             return new(triangles, length, bottom)
             {
-                LengthMetres = wide ? shape.Length : CommonGeoRenderer.AircraftGeometry.DefaultLengthMetres,
+                LengthMetres = measured ? shape.Length : CommonGeoRenderer.AircraftGeometry.DefaultLengthMetres,
+                CabinAxisRatio = shape.IsCivil ? .52f * shape.BodyHeight / shape.Length : 0,
                 Exhausts = exhausts,
                 CabinWindows = windows,
                 PaintTexels = key.Ground ? null :
@@ -551,6 +542,11 @@ public static partial class AircraftMeshFactory
         AircraftMeshLevel level,
         out Vector3[] exhausts)
     {
+        if (profile.PropellerCode != null)
+            return BuildPropellerModel(positions, indices, primitives, profile, level, out exhausts);
+        if (profile.BusinessCode != null)
+            return BuildBusinessModel(positions, indices, primitives, profile, level, out exhausts);
+
         var modelLength = level == AircraftMeshLevel.HighPrecision ? 8.95f : 8.20f;
         var dimensionScale = modelLength / profile.Length;
         var frontTip = modelLength * 0.522f;
@@ -565,12 +561,16 @@ public static partial class AircraftMeshFactory
             AircraftMeshLevel.Simple => 12,
             _ => 32
         };
-        var sections = profile.Family == WidebodyFamily.None
-            ? FuselageSections(profile, bodyWidth, bodyHeight, bodyCenterY, frontTip, modelLength)
-            : WidebodySections(profile, frontTip, rearTip, bodyCenterY, dimensionScale);
+        var sections = profile.Airliner != AirlinerFamily.None
+            ? AirlinerSections(profile, frontTip, rearTip, bodyCenterY, dimensionScale)
+            : profile.Family != WidebodyFamily.None
+                ? WidebodySections(profile, frontTip, rearTip, bodyCenterY, dimensionScale)
+                : FuselageSections(profile, bodyWidth, bodyHeight, bodyCenterY, frontTip, modelLength);
         AddSectionedEllipticPrism(positions, indices, primitives, sections, 0, segmentCount);
 
-        if (profile.Family != WidebodyFamily.None)
+        if (profile.Airliner != AirlinerFamily.None)
+            AddAirlinerFairing(positions, indices, primitives, profile, dimensionScale, level);
+        else if (profile.Family != WidebodyFamily.None)
             AddWingBodyFairing(positions, indices, primitives, profile, dimensionScale, level);
 
         // Keep the cheatline on the cylindrical cabin, clear of the taper at each end.
@@ -608,7 +608,7 @@ public static partial class AircraftMeshFactory
             bodyCenterY, cabinStart, cabinEnd, sections, modelLength, level);
 
         var lamp = WingLamp(profile, modelLength);
-        float lampSize = profile.Family == WidebodyFamily.None ? .045f : .15f * dimensionScale;
+        float lampSize = profile.IsCivil ? .10f * dimensionScale : profile.Family == WidebodyFamily.None ? .045f : .15f * dimensionScale;
         foreach (var side in new[] { -1, 1 })
         {
             AddBox(positions, indices, primitives, side * lamp.X, lamp.Y, lamp.Z, lampSize, lampSize, lampSize, 4);
@@ -618,10 +618,12 @@ public static partial class AircraftMeshFactory
 
     private static System.Numerics.Vector3 LandingLamp(AircraftShapeProfile profile)
     {
+        if (profile.PropellerCode != null) return PropellerLandingLamp(profile);
+        if (profile.BusinessCode != null) return BusinessLandingLamp(profile);
         // Between the fuselage and the pylon, just forward of the first swept panel.
         const float fraction = .10f;
         float wingY = profile.WingHeight;
-        if (profile.Family != WidebodyFamily.None)
+        if (profile.Family != WidebodyFamily.None || profile.IsCivil)
             wingY += WingRise(fraction, profile, profile.Length);
         return new(Lerp(profile.Diameter * .38f, profile.Span / 2, fraction) / profile.Length,
             wingY / profile.Length + .003f,
@@ -630,11 +632,13 @@ public static partial class AircraftMeshFactory
 
     private static System.Numerics.Vector3 WingLamp(AircraftShapeProfile profile, float length)
     {
+        if (profile.PropellerCode != null) return PropellerWingLamp(profile, length);
+        if (profile.BusinessCode != null) return BusinessWingLamp(profile, length);
         var scale = length / profile.Length;
         var root = profile.Diameter * 0.38f;
-        var fraction = WingLightFraction(profile.Wingtip);
+        var fraction = WingLightFraction(profile);
         var x = Lerp(root, profile.Span / 2, fraction);
-        if (profile.Family != WidebodyFamily.None) x = Math.Min(x, profile.Span / 2 - .075f);
+        if (profile.Family != WidebodyFamily.None || profile.IsCivil) x = Math.Min(x, profile.Span / 2 - .075f);
         return new(x * scale,
             profile.WingHeight * scale + WingRise(fraction, profile, length),
             (profile.WingTipLead + profile.WingTipTrail) * 0.5f * scale);
@@ -654,7 +658,7 @@ public static partial class AircraftMeshFactory
         float modelLength,
         AircraftMeshLevel level)
     {
-        if (profile.Family != WidebodyFamily.None)
+        if (profile.Family != WidebodyFamily.None || profile.IsCivil)
             return AddWidebodyGlazing(positions, indices, primitives, profile, sections, bodyCenterY, modelLength / profile.Length, level);
 
         // Batch glazing with the dark engine interiors.
@@ -980,13 +984,18 @@ public static partial class AircraftMeshFactory
         primitive.IndexCount = indices.Count - primitive.StartIndex;
     }
 
+    // Flatten the cabin walls without changing the outer width/height.
+    // Glass and frames use the same curve as their underlying shell.
+    private static float CabinCurve(float t, float squareness) => t * (1 + squareness * (1 - t*t));
+
     private static void AddSectionedEllipticPrism(
         List<float> positions,
         List<ushort> indices,
         List<MeshPrimitive> primitives,
         IReadOnlyList<FuselageSection> sections,
         int materialIndex,
-        int segmentCount = 24)
+        int segmentCount = 24,
+        float squareness = 0)
     {
         if (sections.Count < 2)
         {
@@ -1003,8 +1012,8 @@ public static partial class AircraftMeshFactory
             for (var i = 0; i < segmentCount; i++)
             {
                 var angle = Math.Tau * i / segmentCount;
-                positions.Add(section.Cx + (float)Math.Cos(angle) * rx);
-                positions.Add(section.Cy + (float)Math.Sin(angle) * ry);
+                positions.Add(section.Cx + CabinCurve((float)Math.Cos(angle), squareness) * rx);
+                positions.Add(section.Cy + CabinCurve((float)Math.Sin(angle), squareness) * ry);
                 positions.Add(section.Z);
             }
         }
@@ -1593,9 +1602,28 @@ public static partial class AircraftMeshFactory
         int CabinWindowCount = 30,
         CockpitWindowStyle CockpitWindows = CockpitWindowStyle.Boeing,
         float NoseRoundness = 0.55f,
-        WidebodyFamily Family = WidebodyFamily.None)
+        WidebodyFamily Family = WidebodyFamily.None,
+        AirlinerFamily Airliner = AirlinerFamily.None,
+        bool Neo = false,
+        float[]? Entries = null,
+        string? PropellerCode = null,
+        string? BusinessCode = null)
     {
-        public float BodyHeight => Family switch
+        public bool IsCivil => Airliner != AirlinerFamily.None || PropellerCode != null || BusinessCode != null;
+
+        public float BodyHeight => Airliner switch
+        {
+            AirlinerFamily.B737Classic or AirlinerFamily.B737NG or AirlinerFamily.B737Max or AirlinerFamily.B757 => 4.01f,
+            AirlinerFamily.A320 => 4.14f,
+            AirlinerFamily.EJet => 3.35f,
+            AirlinerFamily.B767 => 5.41f,
+            AirlinerFamily.A300 or AirlinerFamily.A330 => 5.64f,
+            _ when PropellerCode != null => PropellerBodyHeight(this),
+            _ when BusinessCode != null => BusinessBodyHeight(this),
+            _ => WidebodyHeight
+        };
+
+        private float WidebodyHeight => Family switch
         {
             WidebodyFamily.B777 => 6.20f,
             WidebodyFamily.B787 => 5.96f,
@@ -1603,7 +1631,19 @@ public static partial class AircraftMeshFactory
             _ => Diameter * (RearEngines ? 1.02f : 1.08f)
         };
 
-        public float WingHeight => BodyHeight * (Family == WidebodyFamily.None ? .10f : .24f);
+        public float WingHeight => Airliner switch
+        {
+            AirlinerFamily.B737Classic => .96f,
+            AirlinerFamily.B737NG => .98f,
+            AirlinerFamily.B737Max or AirlinerFamily.B757 => 1f,
+            AirlinerFamily.A320 => Neo ? 1.03f : 1.01f,
+            AirlinerFamily.EJet => .80f,
+            AirlinerFamily.B767 => 1.31f,
+            AirlinerFamily.A300 or AirlinerFamily.A330 => 1.35f,
+            _ when PropellerCode != null => PropellerWingHeight(this),
+            _ when BusinessCode != null => BusinessWingHeight(this),
+            _ => BodyHeight * (Family == WidebodyFamily.None ? .10f : .24f)
+        };
     }
 
     private enum WidebodyFamily { None, B777, B787, A350 }

@@ -15,24 +15,12 @@ public static class AircraftType3DModelResolver
     private static readonly IReadOnlyDictionary<string, string> ShapeByTypeCode =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["B738"] = "b737-800",
-            ["B737"] = "b737-800",
-            ["B739"] = "b737-800",
-            ["B38M"] = "b737-max8",
-            ["B39M"] = "b737-max8",
-            ["A320"] = "a320ceo",
-            ["A20N"] = "a320neo",
-            ["A321"] = "a321ceo",
-            ["A21N"] = "a321neo",
-            ["E190"] = "e190",
-            ["DH8D"] = "e190",
-            ["B763"] = "b767-300er",
-            ["A306"] = "b767-300er",
-            ["A333"] = "a330-300",
-            ["A332"] = "a330-300",
-            ["A339"] = "a330-300",
             // The orbit selector also accepts family-only reports. Use one
             // representative mesh without rewriting the received type or label.
+            ["A330"] = "a330-300",
+            ["B757"] = "b757-200",
+            ["B767"] = "b767-300er",
+            ["E175"] = "e175",
             ["A350"] = "a350-900",
             ["B777"] = "b777-300er",
             ["B787"] = "b787-9",
@@ -49,20 +37,6 @@ public static class AircraftType3DModelResolver
             ["B788"] = "b787-8",
             ["B789"] = "b787-9",
             ["B78X"] = "b787-10",
-            ["HDJT"] = "global-6000",
-            ["D228"] = "global-6000",
-            ["GL7T"] = "global-6000",
-            ["GLEX"] = "global-6000",
-            ["C25C"] = "global-6000",
-            ["C172"] = "global-6000",
-            ["C208"] = "global-6000",
-            ["C25A"] = "global-6000",
-            ["C510"] = "global-6000",
-            ["CL60"] = "global-6000",
-            ["DA40"] = "global-6000",
-            ["GLF4"] = "global-6000",
-            ["GLF6"] = "global-6000",
-            ["PC24"] = "global-6000"
         };
 
     private static readonly IReadOnlyDictionary<string, string> HelicopterNames =
@@ -92,14 +66,8 @@ public static class AircraftType3DModelResolver
     [
         "C30J",
         "P1",
-        "BE20",
-        "B190",
         "C130",
-        "C68A",
         "KC2",
-        "B350",
-        "B762",
-        "C560",
         "C5M"
     ];
 
@@ -118,7 +86,7 @@ public static class AircraftType3DModelResolver
         var normalized = Normalize(typeCode);
         return ShapeByTypeCode.TryGetValue(normalized, out var shapeKey)
             ? shapeKey
-            : LegacyShapeKey;
+            : AircraftMeshFactory.CivilShapeKey(normalized) ?? LegacyShapeKey;
     }
 
     public static bool IsHelicopterType(string? typeCode)

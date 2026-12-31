@@ -19,6 +19,9 @@ public sealed record AircraftGeometry(Vector4[] Triangles, float Length, float B
     // Length is in mesh units. Keep the original display scale for uncalibrated types.
     public const float DefaultLengthMetres = 58f;
     public float LengthMetres { get; init; } = DefaultLengthMetres;
+    // Height of the cabin axis above the mesh origin, as a fraction of length.
+    // Used only to centre close tracking shots of calibrated aircraft.
+    public float CabinAxisRatio { get; init; }
     // Exhaust centres in the same model coordinates as Triangles, before instance scaling.
     public Vector3[] Exhausts { get; init; } = [];
     // Optional per-vertex coordinates relative to the aircraft's livery tile.
