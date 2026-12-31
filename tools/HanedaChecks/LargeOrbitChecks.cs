@@ -49,6 +49,36 @@ internal static partial class Program
         int inner=renderer.AircraftPixels;
         Check(outer>5 && inner>outer*3,"Tracked aircraft must grow during approach");
         Console.WriteLine($"PASS orbit approach: {outer} to {inner} aircraft pixels");
+        // The ground map offset is rounded to a grid cell, while the moving aircraft is not.
+        // Hold bearing and attitude constant to isolate translation at closest approach.
+        var origin=new CommonGeoRenderer.TerrainView(plane.Longitude,plane.Latitude,14);
+        renderer.UpdateAircraft([plane]);
+        var previous=System.Numerics.Vector2.Zero;
+        float maxStep=0, maxDrift=0;
+        var initial=previous;
+        for(int segment=0;segment<6;segment++)
+        {
+            var end=plane with { Longitude=plane.Longitude+.00052*(segment+1),
+                Latitude=plane.Latitude+.00021*(segment+1), HeightMetres=plane.HeightMetres+2*(segment+1) };
+            renderer.TransitionAircraft([end],segment*.2,.2);
+            for(int frame=0;frame<12;frame++)
+            {
+                double now=segment*.2+frame/60d;
+                var sample=renderer.SampleAircraft(plane.Key,now)!.Value;
+                var (east,north)=CommonGeoRenderer.TerrainExtent.Offset(origin,new(sample.Longitude,sample.Latitude,14));
+                renderer.FocusHeight=(float)sample.HeightMetres;
+                renderer.Draw(.3f,.08726646f,500,1,true,east,north,now);
+                Check(renderer.AircraftPixels>100,"Moving orbit target missing");
+                var centre=renderer.AircraftCentre;
+                if(segment==0 && frame==0) initial=previous=centre;
+                maxStep=Math.Max(maxStep,System.Numerics.Vector2.Distance(previous,centre));
+                maxDrift=Math.Max(maxDrift,System.Numerics.Vector2.Distance(initial,centre));
+                previous=centre;
+            }
+        }
+        Console.WriteLine($"Orbit motion at 500m: max step {maxStep:F3}px, drift {maxDrift:F3}px");
+        Check(maxStep<.5f && maxDrift<.5f,"Moving orbit jitter");
+        renderer.FocusHeight=(float)plane.HeightMetres;
         renderer.LargeOrbitTargetKey=null;
         renderer.LargeOrbitBaseDistance=0;
         var raster=renderer.Rasterize;

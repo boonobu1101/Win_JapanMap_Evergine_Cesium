@@ -361,6 +361,7 @@ internal sealed partial class TerrainPass : IDisposable
         dc.RSSetViewport(0, 0, SceneWidth, SceneHeight);
         var grid = grids[distance > spacing * 760 ? 2 : distance > spacing * 550 ? 1 : 0];
         var focus = new Vector3(east * spacing, north * spacing, FocusHeight ?? centerHeight * scale);
+        if (largeOrbitTargetKey != null) focus = LargeOrbitFocus(focus,scale,seconds);
         var eye = focus + distance * new Vector3(MathF.Sin(yaw)*MathF.Cos(tilt),
             -MathF.Cos(yaw)*MathF.Cos(tilt), MathF.Sin(tilt));
         var direction = new Vector3(-MathF.Sin(yaw)*MathF.Cos(tilt-LookUp),MathF.Cos(yaw)*MathF.Cos(tilt-LookUp),-MathF.Sin(tilt-LookUp));

@@ -281,15 +281,62 @@ internal sealed partial class TerrainPass
         Paint(text,false);
     }
 
+    // Camera and model must share the same local frame, including curvature and height gain.
+    private readonly struct AircraftFrame(TerrainView view)
+    {
+        private readonly (double X,double Y,double Z) origin = TileRenderer.Ecef(view.Camera,0);
+        private readonly (double Sin,double Cos) longitude = Math.SinCos(view.Longitude*Math.PI/180);
+        private readonly (double Sin,double Cos) latitude = Math.SinCos(view.Latitude*Math.PI/180);
+
+        public bool TryPosition(TerrainPass pass, in AircraftPose a, float scale, out Vector3 local)
+        {
+            var (sl,cl)=longitude;
+            var (sp,cp)=latitude;
+            var c = new GeoCamera(a.Longitude, a.Latitude, view.Level);
+            var p = TileRenderer.Ecef(c, 0);
+            double x = p.X-origin.X, y = p.Y-origin.Y, z = p.Z-origin.Z;
+            double radial = cl*x + sl*y;
+            local = new Vector3((float)(cl*y-sl*x), (float)(cp*z-sp*radial), (float)(cp*radial+sp*z));
+            // Keep recorded heights unscaled. Apply the display gain once, before
+            // packing the two endpoints for GPU interpolation. Ground follows DEM.
+            float altitude=(float)a.HeightMetres;
+            float height=Math.Clamp(altitude*pass.Style.AltitudeScale,20,400000);
+            float runway=(float)(a.RunwayMetres??double.NaN);
+            float clearance=Math.Max(0,altitude-runway);
+            if (a.Ground || clearance<45)
+            {
+                var (e,n) = TerrainExtent.Offset(view, new(a.Longitude, a.Latitude, view.Level));
+                int ix = pass.GridIndex(e), iy = pass.GridIndex(-n);
+                if (ix < 0 || iy < 0) return false;
+                float ground=scale>0?pass.surface.Points[iy*pass.surface.Width+ix].W*scale+3:8;
+                height=a.Ground ? ground : clearance*pass.Style.AltitudeScale+
+                    float.Lerp(ground,runway*pass.Style.AltitudeScale,FlightLighting.Smooth(clearance/45));
+            }
+            // Gear clearance is measured at the lowest tyre, not the model centre.
+            if (a.Ground && a.GroundOffset is double offset) height += (float)offset - (scale>0 ? 3 : 8);
+            local.Z += height;
+            return true;
+        }
+    }
+
+    private Vector3 LargeOrbitFocus(Vector3 fallback, float scale, double seconds)
+    {
+        if (largeOrbitTargetKey == null || !Motion.TryGetSegment(largeOrbitTargetKey,out var path))
+            return fallback;
+        var frame = new AircraftFrame(surface.View);
+        if (!frame.TryPosition(this,path.End,scale,out var end)) return fallback;
+        if (Motion.Duration <= 0 || !frame.TryPosition(this,path.Start,scale,out var start)) return end;
+        // Interpolate the projected endpoints at the same instant as the aircraft vertex shader.
+        float t = Math.Clamp((float)Motion.Elapsed(seconds) * (float)(1 / Motion.Duration),0f,1f);
+        return Vector3.Lerp(start,end,t);
+    }
+
     private void BuildBatches(Matrix4x4 matrix, float scale)
     {
         MovingInstances = 0;
         ResetOverlays();
         foreach (var model in models.Values) model.Count = 0;
-        var view = surface.View;
-        var origin = TileRenderer.Ecef(view.Camera, 0);
-        var (sl,cl) = Math.SinCos(view.Longitude * Math.PI / 180);
-        var (sp,cp) = Math.SinCos(view.Latitude * Math.PI / 180);
+        var frame = new AircraftFrame(surface.View);
         float rate = Motion.Duration > 0 ? (float)(1 / Motion.Duration) : 0;
         // Same WGS84-scaled eye and radius as the atmospheric shader.
         var earthEye = cloudCamera[0];
@@ -298,29 +345,7 @@ internal sealed partial class TerrainPass
         bool Project(in AircraftPose a, out Vector4 state, out Vector4 clip)
         {
             state = clip = default;
-            var c = new GeoCamera(a.Longitude, a.Latitude, view.Level);
-            var p = TileRenderer.Ecef(c, 0);
-            double x = p.X-origin.X, y = p.Y-origin.Y, z = p.Z-origin.Z;
-            double radial = cl*x + sl*y;
-            var local = new Vector3((float)(cl*y-sl*x), (float)(cp*z-sp*radial), (float)(cp*radial+sp*z));
-            // Keep recorded heights unscaled. Apply the display gain once, before
-            // packing the two endpoints for GPU interpolation. Ground follows DEM.
-            float altitude=(float)a.HeightMetres;
-            float height=Math.Clamp(altitude*Style.AltitudeScale,20,400000);
-            float runway=(float)(a.RunwayMetres??double.NaN);
-            float clearance=Math.Max(0,altitude-runway);
-            if (a.Ground || clearance<45)
-            {
-                var (e,n) = TerrainExtent.Offset(view, new(a.Longitude, a.Latitude, view.Level));
-                int ix = GridIndex(e), iy = GridIndex(-n);
-                if (ix < 0 || iy < 0) return false;
-                float ground=scale>0?surface.Points[iy*surface.Width+ix].W*scale+3:8;
-                height=a.Ground ? ground : clearance*Style.AltitudeScale+
-                    float.Lerp(ground,runway*Style.AltitudeScale,FlightLighting.Smooth(clearance/45));
-            }
-            // Gear clearance is measured at the lowest tyre, not the model centre.
-            if (a.Ground && a.GroundOffset is double offset) height += (float)offset - (scale>0 ? 3 : 8);
-            local.Z += height;
+            if (!frame.TryPosition(this,a,scale,out var local)) return false;
             clip = Vector4.Transform(new Vector4(local, 1), matrix);
             float realSize=58*(a.Ground?Style.GroundSize:Style.AircraftSize);
             float length=Math.Max(realSize,clip.W*1.03f*(a.Ground?10*Style.GroundSize:Style.FarPixels)/size);
