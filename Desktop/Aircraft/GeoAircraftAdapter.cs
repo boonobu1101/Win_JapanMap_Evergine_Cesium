@@ -116,6 +116,7 @@ internal sealed partial class GeoAircraftAdapter
                 a.TrackDeg is double track && double.IsFinite(track) ? track : 0, a.IsGround, model, palette)
             {
                 RunwayMetres = a.RunwaySurfaceAltitudeFt * .3048,
+                Taxiing = a.IsGround && a.GroundSpeedKt is >= 1,
                 Livery = paint?.Livery,
                 ForwardLight = detail && style?.AircraftHeadlights == true ? ForwardLight(a) : AircraftForwardLight.Off,
                 Decoration = style == null ? null : Decorate(a,p,style)

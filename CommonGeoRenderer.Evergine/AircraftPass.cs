@@ -37,17 +37,34 @@ internal sealed partial class TerrainPass
         Texture2D<float4> paintAtlas : register(t30);
         SamplerState paintSampler : register(s0);
         struct V { float2 paintUV:TEXCOORD1; nointerpolation float4 limits:TEXCOORD2; nointerpolation float glow:TEXCOORD3; float4 pos:SV_Position; float3 local:POSITION; float3 color:COLOR; float opacity:TEXCOORD0; };
-        V ModelVertex(uint id, uint instance, bool projectShadow) {
+        V ModelVertex(uint id, uint instance, bool projectShadow, bool propellerBatch) {
             uint start = instance * 3;
             float4 a = poses[start], b = poses[start+1], angles = poses[start+2];
             float t = saturate(settings.w * angles.z);
             bool tracked = a.w < 0;
             a.w = abs(a.w);
+            // The signs identify tracking and engine state independently. The
+            // ordinary vertex shaders compile out the blade test and rotation.
+            bool spinning = propellerBatch && b.w < 0;
+            b.w = abs(b.w);
             float4 center = lerp(a,b,t);
             float2 dir;
             sincos(angles.x + angles.y*t, dir.x, dir.y);
             float2 right = float2(dir.y,-dir.x);
             float4 p = mesh.Load(int3(id % 256, id / 256, 0));
+            // Blade vertices alone have a fractional material tag. Rotate in the
+            // airframe plane before banking or flattening the same mesh for shadows.
+            [branch] if (spinning && frac(p.w) != 0) {
+                float4 rotor = mesh.Load(int3(0,0,0));
+                // A shared draw may also contain distant aircraft of this type.
+                [branch] if (ProjectOrbit(center.xyz).w <= rotor.w * center.w) {
+                    float2 hub = float2(p.x < 0 ? -rotor.x : rotor.x, rotor.y);
+                    float2 q = p.xy - hub;
+                    float s,c;
+                    sincos(eye.w * rotor.z,s,c);
+                    p.xy = hub + float2(c*q.x - s*q.y, s*q.x + c*q.y);
+                }
+            }
             if (projectShadow) p.y=0;
             V v;
             v.local = float3(right*p.x + dir*p.z, p.y) * center.w;
@@ -82,17 +99,26 @@ internal sealed partial class TerrainPass
             return v;
         }
         V VS(uint id:SV_VertexID, uint instance:SV_InstanceID) {
-            return ModelVertex(id,instance,false);
+            return ModelVertex(id,instance,false,false);
+        }
+        V VSPropeller(uint id:SV_VertexID, uint instance:SV_InstanceID) {
+            return ModelVertex(id,instance,false,true);
         }
         // Restrict the signature so the compiler drops paint, cabin lighting and UV
         // work in the shadow pass.
         struct Silhouette { float4 pos:SV_Position; float opacity:TEXCOORD0; };
-        Silhouette VSShadow(uint id:SV_VertexID,uint instance:SV_InstanceID) {
-            V model=ModelVertex(id,instance,true);
+        Silhouette SilhouetteVertex(uint id, uint instance, bool propellerBatch) {
+            V model=ModelVertex(id,instance,true,propellerBatch);
             Silhouette v;
             v.pos=model.pos;
             v.opacity=model.opacity;
             return v;
+        }
+        Silhouette VSShadow(uint id:SV_VertexID,uint instance:SV_InstanceID) {
+            return SilhouetteVertex(id,instance,false);
+        }
+        Silhouette VSPropellerShadow(uint id:SV_VertexID,uint instance:SV_InstanceID) {
+            return SilhouetteVertex(id,instance,true);
         }
         float4 PSShadow(Silhouette v):SV_Target {
             return float4(0,0,0,saturate(v.opacity));
@@ -157,17 +183,22 @@ internal sealed partial class TerrainPass
     {
         public readonly ID3D11Buffer Poses = poses;
         public readonly ID3D11Buffer? Colors = colors;
+        // Bind the page in one API call. Shadow pages have no paint buffer.
+        public readonly ID3D11Buffer[] Buffers = colors == null ? [poses] : [poses, colors];
         public readonly Vector4[] MotionData = new Vector4[Capacity * 3];
         public readonly Vector4[] Paint = colors == null ? [] : new Vector4[Capacity * 8];
         public int Count;
         public bool MotionDirty, PaintDirty;
     }
 
-    private sealed class ModelBatch(ID3D11ShaderResourceView vertices, uint count, ID3D11Buffer? indices, bool shadow = false)
+    private sealed class ModelBatch(ID3D11ShaderResourceView vertices, uint count, ID3D11Buffer? indices, uint first, bool shadow = false)
     {
         public readonly ID3D11ShaderResourceView Vertices = vertices;
         public readonly ID3D11Buffer? Indices = indices;
         public readonly uint ElementCount = count;
+        public readonly uint FirstVertex = first;
+        public ID3D11VertexShader Shader = null!;
+        public bool VisibleRotor;
         public readonly bool Shadow = shadow;
         public readonly List<Page> Pages = [];
         public int Count;
@@ -177,6 +208,7 @@ internal sealed partial class TerrainPass
     private ID3D11PixelShader terrainPs = null!, aircraftPs = null!;
     private TerrainMesh surface = null!;
     private ID3D11VertexShader silhouetteVs=null!;
+    private ID3D11VertexShader? propellerVs, propellerShadowVs;
     private ID3D11PixelShader aircraftShadowPs=null!;
     private DepthPair aircraftShadowDepth;
     private ID3D11BlendState aircraftShadowBlend=null!;
@@ -191,6 +223,10 @@ internal sealed partial class TerrainPass
         return shadow;
     }
     private readonly Dictionary<AircraftGeometry, ModelBatch> models = new(ReferenceEqualityComparer.Instance);
+    // Keep the mesh cache across views, but do not walk every previously
+    // observed type on each interpolation frame. Keep the original draw order.
+    private readonly List<ModelBatch> visibleBodies = [];
+    private readonly List<ModelBatch> visibleShadows = [];
     private int revision = -1;
     private Matrix4x4 lastCamera;
     private float lastScale;
@@ -250,14 +286,18 @@ internal sealed partial class TerrainPass
             dirtyAircraft = false;
             AircraftBatchBuilds++;
         }
-        void DrawModels(bool shadows)
+        void DrawModels(List<ModelBatch> visible, bool shadows)
         {
-            dc.VSSetShader(shadows?silhouetteVs:aircraftVs);
+            ID3D11VertexShader? bound = null;
             dc.PSSetShader(shadows?aircraftShadowPs:aircraftPs);
             bool indexed = false;
-            foreach(var model in models.Values)
+            foreach (var model in visible)
             {
-                if(model.Count==0 || model.Shadow!=shadows)continue;
+                if (!ReferenceEquals(bound, model.Shader))
+                {
+                    dc.VSSetShader(model.Shader);
+                    bound = model.Shader;
+                }
                 dc.VSSetShaderResource(2,model.Vertices);
                 if (model.Indices != null)
                 {
@@ -267,34 +307,39 @@ internal sealed partial class TerrainPass
                 for(int i=0;i*Capacity<model.Count;i++)
                 {
                     var page=model.Pages[i];
-                    dc.VSSetConstantBuffer(1,page.Poses);
-                    if (!shadows) dc.VSSetConstantBuffer(2,page.Colors!);
+                    dc.VSSetConstantBuffers(1,page.Buffers);
                     if (model.Indices != null)
                         dc.DrawIndexedInstanced(model.ElementCount, (uint)page.Count, 0, 0, 0);
                     else
-                        dc.DrawInstanced(model.ElementCount, (uint)page.Count, 0, 0);
+                        dc.DrawInstanced(model.ElementCount, (uint)page.Count, model.FirstVertex, 0);
                     if(!shadows)AircraftInstances+=page.Count;
                     AircraftDrawCalls++;
                 }
             }
             if (indexed) dc.IASetIndexBuffer(terrainIndices, Format.R32_UInt, 0);
         }
-        dc.OMSetBlendState(aircraftShadowBlend);
-        dc.OMSetDepthStencilState(SelectDepth(aircraftShadowDepth),0);
-        DrawModels(shadows:true);
-        dc.OMSetBlendState(null);
-        dc.OMSetDepthStencilState(null,0);
+        if (visibleShadows.Count != 0)
+        {
+            dc.OMSetBlendState(aircraftShadowBlend);
+            dc.OMSetDepthStencilState(SelectDepth(aircraftShadowDepth),0);
+            DrawModels(visibleShadows,shadows:true);
+            dc.OMSetBlendState(null);
+            dc.OMSetDepthStencilState(null,0);
+        }
         DrawForwardBeams(matrix);
         DrawContrails(seconds);
         Paint(tracks,true);
         // In close tracking views the opaque model must cover labels and leader lines.
         // Keep text independent of terrain depth so place names remain visible on the map.
         if (largeOrbitTargetKey != null) Paint(text,false);
-        if (liveryView != null) dc.PSSetShaderResource(30, liveryView);
-        dc.OMSetDepthStencilState(SceneWriteDepth,0);
-        DrawModels(shadows:false);
-        if (liveryView != null) dc.PSSetShaderResource(30, null!);
-        dc.OMSetDepthStencilState(null,0);
+        if (visibleBodies.Count != 0)
+        {
+            if (liveryView != null) dc.PSSetShaderResource(30, liveryView);
+            dc.OMSetDepthStencilState(SceneWriteDepth,0);
+            DrawModels(visibleBodies,shadows:false);
+            if (liveryView != null) dc.PSSetShaderResource(30, null!);
+            dc.OMSetDepthStencilState(null,0);
+        }
         Paint(lamps,true);
         if (largeOrbitTargetKey == null) Paint(text,false);
     }
@@ -353,7 +398,18 @@ internal sealed partial class TerrainPass
         MovingInstances = 0;
         exhaustSource=default;
         ResetOverlays();
-        foreach (var model in models.Values) model.Count = 0;
+        ResetVisible(visibleBodies);
+        ResetVisible(visibleShadows);
+
+        static void ResetVisible(List<ModelBatch> visible)
+        {
+            foreach (var model in visible)
+            {
+                model.Count = 0;
+                model.VisibleRotor = false;
+            }
+            visible.Clear();
+        }
         var frame = new AircraftFrame(surface.View);
         float rate = Motion.Duration > 0 ? (float)(1 / Motion.Duration) : 0;
         // Same WGS84-scaled eye and radius as the atmospheric shader.
@@ -498,7 +554,16 @@ internal sealed partial class TerrainPass
             {
                 if (tracked && !b.Ground && b.Model.Exhausts.Length>0)
                     exhaustSource=new(displayStart with { W=start.W },displayEnd,angles,b.Model,(float)a.HeightMetres,(float)b.HeightMetres);
-                var body = AddInstance(b.Model,displayStart,displayEnd,angles,b.Palette,Style.AirlineLivery ? b.Livery : null);
+                // Changing camera distance selects a shader, never dirties the
+                // instance buffer. Leave the ordinary shader on all-distant batches.
+                bool running = b.Model.Propellers.Length != 0 && (!b.Ground || b.Taxiing);
+                var body = AddInstance(b.Model,displayStart,displayEnd,angles,b.Palette,Style.AirlineLivery ? b.Livery : null,running);
+                if (running && !body.VisibleRotor && (tracked || first.Body > 0 || last.Body > 0))
+                {
+                    float limit = RotorDepth(b.Model.Propellers[0].Radius);
+                    body.VisibleRotor = (clipA.W > 0 && clipA.W <= limit * start.W) ||
+                                        (clipB.W > 0 && clipB.W <= limit * end.W);
+                }
                 var shadow = opacity>0 && Style.GroundShadows ? ShadowGeometry(b.Model) : null;
                 double? shadowOffset = deployed ? .025 : null;
                 if(shadow != null && Project(b with{Ground=true,GroundOffset=shadowOffset,HeightMetres=0,Model=shadow},out var shadowEnd,out _))
@@ -507,13 +572,32 @@ internal sealed partial class TerrainPass
                     if(Project(a with{Ground=true,GroundOffset=shadowOffset,HeightMetres=0,Model=shadow},out var from,out _))shadowStart=from;
                     shadowStart.W=start.W*.9f;shadowEnd.W=end.W*.9f;
                     AddInstance(shadow,shadowStart,shadowEnd,
-                        angles with{W=PoseOpacity(opacity*.68f*first.Shadow,opacity*.68f*last.Shadow)},null,null,body);
+                        angles with{W=PoseOpacity(opacity*.68f*first.Shadow,opacity*.68f*last.Shadow)},null,null,running,body).VisibleRotor = body.VisibleRotor;
                 }
             }
         }
         AddPlaces(matrix,scale);
         UploadOverlays();
         foreach (var model in models.Values)
+        {
+            if (model.Count == 0) continue;
+            (model.Shadow ? visibleShadows : visibleBodies).Add(model);
+            model.Shader = VertexShader(model);
+            UploadPages(model);
+        }
+    }
+
+    private ID3D11VertexShader VertexShader(ModelBatch model)
+    {
+        if (!model.VisibleRotor) return model.Shadow ? silhouetteVs : aircraftVs;
+        // Compile each variant only when it is first needed by a visible rotor.
+        ref var rotating = ref (model.Shadow ? ref propellerShadowVs : ref propellerVs);
+        return rotating ??= Keep(device.CreateVertexShader(Compiler.Compile(AircraftShader,
+            model.Shadow ? "VSPropellerShadow" : "VSPropeller", "Aircraft", "vs_5_0").Span));
+    }
+
+    private void UploadPages(ModelBatch model)
+    {
         for (int index = 0; index * Capacity < model.Count; index++)
         {
             var page = model.Pages[index];
@@ -583,23 +667,40 @@ internal sealed partial class TerrainPass
         return new(paint.Offset, 1f / atlas.Width, 1f / atlas.Height);
     }
 
-    private static Vector4[] AircraftUploadVertices(AircraftGeometry model)
+    // Camera depth where the rotor spans 4.5 output pixels at unit model scale.
+    // SceneProjection uses a 60-degree field along the longer display dimension.
+    private float RotorDepth(float radius) => 2 * radius * Math.Max(size,height) / (4.5f * 1.15470054f);
+
+    private Vector4[] AircraftUploadVertices(AircraftGeometry model)
     {
         var source = model.Triangles;
-        var points = new Vector4[(source.Length + 255) / 256 * 256];
-        source.CopyTo(points, 0);
+        int first = model.Propellers.Length == 0 ? 0 : 1;
+        var points = new Vector4[(first + source.Length + 255) / 256 * 256];
+        source.CopyTo(points, first);
+        if (first != 0)
+        {
+            // One immutable texel for the shared shaft height and lateral offset.
+            // Use a visually readable blade rate rather than aliasing real RPM.
+            // eye.w spans [0,1000) every two seconds, so turns must be integral.
+            var rotor = model.Propellers[0];
+            float turns = MathF.Round(13f / rotor.BladeCount);
+            points[0] = new(MathF.Abs(rotor.Hub.X), rotor.Hub.Y, MathF.Tau * turns / 1000f, RotorDepth(rotor.Radius));
+            foreach (var propeller in model.Propellers)
+                for (int i = propeller.Start; i < propeller.End; i++)
+                    points[first+i].W += .5f; // 1.5/5.5 truncate to the original tip/blade materials.
+        }
         // Mark only the cabin glazing on upload. Keep the original legacy
         // palette, UVs and all cockpit/engine triangles unmodified.
         var cabin = model.CabinWindows;
         if (cabin.Stride > 0)
             for (int i=cabin.Start; i<cabin.End; i++)
-                points[i].W = 15 + 8*((i-cabin.Start)/cabin.Stride);
+                points[first+i].W = 15 + 8*((i-cabin.Start)/cabin.Stride);
         if (model.PaintTexels is { } uv)
         {
             // The 24 exact integer bits in float W hold material (3 bits) and
             // quarter-texel coordinates (11 + 10). No extra vertex fetch or batch.
             for (int i = 0; i < uv.Length; i++)
-                points[i].W += ((int)MathF.Round(uv[i].X * 4) << 3) | ((int)MathF.Round(uv[i].Y * 4) << 14);
+                points[first+i].W += ((int)MathF.Round(uv[i].X * 4) << 3) | ((int)MathF.Round(uv[i].Y * 4) << 14);
         }
         return points;
     }
@@ -611,6 +712,7 @@ internal sealed partial class TerrainPass
     {
         var points = AircraftUploadVertices(model);
         int count = model.Triangles.Length;
+        int first = model.Propellers.Length == 0 ? 0 : 1;
         int rows = points.Length / 256;
         ID3D11Buffer? indices = null;
         // The smaller civil aircraft also reuse each ring vertex across faces.
@@ -620,31 +722,34 @@ internal sealed partial class TerrainPass
             var order = new ushort[count];
             for (int i = 0; i < count; i++)
             {
-                var vertex = points[i];
+                var vertex = points[first+i];
                 ref ushort index = ref CollectionsMarshal.GetValueRefOrAddDefault(unique, vertex, out bool found);
                 if (!found)
                 {
-                    index = (ushort)(unique.Count - 1);
+                    index = (ushort)(first + unique.Count - 1);
                     points[index] = vertex;
                 }
                 order[i] = index;
             }
-            rows = (unique.Count + 255) / 256;
+            rows = (first + unique.Count + 255) / 256;
             indices = Keep(device.CreateBuffer(order, BindFlags.IndexBuffer, ResourceUsage.Immutable));
         }
         var texture = Keep(device.CreateTexture2D<Vector4>(points, Format.R32G32B32A32_Float, 256, (uint)rows, 1, 1));
-        return new(Keep(device.CreateShaderResourceView(texture)), (uint)count, indices);
+        return new(Keep(device.CreateShaderResourceView(texture)), (uint)count, indices, (uint)first);
     }
 
     private ModelBatch AddInstance(AircraftGeometry model, Vector4 start, Vector4 end, Vector4 angles,
-        Vector4[]? palette, AircraftLivery? livery, ModelBatch? body = null)
+        Vector4[]? palette, AircraftLivery? livery, bool running, ModelBatch? body = null)
     {
         if (!models.TryGetValue(model, out var batch))
         {
             models[model] = batch = body == null
                 ? UploadAircraftMesh(model)
-                : new(body.Vertices, body.ElementCount, body.Indices, shadow: true);
+                : new(body.Vertices, body.ElementCount, body.Indices, body.FirstVertex, shadow: true);
         }
+        // One batch can contain flying, taxiing and parked instances. Store the
+        // per-instance flag in the scale sign without another constant upload.
+        if (running) end.W = -end.W;
         int index = batch.Count / Capacity;
         int slot = batch.Count++ % Capacity;
         if (index == batch.Pages.Count)

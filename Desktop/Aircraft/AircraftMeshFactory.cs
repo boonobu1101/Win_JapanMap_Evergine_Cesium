@@ -250,8 +250,9 @@ public static partial class AircraftMeshFactory
             var primitives=new List<MeshPrimitive>();
             (int Start, int End, int Stride) windows = default;
             Vector3[] exhausts = [];
+            CommonGeoRenderer.AircraftPropeller[] propellers = [];
             if (typed)
-                windows = BuildTypeSpecificAirModel(positions,indices,primitives,shape,key.Level,out exhausts);
+                windows = BuildTypeSpecificAirModel(positions,indices,primitives,shape,key.Level,out exhausts,out propellers);
             else if(key.Ground) BuildGroundModel(positions,indices,primitives,key.Level);
             else exhausts = BuildAirModel(positions,indices,primitives,key.Level);
             // Each primitive owns a contiguous range in the triangle list.
@@ -274,6 +275,7 @@ public static partial class AircraftMeshFactory
                 LengthMetres = measured ? shape.Length : CommonGeoRenderer.AircraftGeometry.DefaultLengthMetres,
                 CabinAxisRatio = shape.IsCivil ? .52f * shape.BodyHeight / shape.Length : 0,
                 Exhausts = exhausts,
+                Propellers = propellers,
                 CabinWindows = windows,
                 PaintTexels = key.Ground ? null :
                     LiveryCoordinates(triangles, shape, length, nose, key.Level),
@@ -293,7 +295,7 @@ public static partial class AircraftMeshFactory
 
         if (TypeSpecificProfiles.TryGetValue(shapeKey, out var shapeProfile))
         {
-            BuildTypeSpecificAirModel(positions, indices, primitives, shapeProfile, level, out _);
+            BuildTypeSpecificAirModel(positions, indices, primitives, shapeProfile, level, out _, out _);
         }
         else if (isGround)
         {
@@ -540,10 +542,15 @@ public static partial class AircraftMeshFactory
         List<MeshPrimitive> primitives,
         AircraftShapeProfile profile,
         AircraftMeshLevel level,
-        out Vector3[] exhausts)
+        out Vector3[] exhausts,
+        out CommonGeoRenderer.AircraftPropeller[] propellers)
     {
         if (profile.PropellerCode != null)
-            return BuildPropellerModel(positions, indices, primitives, profile, level, out exhausts);
+        {
+            exhausts = [];
+            return BuildPropellerModel(positions, indices, primitives, profile, level, out propellers);
+        }
+        propellers = [];
         if (profile.BusinessCode != null)
             return BuildBusinessModel(positions, indices, primitives, profile, level, out exhausts);
 

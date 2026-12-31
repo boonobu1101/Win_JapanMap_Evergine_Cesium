@@ -13,6 +13,10 @@ public sealed record AircraftPaintAtlas(byte[] Pixels, int Width, int Height)
 }
 public sealed record AircraftLivery(AircraftPaintAtlas Atlas, Vector2 Offset);
 
+// Triangle-list range of the blades only. Hub XY and radius use the same
+// local units as Triangles. The spinner, intake and nacelle remain stationary.
+public readonly record struct AircraftPropeller(int Start, int End, Vector2 Hub, float Radius, int BladeCount);
+
 // Model axes: X right, Y up, Z nose. W indexes the seven profile colours or 7 for fan metal.
 public sealed record AircraftGeometry(Vector4[] Triangles, float Length, float Bottom)
 {
@@ -24,6 +28,7 @@ public sealed record AircraftGeometry(Vector4[] Triangles, float Length, float B
     public float CabinAxisRatio { get; init; }
     // Exhaust centres in the same model coordinates as Triangles, before instance scaling.
     public Vector3[] Exhausts { get; init; } = [];
+    public AircraftPropeller[] Propellers { get; init; } = [];
     // Optional per-vertex coordinates relative to the aircraft's livery tile.
     // Zero denotes an untextured surface (windows, lights, engines, etc.).
     public Vector2[]? PaintTexels { get; init; }
@@ -46,6 +51,8 @@ public readonly record struct AircraftPose(string Key, double Longitude, double 
     public double? RunwayMetres {get;init;}
     public AircraftDecoration? Decoration { get; init; }
     public AircraftForwardLight ForwardLight { get; init; }
+    // ADS-B does not report engine RPM. Ground speed distinguishes taxi from parking.
+    public bool Taxiing { get; init; }
     public Vector2 Forward
     {
         get

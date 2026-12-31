@@ -1,4 +1,5 @@
 using System.Numerics;
+using CommonGeoRenderer;
 
 namespace Win_JapanMap.Aircraft;
 
@@ -110,21 +111,21 @@ public static partial class AircraftMeshFactory
 
     private static (int Start, int End, int Stride) BuildPropellerModel(
         List<float> positions, List<ushort> indices, List<MeshPrimitive> primitives,
-        AircraftShapeProfile profile, AircraftMeshLevel level, out Vector3[] exhausts)
+        AircraftShapeProfile profile, AircraftMeshLevel level, out AircraftPropeller[] propellers)
     {
         // Use metres throughout construction. Scale just once, into the same units
         // as every other mesh. No jet exhausts or fan discs on propeller aircraft.
-        exhausts = [];
         int first = positions.Count;
-        var model = new PropellerMesh(positions, indices, primitives, profile, level);
-        var windows = model.Build();
         float scale = (level == AircraftMeshLevel.HighPrecision ? 8.95f : 8.20f) / profile.Length;
+        propellers = new AircraftPropeller[profile.EngineLateral > 0 ? 2 : 1];
+        var model = new PropellerMesh(positions, indices, primitives, profile, level, propellers, scale);
+        var windows = model.Build();
         for (int i = first; i < positions.Count; i++) positions[i] *= scale;
         return windows;
     }
 
     private sealed class PropellerMesh(List<float> positions, List<ushort> indices, List<MeshPrimitive> primitives,
-        AircraftShapeProfile profile, AircraftMeshLevel level)
+        AircraftShapeProfile profile, AircraftMeshLevel level, AircraftPropeller[] propellers, float scale)
     {
         private string Code => profile.PropellerCode!;
         private bool Dash => Code is "DH8C" or "DH8D";
@@ -388,7 +389,7 @@ public static partial class AircraftMeshFactory
         private void Powerplant(int side)
         {
             // Propeller radius, blade count and shaft height above the mesh datum.
-            // Static twisted paddles avoid an animated alpha disc in distant views.
+            // Both sides of a twin use the same blade count and shaft height.
             var (radius, blades, axis) = Code switch
             {
                 "C172" => (.965f, 2, .69f),
@@ -443,6 +444,7 @@ public static partial class AircraftMeshFactory
                 new(x, axis, nose, hub*.16f, hub*.16f)
             ], 1, Fine ? 20 : 12);
 
+            int bladeStart = indices.Count;
             var rotor = BeginPrimitive(indices, primitives, 5);
             int first = positions.Count/3;
             float width = blades >= 5 ? .086f : .062f;
@@ -492,6 +494,8 @@ public static partial class AircraftMeshFactory
                 }
                 End(rotor);
             }
+            propellers[side > 0 ? 1 : 0] = new(bladeStart, indices.Count,
+                new Vector2(x, axis) * scale, radius * scale, blades);
         }
 
         private (int Start, int End, int Stride) Windows(FuselageSection[] body)
