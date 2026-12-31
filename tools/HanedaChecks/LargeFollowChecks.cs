@@ -2,8 +2,50 @@ using Win_JapanMap.Services;
 
 internal static partial class Program
 {
+    private static void TestSolarFollow()
+    {
+        const double lat=35.55, lon=139.78, height=9700;
+        var day=new DateTimeOffset(2026,12,31,0,0,0,TimeSpan.FromHours(9));
+        var events=Enumerable.Range(0,1440).Select(m=>SolarFollow.NearEvent(day.AddMinutes(m),lat,lon,height)).ToArray();
+        Check(events[0]==null && events[720]==null,"No night or noon solar follow");
+        foreach(bool rising in new[]{true,false})
+        {
+            var window=events.Where(e=>e?.Rising==rising).Select(e=>e!.Value).ToArray();
+            Check(window.Length==60 && (window[30].Reference.Hour<12)==rising,"Exclusive one-hour solar window");
+            foreach(int hour in new[]{0,12,23})
+            {
+                var preview=SolarFollow.Preview(day.AddHours(hour),lat,lon,height,rising);
+                Check(preview.Rising==rising && Math.Abs((preview.Reference-window[30].Reference).TotalMinutes)<1,
+                    "Preview at any time must find the requested event");
+            }
+            var sun=window[30];
+            var random=new Random(793);
+            int solar=0, orbit=0;
+            for(int i=0;i<36000;i++)
+            {
+                var path=LargeAircraftFollowPath.Choose(random,sun);
+                if(path==null) orbit++;
+                else if(path.Value.Sun==sun) solar++;
+            }
+            Check(Math.Abs(solar-21600)<500 && Math.Abs(orbit-7200)<500 && Math.Abs(28800-solar-orbit)<500,"Solar visit weights");
+            double previous=0;
+            for(int i=0;i<=1800;i++)
+            {
+                double longitude=lon+i*.00004;
+                var pose=sun.Sample(60+i/60d,lat,longitude,height);
+                var elevation=CommonGeoRenderer.FlightLighting.Elevation(pose.Time,lat,longitude);
+                double above=elevation+pose.Pitch-SolarFollow.HorizonOffset;
+                double expected=rising ? -1+i/360d : 4-i/360d;
+                Check(Math.Abs(above-expected)<.0001 && (i==0 || (rising ? above>previous : above<previous)),"Smooth solar crossing");
+                previous=above;
+            }
+            Console.WriteLine($"PASS solar {sun.Name} solar={solar}, orbit={orbit}, fixed={36000-solar-orbit}, 1800 frames");
+        }
+    }
+
     private static void TestLargeFollow()
     {
+        TestSolarFollow();
         const int trials = 36000;
         var random = new Random(793);
         var directions = new int[9];

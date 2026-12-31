@@ -230,7 +230,11 @@ internal sealed partial class GeoPreview
             var target=shot==null ? null : targets.GetValueOrDefault(shot.Airport.Code);
             var camera=AirportTourVisitCamera.Select(tour,target,Random.Shared,large,shot!=null);
             if(camera?.Mode==AirportTourCameraMode.LargeAircraftOrbit)
-                return new(null,camera,LargeAircraftFollowPath.Choose(Random.Shared));
+            {
+                var now = vm.IsDataPlaying && vm.DataPlaybackTime is {} playback
+                    ? new DateTimeOffset(playback) : DateTimeOffset.UtcNow;
+                return new(null,camera,LargeAircraftFollowPath.Choose(Random.Shared,wide.NearSunEvent(large,now)));
+            }
             if(camera!=null) return new(shot,camera);
         }
         return shot==null ? null : new(shot);
@@ -267,6 +271,7 @@ internal sealed partial class GeoPreview
     private bool tourCameraLocked;
     private async void NextAirport()
     {
+        if(solarTesting)FinishSolarTest();
         LeaveFixedTour();
         if(tourTransition!=null)return;
         var stop=planned??PlanNext();
@@ -388,6 +393,7 @@ internal sealed partial class GeoPreview
         w.Configure(options,tour,scenery,lod,rendering,StartManualPlaneOrbit,StopManualPlaneOrbit,
             fixedTour,wide.CameraNames);
         settingsWindow=w;
+        w.SolarTestRequested+=StartSolarTest;
         w.WeatherRefresh+=()=>UpdateCloudLayers(force:true);
         UpdateCloudLayers();
         w.Closed+=(_,_)=>{
@@ -405,13 +411,16 @@ internal sealed partial class GeoPreview
             settingsWindow=null;
             planned=null;
             if(!largeOrbitActive)nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
-            if(fixedTour.EnableBit){
-                if(!stopping)StartFixedTour();
-            }else if(tour.EnableBit){
-                playingViews=false;
-                wide.Orbit=tour.AirportOrbitEnableBit;
-                if(mode.SelectedIndex is not (3 or 4 or 5))mode.SelectedIndex=1;
-            }else if(mode.SelectedIndex==1 || fixedRun!=null)mode.SelectedIndex=0;
+            if(!solarTesting)
+            {
+                if(fixedTour.EnableBit){
+                    if(!stopping)StartFixedTour();
+                }else if(tour.EnableBit){
+                    playingViews=false;
+                    wide.Orbit=tour.AirportOrbitEnableBit;
+                    if(mode.SelectedIndex is not (3 or 4 or 5))mode.SelectedIndex=1;
+                }else if(mode.SelectedIndex==1 || fixedRun!=null)mode.SelectedIndex=0;
+            }
             Save();
             // Quality changes are applied to resident textures by RefreshScene.
             // They do not invalidate a prepared airport or require another tile download.

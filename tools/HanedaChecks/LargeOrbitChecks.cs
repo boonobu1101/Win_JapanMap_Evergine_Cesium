@@ -15,6 +15,51 @@ internal static partial class Program
         renderer.FocusHeight=(float)plane.HeightMetres;
         renderer.LargeOrbitTargetKey=plane.Key;
         renderer.LargeOrbitBaseDistance=12000;
+        var previousTime=renderer.SolarTime;
+        var oldAspect=renderer.Aspect;
+        renderer.Aspect=1.5f;
+        var liveStyle=renderer.Style;
+        renderer.Style=liveStyle with { Atmosphere=false, Night=true, ForceNight=true };
+        renderer.SolarPreview=true;
+        renderer.AnimateSun=true;
+        foreach(bool rising in new[]{true,false})
+        {
+            var sun=SolarFollow.Preview(new DateTimeOffset(2026,12,31,12,0,0,TimeSpan.FromHours(9)),35.55,139.78,plane.HeightMetres,rising);
+            int previousY=0;
+            foreach(double seconds in new[]{60d,75,80,90})
+            {
+                var pose=sun.Sample(seconds,35.55,139.78,plane.HeightMetres);
+                renderer.SolarTime=pose.Time;
+                renderer.Draw((float)pose.Yaw,(float)(pose.Pitch*Math.PI/180),600,1,true,seconds:seconds);
+                Check(renderer.AircraftPixels>100 && Math.Abs(renderer.AircraftCentre.X-384)<16 &&
+                    Math.Abs(renderer.AircraftCentre.Y-256)<16,"Solar tracking target framing");
+                // The disc is the brightest small area above the centred aircraft.
+                int best=0,yMax=0;
+                for(int y=45;y<165;y++)
+                {
+                    int brightness=0;
+                    for(int x=382;x<386;x++)
+                    {
+                        uint pixel=renderer.VerifiedPixels[y*768+x];
+                        brightness+=(int)((pixel & 255)+((pixel>>8)&255)+((pixel>>16)&255));
+                    }
+                    if(brightness>best){best=brightness;yMax=y;}
+                }
+                Console.WriteLine($"solar {sun.Name} t={seconds} y={yMax} peak={best}");
+                if(seconds==75 || seconds==80)
+                {
+                    if(previousY>0) Check(rising ? yMax<previousY : yMax>previousY,"Solar disc motion");
+                    previousY=yMax;
+                }
+            }
+        }
+        renderer.Aspect=oldAspect;
+        renderer.AnimateSun=false;
+        renderer.SolarPreview=false;
+        Check(renderer.Style.ForceNight && !renderer.Style.Atmosphere,"Preview preserves user style");
+        renderer.Style=liveStyle;
+        renderer.SolarTime=previousTime;
+        Console.WriteLine("PASS DX11 solar follow target framing");
         var masks=new HashSet<uint>();
         foreach(double t in new[]{0d,30,60,90,120,150,180})
         {

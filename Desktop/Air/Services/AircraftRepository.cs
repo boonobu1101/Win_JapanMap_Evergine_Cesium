@@ -1806,7 +1806,7 @@ public sealed class AircraftRepository
         return "";
     }
 
-    private string AirportDisplayName(string code)
+    internal string AirportDisplayName(string code)
     {
         var normalized = code.Trim().ToUpperInvariant();
         return _airportDisplayNames.TryGetValue(normalized, out var name)

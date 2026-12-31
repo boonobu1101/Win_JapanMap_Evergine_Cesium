@@ -57,7 +57,27 @@ internal static partial class Program
         var fixedTour = new FixedCameraTourSettings();
         var airportTour = new AirportTourSettings();
         window.Configure(aircraft,airportTour,settings,new(),rendering,(_,_,_,_,_)=>{},()=>{},fixedTour,["A1","A2","A3","C2"]);
+        var orbitTab=window.Tabs.Items.OfType<TabItem>().Single(i=>i.Header as string=="飛行機 Orbit");
+        var orbitPanel=(StackPanel)((ScrollViewer)orbitTab.Content).Content;
+        var testButtons=orbitPanel.Children.OfType<StackPanel>().SelectMany(row=>row.Children.OfType<Button>())
+            .ToDictionary(b=>b.Content.ToString()!);
+        var requests=new List<(string,bool)>();
+        window.SolarTestRequested+=(target,rising)=>requests.Add((target,rising));
+        testButtons["朝日テスト"].RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+        orbitPanel.Children.OfType<TextBox>().First().Text="ANA793";
+        testButtons["夕日テスト"].RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+        Check(requests.SequenceEqual(new[]{("",true),("ANA793",false)}),"Solar preview auto and specified aircraft");
+        Console.WriteLine("PASS solar preview buttons");
         TestTourWeights(window, airportTour, directory);
+        vm.SetReferenceAirports([new("RJTT","東京国際空港",35.55,139.78,6,"HND")]);
+        var diverted=new Win_AirMap.Models.RenderedAircraft { TypeCode="B763", DestinationAirportCode="OIT",
+            DivertedToAirportCode="HND", AltitudeFt=31875, GroundSpeedKt=374 };
+        var caption=Win_JapanMap.GeoPreview.LargeFlightCaption(diverted,vm.DestinationName(diverted));
+        Check(caption=="B763   行先 羽田\n高度 31,875 ft   速度 374 kt","Large flight diversion and telemetry");
+        var recorded=new Win_AirMap.Models.RenderedAircraft { ScheduleRouteText="羽田→大分" };
+        Check(Win_JapanMap.GeoPreview.LargeFlightCaption(recorded,vm.DestinationName(recorded))==
+            "行先 大分\n高度 —   速度 —","Large flight recorded destination and missing data");
+        Console.WriteLine("PASS large flight caption");
         TestLargeOrbit();
         TestLargeFollow();
         TestFixedCameraTour(window, fixedTour, directory);

@@ -11,6 +11,7 @@ public partial class SettingsWindow : Window
 {
     internal TextBlock WeatherStatus { get; } = new() { TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,6,0,6) };
     internal event Action? WeatherRefresh;
+    internal event Action<string,bool>? SolarTestRequested;
     public SettingsWindow(MainViewModel vm){InitializeComponent();DataContext=vm;}
 
     internal void Configure(AircraftDisplayOptions options,AirportTourSettings tour,HanedaScenerySettings scenery,PlateauLodSettings lod,RenderingSettings rendering,
@@ -287,7 +288,7 @@ public partial class SettingsWindow : Window
         Field(tour,nameof(tour.LargeAircraftApproachSeconds),"上空から側面への移動（3～60秒）");
         Field(tour,nameof(tour.LargeAircraftOrbitSpeedDegPerSecond),"大型機の旋回速度（0.5～15度／秒）");
         panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
-            Text="大型機は旋回と固定追尾を各50%で抽選します。上の3項目は旋回用です。\n旋回は500 m～6 kmを片道30秒で往復します。固定追尾は60秒で9方向のいずれか（俯角0～17度、距離500～700 m）に移動し、30秒追尾します。" });
+            Text="大型機は通常、旋回と固定追尾を各50%で抽選します。日の出・日没の前後30分は朝日または夕日追尾60%、旋回・固定追尾各20%です。朝夕は60秒で接近し、30秒間で太陽が昇降します。上の3項目は旋回用です。\n旋回は500 m～6 kmを片道30秒で往復します。固定追尾は60秒で9方向のいずれか（俯角0～17度、距離500～700 m）に移動し、30秒追尾します。" });
         Field(tour,"AirportOrbitSpeedDegPerSecond","旋回速度（度／秒）");
         Field(tour,"AircraftOrbitSpeedDegPerSecond","離着陸機の旋回速度（度／秒）");
         Field(tour,"MinimumPitchDeg","最小俯角（度）");
@@ -369,6 +370,17 @@ public partial class SettingsWindow : Window
             buttons.Children.Add(button);
         }
         panel.Children.Add(buttons);
+        Heading("大型機の朝日・夕日テスト");
+        panel.Children.Add(new TextBlock { TextWrapping=TextWrapping.Wrap,
+            Text="機体名が空欄なら飛行中の大型機を自動選択します。60秒で接近し、30秒間で太陽が昇る・沈む演出を確認できます。途中で終了するには Stop を押してください。" });
+        var tests=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,0)};
+        foreach(bool rising in new[]{true,false})
+        {
+            var button=new Button{Content=rising?"朝日テスト":"夕日テスト",Margin=new Thickness(2),Padding=new Thickness(8,4,8,4)};
+            button.Click+=(_,_)=>SolarTestRequested?.Invoke(targetBox.Text,rising);
+            tests.Children.Add(button);
+        }
+        panel.Children.Add(tests);
         Page("飛行機 Orbit");
         Tabs.SelectedIndex=0;
     }

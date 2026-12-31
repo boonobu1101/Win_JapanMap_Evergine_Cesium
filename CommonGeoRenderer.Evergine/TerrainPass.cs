@@ -54,7 +54,7 @@ public sealed partial class TileRenderer
         terrain.Rasterize = Rasterize;
         terrain.SetPlaces(frame.Places);
         terrain.Aspect=frame.Aspect;terrain.LookUp=frame.LookUp;terrain.FocusHeight=frame.FocusHeight;terrain.Fade=frame.Fade;
-        terrain.Configure(frame.Style, frame.SolarTime, frame.Seconds);
+        terrain.Configure(frame.Style, frame.SolarTime, frame.Seconds, frame.AnimateSun);
         terrain.BindClouds(cloudLayer);
         long started = frame.Style.AdaptivePreload ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         chain.InitFrame();

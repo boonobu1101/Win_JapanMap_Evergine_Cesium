@@ -273,7 +273,7 @@ internal sealed partial class GeoPreview
         }
         orbitTimer.Tick+=(_,_)=>{
             double now=GeoPane.Now;
-            AdvanceView(now);
+            if(!solarTesting)AdvanceView(now);
 
         };
         wide.BeforeOrbitFrame = now =>
@@ -341,6 +341,7 @@ internal sealed partial class GeoPreview
         var resource=new ResourceDictionary{Source=new Uri("/Win_JapanMap_Evergine_Cesium;component/Data/japan-outline.xaml",UriKind.Relative)};
         locator.Children.Add(new WPath{Data=(Geometry)resource["JapanOutline"],Fill=Brushes.AliceBlue,Stroke=Brushes.DarkSlateGray,StrokeThickness=.8});
         locator.Children.Add(marker);
+        english.TextAlignment=TextAlignment.Right;
         var caption=new StackPanel{Margin=new Thickness(0,40,48,0),VerticalAlignment=VerticalAlignment.Top,Children={clockText,airportName,english}};
         credit.VerticalAlignment=VerticalAlignment.Bottom;credit.Background=new SolidColorBrush(Color.FromArgb(190,10,18,20));
         credit.TextWrapping=TextWrapping.Wrap;
@@ -409,6 +410,11 @@ internal sealed partial class GeoPreview
         TickLabels();
     }
     private void TickLabels(){
+        if(largeOrbitActive && latest.FirstOrDefault(a=>a.Key==orbitKey) is {} tracked)
+        {
+            airportName.Text=FlightName(tracked);
+            english.Text=LargeFlightCaption(tracked,vm.DestinationName(tracked));
+        }
         clockText.Text=DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss");
         locator.Visibility=options.AirportLocationMapEnableBit && fixedRun==null && !largeOrbitActive?Visibility.Visible:Visibility.Collapsed;
         UpdateFixedStatus();
@@ -427,6 +433,11 @@ internal sealed partial class GeoPreview
         detail?.UpdatePlaceLabels();
         airport?.UpdatePlaceLabels();
         wide.UpdateSolarTime(vm.IsDataPlaying?vm.DataPlaybackTime:null);
+        if(solarTesting)
+        {
+            if(GeoPane.Now-orbitStarted>=LargeAircraftFollowPath.DurationSeconds)FinishSolarTest();
+            return;
+        }
         if(!tour.EnableBit || playingViews || tourTransition!=null)return;
         if(DateTime.Now>=nextTour)NextAirport();
         else if(planned==null && DateTime.Now>=nextTour.AddSeconds(-15))

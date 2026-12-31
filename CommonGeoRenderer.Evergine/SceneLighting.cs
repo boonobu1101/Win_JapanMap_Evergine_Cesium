@@ -24,6 +24,7 @@ internal sealed partial class TerrainPass
     private RegionalLightMap? regionalSource;
     private ID3D11ShaderResourceView? regionalView;
     private DateTimeOffset lastSolar = DateTimeOffset.MinValue;
+    private bool animatedSun;
     private double elevation;
     private Vector2 sunDirection;
     private TerrainView lastView;
@@ -152,7 +153,7 @@ internal sealed partial class TerrainPass
         dc.PSSetShaderResource(3, mesh.Emission == null ? null! : emissionView!);
     }
 
-    public void Configure(FlightStyle style, DateTimeOffset time, double seconds)
+    public void Configure(FlightStyle style, DateTimeOffset time, double seconds, bool animateSun = false)
     {
         if (Style != style)
         {
@@ -163,9 +164,10 @@ internal sealed partial class TerrainPass
             dirtyAircraft = true;
         }
         var v = surface.View;
-        if (lastView != v || Math.Abs((time-lastSolar).TotalSeconds) >= 30
+        if (animatedSun != animateSun || (animateSun && time != lastSolar) || lastView != v || Math.Abs((time-lastSolar).TotalSeconds) >= 30
             || (style.Atmosphere && !solarAtmosphere.Enabled))
         {
+            animatedSun = animateSun;
             lastSolar = time;
             lastView = v;
             (elevation,sunDirection)=FlightLighting.Sun(time,v.Latitude,v.Longitude);

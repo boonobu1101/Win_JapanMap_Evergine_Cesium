@@ -178,6 +178,16 @@ public sealed class MainViewModel : ObservableObject
     public IReadOnlyList<UnmatchedAirborneMode> UnmatchedAirborneModes { get; } =
         [UnmatchedAirborneMode.Hide, UnmatchedAirborneMode.DimGray, UnmatchedAirborneMode.Normal];
 
+    internal string DestinationName(RenderedAircraft plane)
+    {
+        var code = string.IsNullOrWhiteSpace(plane.DivertedToAirportCode)
+            ? plane.DestinationAirportCode : plane.DivertedToAirportCode;
+        if (!string.IsNullOrWhiteSpace(code)) return _repository.AirportDisplayName(code);
+        // Older recordings can have the route label without separate airport codes.
+        int arrow = plane.ScheduleRouteText.LastIndexOf('→');
+        return arrow < 0 ? "" : plane.ScheduleRouteText[(arrow+1)..].Trim();
+    }
+
     public void SetReferenceAirports(IEnumerable<AirportReference> airports)
         => _repository.SetReferenceAirports(airports);
 
