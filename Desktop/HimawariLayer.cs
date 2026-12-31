@@ -303,7 +303,7 @@ internal sealed class HimawariLayer(HimawariTransfers transfers, Action<Himawari
 internal sealed partial class GeoPane
 {
     private HimawariLayer? cloudLayer;
-    private bool animateWeather;
+    private bool animateWeather, realisticRain;
     private int weatherStrength;
     internal string CloudCaption(bool compact) => cloudLayer?.Caption(view, compact) ?? "地図を準備中";
 
@@ -319,7 +319,7 @@ internal sealed partial class GeoPane
         owner is GeoPreview preview ? preview.CloudTransfers : new HimawariTransfers(new HimawariCloudClient()), (patch, opacity) =>
         {
             if (closed) return;
-            renderer.SetHimawariClouds(patch, opacity, animateWeather, weatherStrength * .01f);
+            renderer.SetHimawariClouds(patch, opacity, animateWeather, weatherStrength * .01f, realisticRain);
             drawPending = true;
             Subscribe();
         });
@@ -353,7 +353,9 @@ internal sealed partial class GeoPane
         var settings = DesktopApp.Rendering;
         var layer = EnsureCloudLayer();
         bool animate = weather && settings.HimawariAnimationEnableBit;
-        bool restyle = animateWeather != animate || weatherStrength != settings.HimawariWeatherStrengthPercent;
+        bool natural = weather && settings.HimawariRealisticRainEnableBit;
+        bool restyle = animateWeather != animate || realisticRain != natural || weatherStrength != settings.HimawariWeatherStrengthPercent;
+        realisticRain = natural;
         animateWeather = animate;
         weatherStrength = settings.HimawariWeatherStrengthPercent;
         if (force) layer.Reset();

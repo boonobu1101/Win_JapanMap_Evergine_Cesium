@@ -59,31 +59,42 @@ internal static partial class Program
         var box = flags[nameof(settings.HimawariCloudsEnableBit)];
         var slider = sliders[nameof(settings.HimawariOpacityPercent)];
         var weather = flags[nameof(settings.HimawariPrecipitationEnableBit)];
+        var natural = flags[nameof(settings.HimawariRealisticRainEnableBit)];
         var animation = flags[nameof(settings.HimawariAnimationEnableBit)];
         var strength = sliders[nameof(settings.HimawariWeatherStrengthPercent)];
         Check(box.IsChecked == false && !slider.IsEnabled && slider.Value == 65, "Cloud defaults");
-        Check(weather.IsChecked == false && animation.IsChecked == false && !animation.IsEnabled &&
+        Check(weather.IsChecked == false && natural.IsChecked == true && !natural.IsEnabled &&
+            animation.IsChecked == false && !animation.IsEnabled &&
             !strength.IsEnabled && strength.Value == 100, "Weather defaults");
         box.SetCurrentValue(CheckBox.IsCheckedProperty, true);
         slider.SetCurrentValue(Slider.ValueProperty, 78d);
         var file = Path.Combine(directory, "cloud-test.json");
+        File.WriteAllText(file, """{"HimawariPrecipitationEnableBit":true}""");
+        Check(RenderingSettings.Load(file) is { HimawariPrecipitationEnableBit: true, HimawariRealisticRainEnableBit: true },
+            "Legacy settings should default to natural rain");
         settings.Save(file);
         Check(slider.IsEnabled && RenderingSettings.Load(file) is { HimawariCloudsEnableBit: true, HimawariOpacityPercent: 78 },
             "Cloud settings persistence");
         box.SetCurrentValue(CheckBox.IsCheckedProperty, false);
         weather.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+        Check(natural.IsEnabled && natural.IsChecked == true && animation.IsChecked == false,
+            "Static natural rain without clouds");
+        natural.SetCurrentValue(CheckBox.IsCheckedProperty, false);
         animation.SetCurrentValue(CheckBox.IsCheckedProperty, true);
         strength.SetCurrentValue(Slider.ValueProperty, 125d);
         settings.Save(file);
         Check(!slider.IsEnabled && animation.IsEnabled && strength.IsEnabled &&
             RenderingSettings.Load(file) is { HimawariCloudsEnableBit: false, HimawariPrecipitationEnableBit: true,
-                HimawariAnimationEnableBit: true, HimawariWeatherStrengthPercent: 125 }, "Independent weather display");
+                HimawariRealisticRainEnableBit: false, HimawariAnimationEnableBit: true, HimawariWeatherStrengthPercent: 125 },
+            "Legacy tint with animated rain persisted");
         weather.SetCurrentValue(CheckBox.IsCheckedProperty, false);
-        Check(!animation.IsEnabled && !strength.IsEnabled && animation.IsChecked == true, "Weather parent switch");
+        Check(!natural.IsEnabled && natural.IsChecked == false && !animation.IsEnabled && !strength.IsEnabled &&
+            animation.IsChecked == true, "Weather parent switch");
+        natural.SetCurrentValue(CheckBox.IsCheckedProperty, true);
         animation.SetCurrentValue(CheckBox.IsCheckedProperty, false);
         strength.SetCurrentValue(Slider.ValueProperty, 100d);
         slider.SetCurrentValue(Slider.ValueProperty, 65d);
-        Console.WriteLine("PASS independent cloud, precipitation, animation and strength settings");
+        Console.WriteLine("PASS independent cloud, precipitation, natural rain, animation and strength settings");
     }
 
     // Optional integration mode: the peer runs in a separate process and supplies

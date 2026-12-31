@@ -52,13 +52,14 @@ internal static partial class Program
         using var surface = new HwndSource(new HwndSourceParameters("WeatherLink",640,360){WindowStyle=0});
         using var renderer = new TileRenderer();
         SetupWeather(renderer,surface,local);
-        renderer.SetHimawariClouds(patch, .65f, true);
+        foreach (bool natural in new[] { false, true })
         foreach (var angle in new[]{0,30})
         {
+            renderer.SetHimawariClouds(patch, .65f, true, 1, natural);
             var a=WeatherFrame(renderer,angle,1);
             var b=WeatherFrame(renderer,angle,1.3);
             int changed=Different(a,b);
-            Console.WriteLine($"IPC + DX11 {angle} degrees, animation={renderer.IsAnimatingWeather}, moving pixels={changed}");
+            Console.WriteLine($"IPC + DX11 natural={natural} {angle} degrees, animation={renderer.IsAnimatingWeather}, moving pixels={changed}");
             if (angle==0) Check(changed>0 && renderer.IsAnimatingWeather,"No motion near the heaviest precipitation");
         }
     }
@@ -89,6 +90,149 @@ internal static partial class Program
         int different = 0;
         for (int i=0;i<a.Length;i++) if (a[i]!=b[i]) different++;
         return different;
+    }
+
+    private static void TestPuddleReflection()
+    {
+        const int n=TerrainExtent.Width, side=32;
+        using var window=new HwndSource(new HwndSourceParameters("Puddles",640,360){WindowStyle=0});
+        using var renderer=new TileRenderer();
+        renderer.Initialize(window.Handle,640,360);
+        renderer.SolarTime=new DateTimeOffset(2026,3,20,3,0,0,TimeSpan.Zero);
+        var view=new TerrainView(139.791,35.5514,15);
+        var mesh=TerrainMesh.Build(view,Enumerable.Repeat(5f,n*n).ToArray(),n,default);
+        var pixels=Enumerable.Repeat((byte)100,n*n*4).ToArray();
+        var settings=new Win_JapanMap.Settings.HanedaScenerySettings
+            { HanedaDetailEnableBit=true, HanedaPavementEnableBit=true, DoubleHeightEnableBit=false };
+        var airport=AirportAssets.Attach(mesh,settings,default);
+        var rain=new byte[side*side*4];
+        for(int i=0;i<rain.Length;i+=4) {
+            rain[i]=225;
+            rain[i+2]=rain[i+3]=128;
+        }
+        var patch=new HimawariClouds(139,35,140,36,side,side,[],DateTimeOffset.UnixEpoch,rain);
+        uint[] Frame(bool natural,float tilt=.15f)
+        {
+            renderer.SetHimawariClouds(patch,0,false,1,natural);
+            renderer.CaptureResolved(1.31f,tilt,155,1);
+            return renderer.VerifiedPixels.ToArray();
+        }
+        renderer.Upload(airport,pixels);
+        // Leave the same terminal visible, but exclude it from the mirror pass.
+        var unreflected=airport with { Scenery=airport.Scenery.Select(part=>part with
+            { ReflectInPuddles=false }).ToArray() };
+        foreach (int quality in new[]{0,200})
+        {
+            renderer.Style=new(){ Atmosphere=true,CacheBackground=true,MapQualityPercent=quality };
+            var legacy=Frame(false);
+            var high=Frame(true,1.4f);
+            var puddles=Frame(true);
+            Check(puddles.SequenceEqual(Frame(true)), "Unstable cached puddles");
+            renderer.Upload(unreflected,pixels);
+            int changed=Different(puddles,Frame(true));
+            Check(changed>50, $"Missing reflected airport buildings, quality {quality}, pixels {changed}");
+            Check(legacy.SequenceEqual(Frame(false)) && high.SequenceEqual(Frame(true,1.4f)),
+                "Puddle mirror affected the legacy or overhead view");
+            renderer.Upload(airport,pixels);
+            Check(puddles.SequenceEqual(Frame(true)), "Puddle layout changed on reload");
+            Console.WriteLine($"PASS apron reflections quality={quality}, reflected pixels={changed}, OFF and overhead unchanged");
+        }
+    }
+
+    private static void TestRealisticRain()
+    {
+        using var surface = new HwndSource(new HwndSourceParameters("Rain",640,360){WindowStyle=0});
+        using var renderer = new TileRenderer();
+        SetupWeather(renderer,surface,new TerrainView(139,36,13));
+        renderer.Style = new() { CacheBackground=true };
+        const int side=128;
+        static HimawariClouds Patch(byte rain, byte snow=0, byte wind=128)
+        {
+            var data = new byte[side*side*4];
+            for (int i=0;i<data.Length;i+=4)
+            {
+                data[i]=rain;
+                data[i+1]=snow;
+                data[i+2]=wind;
+                data[i+3]=128;
+            }
+            return new(138,35,140,37,side,side,[],DateTimeOffset.UnixEpoch,data);
+        }
+        uint[] Frame(float tilt=1.55f, float height=0, double seconds=1)
+        {
+            renderer.FocusHeight=height+10;
+            renderer.CaptureResolved(.12f,tilt,2400,1,seconds);
+            return renderer.VerifiedPixels.ToArray();
+        }
+        var storm = Patch(240);
+        var dry = Frame();
+        renderer.SetHimawariClouds(Patch(0),0,true,1,true);
+        Check(dry.SequenceEqual(Frame()) && !renderer.IsAnimatingWeather,"Dry land changed");
+        var snow = Patch(0,210);
+        renderer.SetHimawariClouds(snow,0);
+        var white = Frame();
+        renderer.SetHimawariClouds(snow,0,false,1,true);
+        Check(white.SequenceEqual(Frame()),"Snow changed with natural rain");
+        renderer.SetHimawariClouds(storm,0);
+        var legacy = Frame();
+        var uploads = renderer.HimawariTransfers;
+        renderer.SetHimawariClouds(storm,0,false,1,true);
+        var wet = Frame();
+        static double Mean(uint[] pixels) => pixels.Average(p=>((p&255)+((p>>8)&255)+((p>>16)&255))/3.0);
+        renderer.SetHimawariClouds(storm,0,false,.25f,true);
+        var light = Frame();
+        Check(Mean(wet)<Mean(light) && Mean(light)<Mean(dry) && Mean(dry)<Mean(legacy),"Rain intensity and surface tint");
+        renderer.SetHimawariClouds(storm,0);
+        Check(legacy.SequenceEqual(Frame()) && renderer.HimawariTransfers==uploads,"Legacy rain restoration or upload");
+
+        // At cruise altitude the downward view sees columns but no local particles.
+        renderer.SetHimawariClouds(storm,0,false,1,true);
+        var still = Frame(.38f,8000);
+        Check(still.SequenceEqual(Frame(.38f,8000,6)) && !renderer.IsAnimatingWeather,"Static sheets moved");
+        renderer.SetHimawariClouds(storm,0,true,1,true);
+        var moving = Frame(.38f,8000);
+        Check(renderer.IsAnimatingWeather && Different(moving,Frame(.38f,8000,6))>100,"Distant rain animation");
+        renderer.SetHimawariClouds(Patch(240,0,176),0,true,1,true);
+        Check(Different(moving,Frame(.38f,8000))>100,"Curtain wind");
+        var high = Frame(.38f,51000);
+        Check(!renderer.IsAnimatingWeather && high.SequenceEqual(Frame(.38f,51000,6)),"High altitude rain particles");
+        var deck = new byte[side*side*4];
+        for (int i=0;i<deck.Length;i+=4)
+        {
+            deck[i]=70; deck[i+1]=40; deck[i+2]=136; deck[i+3]=200;
+        }
+        renderer.SetHimawariClouds(storm with { Rgba=deck },.5f,true,1,true);
+        var cloudy = Frame(.38f,8000);
+        Check(Different(cloudy,moving)>0 && Different(cloudy,Frame(.38f,8000,6))>0,"Rain below cloud deck");
+        renderer.SetHimawariClouds(null,0);
+        Check(dry.SequenceEqual(Frame()),"Natural rain left residue");
+        // Use a single lamp over a black, zero-elevation surface. Exclude the
+        // terrain tint, sky, near drops and distant showers from the measurement.
+        const int n = TerrainExtent.Width;
+        var flat = TerrainMesh.Build(new(139,36,13),new float[n*n],n,default);
+        renderer.Upload(flat with { Lamps=[new(0,0,1,BitConverter.Int32BitsToSingle(0xff0a))], LampGround=[0] },
+            new byte[n*n*4]);
+        var local = Patch(255) with { West=138.999, East=139.001, North=36.001, South=35.999 };
+        foreach (int quality in new[]{0,200})
+        {
+            renderer.Style=new() { Night=true,ForceNight=true,TaxiwayLights=true,MapQualityPercent=quality };
+            renderer.FocusHeight=0;
+            int LitPixels(bool natural)
+            {
+                renderer.SetHimawariClouds(local,0,false,1,natural);
+                renderer.CaptureResolved(0,.1f,350,1);
+                var pixels=renderer.VerifiedPixels;
+                int count=0;
+                for (int y=181;y<208;y++)
+                for (int x=315;x<325;x++)
+                    if ((pixels[y*640+x]&0x00ffffff)!=0) count++;
+                return count;
+            }
+            int normal=LitPixels(false), reflected=LitPixels(true);
+            Check(reflected>normal && LitPixels(false)==normal,$"Wet taxiway light {quality}: {normal}/{reflected}");
+            Console.WriteLine($"PASS wet taxiway reflection {quality}: {normal}/{reflected}");
+        }
+        Console.WriteLine($"PASS natural rain, wind, cloud base, altitude, snow and legacy toggle; mean intensity {Mean(dry):F1}/{Mean(light):F1}/{Mean(wet):F1}");
     }
 
     private static void TestFallingWeather()

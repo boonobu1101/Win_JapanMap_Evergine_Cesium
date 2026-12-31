@@ -401,6 +401,7 @@ internal sealed partial class GeoPreview
             live.HimawariCloudsEnableBit=rendering.HimawariCloudsEnableBit;
             live.HimawariOpacityPercent=rendering.HimawariOpacityPercent;
             live.HimawariPrecipitationEnableBit=rendering.HimawariPrecipitationEnableBit;
+            live.HimawariRealisticRainEnableBit=rendering.HimawariRealisticRainEnableBit;
             live.HimawariAnimationEnableBit=rendering.HimawariAnimationEnableBit;
             live.HimawariWeatherStrengthPercent=rendering.HimawariWeatherStrengthPercent;
             UpdateCloudLayers();

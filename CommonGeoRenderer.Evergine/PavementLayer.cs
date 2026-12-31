@@ -107,6 +107,8 @@ internal sealed partial class TerrainPass
             dc.PSSetShaderResource(23,null!);
             dc.PSSetConstantBuffer(8,null!);
         }
+        apronRain=null;
+        ReleaseApronMirror();
         pavementFrame?.Dispose();
         pavementMask?.Dispose();
         pavementLines?.Dispose();
@@ -134,7 +136,8 @@ internal sealed partial class TerrainPass
         float StripeCoverage(float dist,float halfWidth,float w) {
             return smoothstep(-w,w,halfWidth-dist)-smoothstep(-w,w,-halfWidth-dist);
         }
-        float3 ApplyPavement(float3 photoColor,float2 local) {
+        float3 ApplyPavement(float3 photoColor,float2 local,out float4 pavement) {
+            pavement=0;
             float2 o=local-siteFrame.xy;
             float2 p=float2(dot(o,siteFrame.zw),dot(o,float2(-siteFrame.w,siteFrame.z)));
             float2 grid=(p-siteGrid.xy)*float2(1,-1)/16;
@@ -256,6 +259,10 @@ internal sealed partial class TerrainPass
             // With full coverage even the last rounding bit must be independent
             // of the photograph. Only the transition band needs interpolation.
             float covered=saturate(m.x*1.25);
+            // Exclude the grass infield. Reuse the filtered asphalt and slab
+            // texture so patchy water stays fixed to the ground during a pan.
+            float sheen=lerp(strip*16,panel*5,concrete);
+            pavement=float4(uv,footprint,covered*smoothstep(.025,.13,mat)*saturate(.89+sheen*close));
             return covered>=1 ? saturate(color) : lerp(photoColor,saturate(color),covered);
         }
         #endif

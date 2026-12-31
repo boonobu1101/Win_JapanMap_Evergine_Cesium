@@ -18,6 +18,7 @@ internal sealed partial class TerrainPass
     internal bool ApproachActive=>hasApproach && constants[5].W>0 && Style.Airport>0;
     private ID3D11ShaderResourceView? lampView,lampGroundView;
     private ID3D11VertexShader? lampVs;
+    private ID3D11SamplerState? wetLampSampler;
     private ID3D11Buffer? lampBatchOffset;
     private readonly record struct LampBatch(uint Offset,float Spread,float Dimming,uint TaxiwayEnabled);
     private readonly LampBatch[] lampOffsetData=new LampBatch[1];
@@ -26,6 +27,8 @@ internal sealed partial class TerrainPass
     private const string GroundShader=SurfaceCamera + """
         cbuffer LampBatch:register(b5){uint lampOffset; float taxiwaySpread,taxiwayDimming; uint taxiwayEnabled;}
         cbuffer MapQuality:register(b9){float4 mapQuality;}
+        Texture2D<float4> lampWeather:register(t35);
+        SamplerState weatherSampler:register(s0);
         Texture2D<uint4> lights:register(t7);
         Texture2D<float> ground:register(t17);
         Texture2D<float4> protection:register(t15);
@@ -34,7 +37,7 @@ internal sealed partial class TerrainPass
             0xf0d5a3,0xfff8ee,0xfff8ee,0xffce86,0xfff6e3,0xcee5ff};
         static const float diameter[23]={4500,17,17,12,12,22,22,15,18,18,16,14,27,60,22,22,32,22,16,17,5,8,6};
         static const float limit[23]={700,130,125,95,95,100,100,140,100,100,70,70,165,155,100,100,650,550,145,150,12,18,13};
-        struct V {float4 pos:SV_Position;float2 uv:TEXCOORD;float4 color:COLOR; float2 falloff:TEXCOORD1;};
+        struct V {float4 pos:SV_Position;float2 uv:TEXCOORD;float4 color:COLOR; float2 falloff:TEXCOORD1; nointerpolation float wet:TEXCOORD2;};
         V VS(uint id:SV_VertexID,uint instance:SV_InstanceID){
             instance+=lampOffset;
             uint4 data=lights.Load(int3(instance%1024,instance/1024,0));
@@ -84,6 +87,30 @@ internal sealed partial class TerrainPass
             }
             float extent=k==13?2.25:(halo>0?haloSize/max(.01,size):1);
             v.falloff=float2(extent*extent,k==13?.65:halo);
+            // Only nearby runway and taxiway lamps gain a downward reflection.
+            // Stretch the existing quad below the light, retaining its core,
+            // depth test, colour, beam direction and brightness settings.
+            [branch] if(weatherStyle.y>0 && range<5000 && ((k>=7 && k<=11) || k==18)) {
+                float2 gps=layers.zw+world.xy/float2(111320*cos(radians(layers.w)),111320);
+                float2 st=(gps-weatherBounds.xy)*weatherBounds.zw;
+                if(all(st>=0) && all(st<=1)) {
+                    float rain=saturate(lampWeather.SampleLevel(weatherSampler,st,0).r*weatherStyle.x);
+                    float incidence=(eye.z-world.z)/max(1,range);
+                    float grazing=smoothstep(0,.025,incidence)*(1-smoothstep(.25,.84,incidence));
+                    v.wet=smoothstep(0,.13,rain)*sqrt(rain)*grazing*(1-smoothstep(1000,5000,range));
+                    if(uv.y>0 && v.wet>0) {
+                        uv.y+=3*v.wet;
+                        // At grazing angles a constant-depth sprite would disappear
+                        // behind the pavement. Project its lower edge onto the local
+                        // horizontal plane. The projection offset carries the sign
+                        // for both forward and reverse depth.
+                        float3 axis=float3(vp[0][1],vp[1][1],vp[2][1]);
+                        float drop=uv.y*size*p.w*axis.z/(abs(settings.z)*dot(axis,axis));
+                        float offset=ProjectOrbit(eye.xyz).z;
+                        p.z+=offset*drop/max(.5,eye.z-world.z)*smoothstep(0,.18,v.wet);
+                    }
+                }
+            }
             p.xy+=uv*size*float2(1/effects.w,-1/abs(settings.z))*p.w*extent;
             p.z-=options.z*p.w*.000001;
             v.pos=p; v.uv=uv; v.color=float4(color,gain);
@@ -107,6 +134,12 @@ internal sealed partial class TerrainPass
                 halo*=(1-exp(-4.8*.86))/max(.01,1-exp(-4.8*.86*norm.y));
             float intensity=saturate(v.color.a*(.72*halo+.28*core));
             intensity+=(1-intensity)*saturate(v.color.a*v.falloff.y*exp(-2.8*r)*(1-smoothstep(.45,1,r)));
+            [branch] if(v.wet>0 && v.uv.y>0) {
+                float t=v.uv.y/(1+3*v.wet);
+                float streak=exp2(-16*v.uv.x*v.uv.x-3*t);
+                streak*=smoothstep(0,.38,v.uv.y)*(1-smoothstep(.72,1,t));
+                intensity+=(1-intensity)*saturate(.48*v.color.a*v.wet*streak);
+            }
             return float4(lerp(v.color.rgb,1,.24*core)*intensity,intensity);
         }
         """;
@@ -144,6 +177,13 @@ internal sealed partial class TerrainPass
         dc.VSSetShader(lampVs!);
         dc.PSSetShader(lampPs);
         dc.VSSetShaderResource(7,lampView);
+        bool wetLights=constants[18].Y>0 && weatherTexture!=null;
+        if(wetLights)
+        {
+            wetLampSampler??=Keep(device.CreateSamplerState(SamplerDescription.LinearClamp));
+            dc.VSSetSampler(0,wetLampSampler);
+            dc.VSSetShaderResource(35,weatherTexture!);
+        }
         lampBatchOffset??=Keep(device.CreateBuffer(lampOffsetData,BindFlags.ConstantBuffer));
         dc.VSSetConstantBuffer(5,lampBatchOffset);
         int batch=Style.BatchGroundLights?Math.Max(1,GroundCount):4096;
@@ -158,6 +198,7 @@ internal sealed partial class TerrainPass
             }
             dc.DrawInstanced(6,(uint)Math.Min(batch,GroundCount-offset),0,0);
         }
+        if(wetLights)dc.VSSetShaderResource(35,null!);
         dc.OMSetBlendState(null!);
         dc.OMSetDepthStencilState(null!,0);
     }

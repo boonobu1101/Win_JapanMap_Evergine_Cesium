@@ -15,10 +15,39 @@ internal sealed partial class TerrainPass
     private ID3D11SamplerState? fallSampler, streakSampler;
     private ID3D11ShaderResourceView? streaks;
     private DepthPair fallDepth;
-    private readonly Vector4[] fallCamera = new Vector4[HimawariGpu.FallConstantCount];
+    private readonly Vector4[] fallCamera = new Vector4[HimawariGpu.FallConstantCount + 1];
     private (int Left, int Top, int Right, int Bottom)? weatherProbe;
     private bool localPrecipitation;
-    private float fallOpacity;
+    private float fallOpacity, curtainOpacity;
+    private bool hasRain;
+    // Two local grids and two finer-sampled distant grids in rainColumn.
+    private const uint CurtainVertices = (2 * 13 * 13 + 2 * 25 * 25) * 6;
+
+    private bool PrepareWeather(Matrix4x4 matrix, Vector3 eye, float scale, float tilt, float distance)
+    {
+        AnimatingWeather = false;
+        constants[18].Y = constants[18].Z = 0;
+        if (appliedClouds is not { WeatherStrength: > 0 } layer) return false;
+        curtainOpacity = 0;
+        if (hasRain)
+        {
+            float height = TileRenderer.RadialHeight(eye);
+            constants[18].Y = 1;
+            constants[18].Z = FlightLighting.Smooth((height - 10000) / 40000);
+            // Edge-on columns are visible from cruise altitude. Fade them as the
+            // view becomes vertical or the regional map takes over.
+            curtainOpacity = (1 - constants[18].Z) * FlightLighting.Smooth((1.45f - tilt + LookUp) / .65f);
+        }
+        fallOpacity = layer.AnimateWeather ? TileRenderer.WeatherAnimationFactor(tilt, LookUp, distance, eye) : 0;
+        if (fallOpacity <= 0 && curtainOpacity <= 0) return false;
+        var patch = layer.Patch;
+        var origin = surface.View;
+        fallCamera[5] = HimawariGpu.WeatherUv(origin.Longitude, origin.Latitude, patch.West, patch.South, patch.East, patch.North);
+        if (fallOpacity > 0 && !HasLocalPrecipitation(eye)) fallOpacity = 0;
+        if (fallOpacity <= 0 && curtainOpacity <= 0) return false;
+        if (!layer.AnimateWeather) return true;
+        return AnimatingWeather = VisiblePrecipitation(matrix, eye, scale);
+    }
     private BackgroundPose? rainPose;
     private ID3D11Query? rainVisibility;
     private bool queryPending, measureRain;
@@ -29,7 +58,6 @@ internal sealed partial class TerrainPass
     // sleeping so the occasional gap between flakes doesn't stop a shower.
     private bool VisiblePrecipitation(Matrix4x4 matrix, Vector3 eye, float scale)
     {
-        if (!HasLocalPrecipitation(eye)) return false;
         var pose = new BackgroundPose(matrix, constants[16], scale);
         measureRain = false;
         if (rainPose != pose)
@@ -54,9 +82,7 @@ internal sealed partial class TerrainPass
     private bool HasLocalPrecipitation(Vector3 eye)
     {
         var patch = appliedClouds!.Patch;
-        var origin = surface.View;
-        var uv = HimawariGpu.WeatherUv(origin.Longitude, origin.Latitude, patch.West, patch.South, patch.East, patch.North);
-        fallCamera[5] = uv;
+        var uv = fallCamera[5];
         double u = uv.X, v = uv.Y, east = uv.Z, north = uv.W;
         double cx = (u + eye.X * east) * patch.Width, cy = (v + eye.Y * north) * patch.Height;
         const double radius = 18000;
@@ -76,13 +102,14 @@ internal sealed partial class TerrainPass
     }
 
     // One procedural draw, no particle list, texture readback or vertex upload.
-    // Draw after Save/RestoreBackground so a fixed map doesn't need re-shading.
+    // Cache static sheets with the terrain. Animated weather runs after cache restore.
     private void DrawPrecipitation(Matrix4x4 matrix, Vector3 eye, double seconds)
     {
         if (fallVs == null)
         {
-            fallPs = Keep(device.CreatePixelShader(Compiler.Compile(HimawariGpu.FallShader, "PS", "Precipitation", "ps_5_0").Span));
-            fallVs = Keep(device.CreateVertexShader(Compiler.Compile(HimawariGpu.FallShader, "VS", "Precipitation", "vs_5_0").Span));
+            string shader = $"#define JAPAN_CURTAIN_VERTICES {CurtainVertices}\n" + HimawariGpu.FallShader;
+            fallPs = Keep(device.CreatePixelShader(Compiler.Compile(shader, "PS", "Precipitation", "ps_5_0").Span));
+            fallVs = Keep(device.CreateVertexShader(Compiler.Compile(shader, "VS", "Precipitation", "vs_5_0").Span));
             fallUniforms = Keep(device.CreateBuffer(fallCamera, BindFlags.ConstantBuffer));
             fallSampler = Keep(device.CreateSamplerState(SamplerDescription.LinearClamp));
             // A fixed 8 KiB density field moves down the tilted rain sheets.
@@ -97,11 +124,15 @@ internal sealed partial class TerrainPass
             fallDepth = CreateReadDepth(DepthStencilDescription.DepthRead);
         }
 
-        HimawariGpu.WriteFallConstants(fallCamera, matrix, eye, seconds, fallCamera[5],
-            size, height, appliedClouds!.WeatherStrength * fallOpacity, constants[5].W);
+        var layer = appliedClouds!;
+        bool curtains = curtainOpacity > 0;
+        HimawariGpu.WriteFallConstants(fallCamera, matrix, eye, layer.AnimateWeather ? seconds : 0, fallCamera[5],
+            size, height, layer.WeatherStrength * fallOpacity, constants[5].W);
+        fallCamera[7] = new(layer.WeatherStrength * curtainOpacity, cloudTexture == null ? 0 : layer.Opacity, 0, 0);
         dc.UpdateSubresource(fallCamera, fallUniforms!);
         dc.VSSetConstantBuffer(11, fallUniforms!);
         dc.VSSetSampler(0, fallSampler!);
+        if (curtains) dc.VSSetShaderResource(33, cloudTexture!);
         dc.VSSetShaderResource(35, weatherTexture!);
         dc.PSSetShaderResource(36, streaks!);
         dc.PSSetSampler(4, streakSampler!);
@@ -109,19 +140,23 @@ internal sealed partial class TerrainPass
         dc.PSSetShader(fallPs);
         dc.OMSetDepthStencilState(SelectDepth(fallDepth), 0);
         dc.OMSetBlendState(fallBlend);
-        if (measureRain)
+        bool query = measureRain && layer.AnimateWeather;
+        if (query)
         {
             rainVisibility ??= Keep(device.CreateQuery(QueryType.Occlusion));
             dc.Begin(rainVisibility);
         }
-        dc.Draw(HimawariGpu.FallVertexCount, 0);
-        if (measureRain)
+        uint vertices = curtains ? CurtainVertices : 0;
+        if (fallOpacity > 0) vertices += HimawariGpu.FallVertexCount;
+        dc.Draw(vertices, 0);
+        if (query)
         {
             dc.End(rainVisibility!);
             queryPending = true;
         }
         dc.OMSetBlendState(null);
         dc.OMSetDepthStencilState(null, 0);
+        if (curtains) dc.VSSetShaderResource(33, null!);
         dc.VSSetShaderResource(35, null!);
         dc.PSSetShaderResource(36, null!);
     }

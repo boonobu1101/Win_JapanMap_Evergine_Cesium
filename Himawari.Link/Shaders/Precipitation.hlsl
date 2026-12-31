@@ -1,6 +1,9 @@
 cbuffer FallCamera : register(b11) {
     row_major float4x4 viewProjection;
     float4 cameraTime, mapUV, style;
+#ifdef JAPAN_CURTAIN_VERTICES
+    float4 rainStyle; // sheet strength, cloud opacity
+#endif
 }
 Texture2D<float4> rainSnowWind : register(t35);
 Texture2D<float> streaks : register(t36);
@@ -51,6 +54,9 @@ Vertex curtain(uint index, float2 corner) {
     float radius = distance / size;
     if (radius < .78 || radius > 4.4) return emptyVertex();
     float4 weather = weatherAt(center);
+#ifdef JAPAN_CURTAIN_VERTICES
+    if (rainStyle.x > 0) weather.r = 0; // snow still uses the original curtains
+#endif
     float wet = saturate(weather.r + weather.g);
     if (wet < .04) return emptyVertex();
     float snow = weather.g / max(.001,weather.r + weather.g);
@@ -70,9 +76,68 @@ Vertex curtain(uint index, float2 corner) {
     return o;
 }
 
+#ifdef JAPAN_CURTAIN_VERTICES
+Texture2D<float4> cloudDeck : register(t33);
+
+// Four overlapping distance bands. Only the vertices sample the weather grids.
+// The drops near the camera are a separate, altitude-limited part of this draw.
+Vertex rainColumn(uint index, float2 corner) {
+    // A narrow shower should not disappear between samples at 15-30 km.
+    bool distant = index >= 338;
+    uint band = distant ? 2+(index-338)/625 : index/169;
+    float size = band == 0 ? 520 : band == 1 ? 1750 : band == 2 ? 2800 : 8250;
+    int2 offset = distant ? int2((index-338)%25,((index-338)/25)%25)-12
+                          : int2(index%13,(index/13)%13)-6;
+    int2 cell = int2(floor(cameraTime.xy/size)) + offset;
+    uint seed = hash(asuint(cell.x) ^ hash(asuint(cell.y)) ^ (band+17));
+    float2 center = (cell + .28 + .44*float2(random(seed),random(seed+1)))*size;
+    float2 delta = center - cameraTime.xy;
+    float d = length(delta);
+    float radius = d/size * (distant ? .5 : 1);
+    if (radius <= 1 || radius >= 6) return emptyVertex();
+    float4 weather = weatherAt(center);
+    if (weather.r < .02) return emptyVertex();
+    float wet = saturate(weather.r * rainStyle.x);
+    float fade = smoothstep(1,1.9,radius)*(1-smoothstep(4,6,radius));
+    float2 across = float2(delta.y,-delta.x)/d;
+    float2 slope = weather.ba / max(26,length(weather.ba)*2.5);
+    float top = lerp(2600,1300,wet) * (.86+.28*random(seed+2));
+    if (rainStyle.y > 0) {
+        float2 uv = mapUV.xy + center*mapUV.zw;
+        float4 deck = cloudDeck.SampleLevel(linearClamp,uv,0);
+        // Same cloud top and depth encoding as Clouds.hlsl. Overlap the
+        // base slightly to avoid a gap when the top of the sheet feathers out.
+        float cover = smoothstep(.02,.28,deck.a);
+        float base = deck.r*20000 - max(420,deck.g*12000);
+        top = lerp(top,clamp(base*1.15+180,550,7000),cover);
+        fade *= 1 - saturate(rainStyle.y*deck.a*1.5)*smoothstep(top,top+1700,cameraTime.z);
+    }
+    float z = lerp(-top*.08,top,.5+.5*corner.y);
+    float2 xy = center + across*(corner.x*size*.83) - slope*z;
+    float curvature = dot(xy,xy)/12756274;
+    float time = cameraTime.w;
+    float pulse = .93 + .07*sin(time*.19634954 + random(seed+4)*6.2831853);
+    float alpha = fade * pulse * wet * (distant ? .062+.25*wet : .075+.20*wet);
+    Vertex o;
+    o.pos = mul(float4(xy,z-curvature,1),viewProjection);
+    o.local = corner;
+    // A negative snow fraction distinguishes rain sheets from legacy weather.
+    o.motion = float4(corner.x*.64 + random(seed+3), (z+time*9)/1024, -1, wet);
+    float3 veil = lerp(float3(.40,.49,.59),float3(.69,.74,.79),wet*wet);
+    o.color = float4(veil*(1-.76*style.w),alpha);
+    return o;
+}
+#endif
+
 Vertex VS(uint id : SV_VertexID) {
     uint i = id/6, c = id%6;
     float2 corner = float2(c == 1 || c == 4 || c == 5, c == 2 || c == 3 || c == 5) * 2 - 1;
+#ifdef JAPAN_CURTAIN_VERTICES
+    if (rainStyle.x > 0) {
+        if (i < JAPAN_CURTAIN_VERTICES/6) return rainColumn(i,corner);
+        i -= JAPAN_CURTAIN_VERTICES/6;
+    }
+#endif
     if (i < 243) return curtain(i,corner);
     i -= 243;
     uint group = i / 4096;
@@ -135,8 +200,14 @@ float4 PS(Vertex v) : SV_Target {
     float alpha;
     if (v.motion.w >= 0) {
         float streak = streaks.SampleLevel(wrapNoise,v.motion.xy,0);
-        float veil = 1 + (streak-.5)*lerp(.5,1.55,smoothstep(.2,.85,v.motion.w))*(1-.7*v.motion.z);
+        float veil = 1 + (streak-.5)*lerp(.5,1.55,smoothstep(.2,.85,v.motion.w))*(1-.7*max(0,v.motion.z));
         alpha = veil * (1-smoothstep(.08,1,abs(p.x))) * (1-smoothstep(.15,1,p.y));
+#ifdef JAPAN_CURTAIN_VERTICES
+        if (v.motion.z < 0) {
+            // Soften the intersection with sloping terrain and runways.
+            alpha *= smoothstep(-1,-.27,p.y);
+        }
+#endif
     } else {
         float streak = (1-abs(p.x))*(1-p.y*p.y);
         float flake = 1-smoothstep(.18,1,dot(p,p));

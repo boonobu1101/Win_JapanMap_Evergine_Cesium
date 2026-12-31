@@ -7,7 +7,7 @@ using Vortice.DXGI;
 
 namespace CommonGeoRenderer.Native;
 
-internal sealed record CloudLayer(HimawariClouds Patch, float Opacity, bool AnimateWeather, float WeatherStrength);
+internal sealed record CloudLayer(HimawariClouds Patch, float Opacity, bool AnimateWeather, float WeatherStrength, bool RealisticRain);
 
 public sealed partial class TileRenderer
 {
@@ -31,15 +31,19 @@ public sealed partial class TileRenderer
         if (tilt - lookUp >= 1.38f || distance >= 80000 || eye.Z >= upper) return 0;
         // Recover radial height from local tangent coordinates even with the
         // atmosphere disabled. Avoid subtracting two planet-sized floats.
+        return FlightLighting.Smooth((upper - RadialHeight(eye)) / (upper - lower));
+    }
+
+    internal static float RadialHeight(Vector3 eye)
+    {
         var relative = eye + new Vector3(0, 0, AtmosphereState.PlanetRadiusMetres);
-        float altitude = eye.Z + (eye.X * eye.X + eye.Y * eye.Y) / (relative.Length() + relative.Z);
-        return FlightLighting.Smooth((upper - altitude) / (upper - lower));
+        return eye.Z + (eye.X * eye.X + eye.Y * eye.Y) / (relative.Length() + relative.Z);
     }
 
     public bool IsAnimatingWeather => cloudLayer is { AnimateWeather: true } && terrain?.AnimatingWeather == true;
 
     public void SetHimawariClouds(HimawariClouds? clouds, float opacity,
-        bool animateWeather = false, float weatherStrength = 1)
+        bool animateWeather = false, float weatherStrength = 1, bool realisticRain = false)
     {
         if (clouds == null || opacity <= 0 && (clouds.Weather == null || weatherStrength <= 0))
         {
@@ -66,10 +70,12 @@ public sealed partial class TileRenderer
         opacity = Math.Clamp(opacity, 0, 1);
         weatherStrength = clouds.Weather == null ? 0 : Math.Clamp(weatherStrength, 0, 2);
         animateWeather &= weatherStrength > 0;
+        realisticRain &= weatherStrength > 0;
         var current = cloudLayer;
         if (ReferenceEquals(current?.Patch, clouds) && current.Opacity == opacity &&
-            current.AnimateWeather == animateWeather && current.WeatherStrength == weatherStrength) return;
-        cloudLayer = new(clouds, opacity, animateWeather, weatherStrength);
+            current.AnimateWeather == animateWeather && current.WeatherStrength == weatherStrength &&
+            current.RealisticRain == realisticRain) return;
+        cloudLayer = new(clouds, opacity, animateWeather, weatherStrength, realisticRain);
     }
 }
 
@@ -87,17 +93,17 @@ internal sealed partial class TerrainPass
     private ID3D11Buffer? cloudConstants;
     private readonly Vector4[] cloudCamera = new Vector4[HimawariGpu.CloudConstantCount + 2];
 
-    // A transparent field contributes neither extinction nor a coastline pass.
+    // Check rain and cloud coverage on upload, without scanning the grid per frame.
     // RGBA8 bytes are little-endian here; no CPU alpha plane or copy is required.
-    private static bool HasCloudAlpha(byte[] rgba)
+    private static bool HasChannel(byte[] rgba, uint mask)
     {
         var pixels = MemoryMarshal.Cast<byte, uint>(rgba);
-        var alpha = new Vector<uint>(0xff000000u);
+        var channel = new Vector<uint>(mask);
         int i = 0;
         for (; i <= pixels.Length - Vector<uint>.Count; i += Vector<uint>.Count)
-            if ((new Vector<uint>(pixels.Slice(i, Vector<uint>.Count)) & alpha) != Vector<uint>.Zero) return true;
+            if ((new Vector<uint>(pixels.Slice(i, Vector<uint>.Count)) & channel) != Vector<uint>.Zero) return true;
         for (; i < pixels.Length; i++)
-            if ((pixels[i] & 0xff000000u) != 0) return true;
+            if ((pixels[i] & mask) != 0) return true;
         return false;
     }
 
@@ -120,7 +126,7 @@ internal sealed partial class TerrainPass
             if (sameSize && pixels != null && before != null && pixels.Length <= 4 * 1024 * 1024 &&
                 before[before.Length/2] == pixels[pixels.Length/2] && pixels.AsSpan().SequenceEqual(before))
                 return false;
-            if (pixels == null || (clouds && !HasCloudAlpha(pixels)))
+            if (pixels == null || (clouds && !HasChannel(pixels,0xff000000u)))
             {
                 if (surface == null) return false;
                 surface.Dispose();
@@ -153,17 +159,25 @@ internal sealed partial class TerrainPass
             constants[17] = new((float)patch!.West, (float)patch.North,
                 (float)(1 / (patch.East - patch.West)), (float)(1 / (patch.South - patch.North)));
         constants[18].X = next?.WeatherStrength ?? 0;
-        if (weatherChanged || moved || appliedClouds?.AnimateWeather != next?.AnimateWeather)
+        bool modeChanged = appliedClouds?.RealisticRain != next?.RealisticRain;
+        if (weatherChanged || moved || modeChanged) apronRain=null;
+        if (weatherChanged || modeChanged)
+            hasRain = next?.RealisticRain == true && patch?.Weather is {} data && HasChannel(data,0xffu);
+        bool animationChanged = appliedClouds?.AnimateWeather != next?.AnimateWeather;
+        bool strengthChanged = appliedClouds?.WeatherStrength != next?.WeatherStrength;
+        bool opacityChanged = appliedClouds?.Opacity != next?.Opacity;
+        if (weatherChanged || moved || modeChanged || animationChanged || strengthChanged ||
+            (hasRain && (cloudChanged || opacityChanged)))
         {
             weatherProbe = null;
             rainPose = null;
         }
         if (next == null && !Style.CacheBackground) ReleaseBackground();
         cloudChanged |= distantCloudSurface != null && !ReferenceEquals(oldClouds?.Distant,newClouds?.Distant);
-        if (cloudChanged || ((cloudSurface != null || distantCloudSurface != null) && (moved || appliedClouds?.Opacity != next?.Opacity)))
+        if (cloudChanged || ((cloudSurface != null || distantCloudSurface != null) && (moved || opacityChanged)))
             dirtyAircraft = true;
-        if (cloudChanged || weatherChanged || moved || appliedClouds?.Opacity != next?.Opacity ||
-            appliedClouds?.WeatherStrength != next?.WeatherStrength)
+        if (modeChanged || cloudChanged || weatherChanged || moved || opacityChanged ||
+            strengthChanged || (hasRain && animationChanged))
             InvalidateBackground();
         appliedClouds = next;
     }

@@ -15,6 +15,7 @@ public record SceneryMesh(string Id,double Lon,double Lat,Vector4[] Vertices,uin
         : this with { Batches=TerrainPass.BuildingBatch.Capture(this, Vertices) };
     public bool SceneLocal {get;init;}
     public bool CastShadow {get;init;}
+    public bool ReflectInPuddles {get;init;}
 }
 public sealed partial class TileRenderer
 {
@@ -48,8 +49,14 @@ internal sealed partial class TerrainPass
             o.color=float3(c>>16,(c>>8)&255,c&255)/255.;
             float3 world=origin.xyz+a.xyz;
             world.z+=(settings.y-1)*(signVertex ? props.w : origin.w+(props.z<-.5?props.y:0));
-            o.p=ProjectOrbit(world);
+            #ifdef REFLECT_APRON
+            // Reflect about the local apron height, preserving the building's DEM anchor.
+            world.z-=2*a.z;
+            o.horizon=a.z;
+            #else
             o.horizon=HorizonMargin(world);
+            #endif
+            o.p=ProjectOrbit(world);
             return o;
         }
         // Port of the old ota-scenery.js facade shader. Geometry remains unchanged.
@@ -191,7 +198,7 @@ internal sealed partial class TerrainPass
         internal SceneryGroup[] Groups=[];
         internal BuildingBatch[]? Batches;
         internal Vector4 Offset;
-        internal bool CastShadow;
+        internal bool CastShadow, ReflectInPuddles;
         public void Dispose(){
             Vertices?.Dispose();Indices?.Dispose();Origin?.Dispose();
             foreach(var img in Images)img.Dispose();
@@ -239,6 +246,7 @@ internal sealed partial class TerrainPass
             }
             b.Batches ??= m.Batches;
             b.CastShadow=m.CastShadow;
+            b.ReflectInPuddles=m.ReflectInPuddles;
             if(m.SceneLocal){
                 dc.UpdateSubresource(new[]{Vector4.Zero},b.Origin);
                 continue;
@@ -253,16 +261,17 @@ internal sealed partial class TerrainPass
             dc.UpdateSubresource(offset,b.Origin);
         }
     }
-    private void DrawBuildings(bool shadow=false){
+    private void DrawBuildings(bool shadow=false, bool reflection=false){
         if(buildings.Count==0)return;
-        dc.VSSetShader(shadow?shadowVs!:buildingVs!);
+        dc.VSSetShader(shadow?shadowVs!:reflection?mirrorVs!:buildingVs!);
         dc.PSSetShader(shadow?shadowPs:buildingPs);
         // Shadow casters outside the camera can still affect the visible ground.
-        bool cull = Style.BuildingCulling && !shadow;
+        bool cull = Style.BuildingCulling && !shadow && !reflection;
         var view = cull ? new BuildingView(MemoryMarshal.Read<Matrix4x4>(
             MemoryMarshal.AsBytes(constants.AsSpan())), constants[4].Y, constants[16]) : default;
         foreach(var b in buildings.Values){
             if(shadow && !b.CastShadow)continue;
+            if(reflection && !b.ReflectInPuddles)continue;
             int index=0, first=0, count=0, texture=0;
             var batches = cull ? b.Batches : null;
             if (batches != null && !view.Next(batches,b.Offset,ref index,out first,out count,out texture)) continue;

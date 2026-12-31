@@ -86,6 +86,9 @@ internal static class AirportAssets
         if (detail) output.AddRange(HanedaTerminalDetail.Build(options,token,resident));
         if (near && options.HanedaPavementEnableBit)
         {
+            // Only airport buildings participate. Exclude the city and ground signs.
+            for (int i=0;i<output.Count;i++)
+                output[i]=output[i] with { ReflectInPuddles=true };
             mesh = mesh with { Pavement=HanedaAirfield.LoadPavement(token,cachedPavement) };
             output.Add(HanedaAirfield.BuildSigns(mesh,options,token));
         }

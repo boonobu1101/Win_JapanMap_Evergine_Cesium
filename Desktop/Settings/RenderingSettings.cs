@@ -9,12 +9,18 @@ internal sealed class RenderingSettings : ObservableObject
     private bool _himawariClouds;
     private int _himawariOpacity = 65;
     private bool _himawariWeather;
+    private bool _himawariRealisticRain = true;
     private bool _himawariAnimation;
     private int _himawariStrength = 100;
     public bool HimawariPrecipitationEnableBit
     {
         get => _himawariWeather;
         set => SetProperty(ref _himawariWeather, value);
+    }
+    public bool HimawariRealisticRainEnableBit
+    {
+        get => _himawariRealisticRain;
+        set => SetProperty(ref _himawariRealisticRain, value);
     }
     public bool HimawariAnimationEnableBit
     {

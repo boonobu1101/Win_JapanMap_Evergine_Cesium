@@ -219,14 +219,20 @@ public partial class SettingsWindow : Window
         }
         PercentRow("雲の不透明度", nameof(rendering.HimawariOpacityPercent), nameof(rendering.HimawariCloudsEnableBit), 1, 100);
         Heading("雨と雪（推定）");
-        Field(rendering, nameof(rendering.HimawariPrecipitationEnableBit), "地表に雨（水色）と雪（白）を重ねる");
-        var animate = new CheckBox { Content="地上付近で風に合わせて雨と雪を動かす", Margin=new Thickness(20,4,0,4) };
-        animate.SetBinding(CheckBox.IsCheckedProperty, new Binding(nameof(rendering.HimawariAnimationEnableBit)) { Source=rendering, Mode=BindingMode.TwoWay });
-        animate.SetBinding(IsEnabledProperty, new Binding(nameof(rendering.HimawariPrecipitationEnableBit)) { Source=rendering });
-        panel.Children.Add(animate);
+        Field(rendering, nameof(rendering.HimawariPrecipitationEnableBit), "地表に雨と雪を表示する");
+        void WeatherOption(string key, string label)
+        {
+            var box = new CheckBox { Content=label, Margin=new Thickness(20,4,0,4) };
+            box.SetBinding(CheckBox.IsCheckedProperty, new Binding(key) { Source=rendering, Mode=BindingMode.TwoWay });
+            box.SetBinding(IsEnabledProperty, new Binding(nameof(rendering.HimawariPrecipitationEnableBit)) { Source=rendering });
+            panel.Children.Add(box);
+        }
+        WeatherOption(nameof(rendering.HimawariRealisticRainEnableBit), "自然な雨の表現（オフで従来の水色表示）");
+        WeatherOption(nameof(rendering.HimawariAnimationEnableBit), "雨の幕と地上付近の雨・雪を動かす");
         PercentRow("雨雪の強さ", nameof(rendering.HimawariWeatherStrengthPercent), nameof(rendering.HimawariPrecipitationEnableBit), 10, 200);
         void Note(string text) => panel.Children.Add(new TextBlock { Style=cloudLabel, Text=text,
             TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,4,0,4) });
+        Note("「自然な雨の表現」では、雨の強さに応じて地面が暗くなり、雨の幕や空港の濡れた路面の反射が見えます。雪は白く表示します。");
         Note("同じPCの Win Hima Air で「地図アプリへ雲を配信」をオンにしてください。");
         Note("別PCを使う場合は、配信元で「上の参照先」を選びます。日別ZIPの保存先ではなく、frames と history のあるフォルダーを指定してください。");
         Note("受信済みでも雲が頭上にある場合は「操作 → 地上 2 m から見上げ（+30°）」で確認できます。");

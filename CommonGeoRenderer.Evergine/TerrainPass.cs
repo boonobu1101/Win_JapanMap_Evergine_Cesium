@@ -95,7 +95,7 @@ internal sealed partial class TerrainPass : IDisposable
         Texture2D<float4> middle : register(t10);
         Texture2D<float4> farMap : register(t11);
         Texture2D<float4> precipitation : register(t35);
-        """ + "\n" + CoastShader + "\n" + SeaShader + "\n" + Himawari.Link.HimawariGpu.SurfaceShader + "\n" + CoverageShader + PavementShader + """
+        """ + "\n" + CoastShader + "\n" + SeaShader + "\n" + Himawari.Link.HimawariGpu.SurfaceShader + "\n" + CoverageShader + PavementShader + "\n" + WetPavementShader + "\n" + """
         struct Vertex {float4 pos:SV_Position; float horizon:SV_CullDistance0; float2 uv:TEXCOORD0; float3 local:POSITION;
                        float2 lonlat:TEXCOORD1; float4 outer:TEXCOORD2; float2 regionalUv:TEXCOORD3; float metres:TEXCOORD4;};
         Vertex VS(uint id:SV_VertexID) {
@@ -145,7 +145,8 @@ internal sealed partial class TerrainPass : IDisposable
             float paved=0;
             #ifdef AIRFIELD
             float3 original=rgb;
-            rgb = ApplyPavement(rgb,v.local.xy);
+            float4 pavement;
+            rgb = ApplyPavement(rgb,v.local.xy,pavement);
             paved=any(original!=rgb) ? 1 : 0;
             #endif
             rgb = saturate(rgb*balance.rgb);
@@ -157,7 +158,9 @@ internal sealed partial class TerrainPass : IDisposable
             surface = JapanSea(surface,v.lonlat,v.metres,paved,rim,ocean)*illumination;
             // Use the unscaled DEM. The open sea and missing elevations are
             // stored as zero and must not turn into an uninterrupted snow field.
-            surface = HimawariSurface(surface,v.lonlat,v.metres,light,weatherBounds,weatherStyle.x,weatherTransmission);
+            float wetness;
+            surface = WeatherSurface(surface,v.lonlat,v.metres,light,weatherBounds,weatherStyle,
+                                     paved,sky.w,weatherTransmission,wetness);
             rim *= weatherTransmission;
             if(shadow.w>0){
                 float2 st=v.local.xy*shadow.z+.5;
@@ -201,6 +204,10 @@ internal sealed partial class TerrainPass : IDisposable
                 float3 regionalGlow=glow * lerp(.45,.85,distant);
                 surface += regionalGlow * sky.w * fade;
             }
+            #ifdef AIRFIELD
+            [branch] if (wetness>0 && pavement.w>0)
+                surface=WetPavement(surface,v.local,wetness,pavement);
+            #endif
             float3 delta = v.local - eye.xyz;
             [branch] if (atmosphereFactors.z>0 && ocean>0) surface=SolarSea(surface,delta,ocean);
             surface = lerp(surface, AtmosphereHaze(delta,sky.rgb), HazeAmount(delta));
@@ -393,15 +400,15 @@ internal sealed partial class TerrainPass : IDisposable
         PrepareShadow();
         constants[15].X=Fade;
         constants[15].Z=MapQualityEnabled ? -1 : 1; // sign of screen-space depth offsets
-        fallOpacity = appliedClouds is { AnimateWeather: true }
-            ? TileRenderer.WeatherAnimationFactor(tilt, LookUp, distance, eye) : 0;
-        AnimatingWeather = fallOpacity > 0 && VisiblePrecipitation(matrix, eye, scale);
+        bool drawWeather = PrepareWeather(matrix, eye, scale, tilt, distance);
+        constants[18].W = ApronMirrorStrength(eye, tilt-LookUp);
         dc.UpdateSubresource(constants, camera);
         BindAtmosphere(matrix,eye);
         bool cache = CanCacheBackground(matrix,scale,verify);
         if (!cache || !RestoreBackground())
         {
             if(shadowDirty && constants[12].W>0)RenderShadow();
+            if (constants[18].W>0) RenderApronMirror();
             dc.OMSetRenderTargets(target, depth);
             // At 2x, alpha 1 means no emissive scenery, including the sky.
             dc.ClearRenderTargetView(target, new Color4(constants[5].X,constants[5].Y,constants[5].Z,qualityPercent==200 ? 1 : 0));
@@ -415,6 +422,7 @@ internal sealed partial class TerrainPass : IDisposable
                 if (weatherTexture != null) dc.PSSetShaderResource(35, weatherTexture);
                 dc.DrawIndexed(grid.Count, grid.Offset, 0);
                 if (weatherTexture != null) dc.PSSetShaderResource(35, null!);
+                if (constants[18].W>0) dc.PSSetShaderResource(43,null!);
                 DrawSky();
             }
             finally { EndSkyScattering(); }
@@ -422,6 +430,7 @@ internal sealed partial class TerrainPass : IDisposable
             DrawBuildings();
             dc.OMSetDepthStencilState(null, 0);
             if (cloudTexture != null || distantCloudSurface != null) DrawClouds(eye, matrix, projection);
+            if (drawWeather && !AnimatingWeather) DrawPrecipitation(matrix, eye, seconds);
             if (cache) SaveBackground();
         }
         if (AnimatingWeather) DrawPrecipitation(matrix, eye, seconds);
