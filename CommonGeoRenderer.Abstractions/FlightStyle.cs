@@ -11,6 +11,20 @@ public interface ITrail
 public sealed record AircraftDecoration(string Label, Vector4 Colour, ITrail? History, ITrail? Pattern,
     Vector4 LightLayout, uint Phase, float Opacity, bool LabelOnly, int PrimaryRows = 1);
 public readonly record struct GlyphBitmap(byte[] Alpha, float Advance);
+// Independent horizontal and vertical fades in local east/north/up metres.
+public readonly record struct HazeDistances(float HorizontalStart, float HorizontalEnd, float VerticalStart, float VerticalEnd)
+{
+    public Vector4 ShaderRanges => new(HorizontalStart, VerticalStart, HorizontalEnd, VerticalEnd);
+
+    public float Transmission(Vector3 delta)
+    {
+        float horizontal = new Vector2(delta.X, delta.Y).Length();
+        float h = FlightLighting.Smooth((horizontal - HorizontalStart) / (HorizontalEnd - HorizontalStart));
+        float v = FlightLighting.Smooth((MathF.Abs(delta.Z) - VerticalStart) / (VerticalEnd - VerticalStart));
+        return 1 - MathF.Max(h, v);
+    }
+}
+
 public sealed record FlightStyle
 {
     public bool AircraftHeadlights {get;init;}
@@ -30,8 +44,7 @@ public sealed record FlightStyle
     public float GroundSize {get;init;}=1;
     public float FarPixels {get;init;}=19;
     public bool BatchGroundLights {get;init;}=true;
-    public float AircraftFadeStartMetres {get;init;}=50000;
-    public float AircraftFadeEndMetres {get;init;}=100000;
+    public HazeDistances Haze {get;init;} = new(23000,167000,210000,1500000);
     public bool BuildingWindows {get;init;}=true;
     public bool GroundShadows {get;init;}=true;
     public bool HighPrecisionModels {get;init;}=true;

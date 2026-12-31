@@ -366,9 +366,7 @@ internal sealed partial class TerrainPass
             }
             if (!valid || Outside(clipA, clipB)) continue;
             var cameraEye=new Vector3(constants[9].X,constants[9].Y,constants[9].Z);
-            float distance=Vector3.Distance(new Vector3(end.X,end.Y,end.Z),cameraEye);
-            float opacity=1-FlightLighting.Smooth((distance-Style.AircraftFadeStartMetres)/
-                Math.Max(1000,Style.AircraftFadeEndMetres-Style.AircraftFadeStartMetres));
+            float opacity=Style.Haze.Transmission(new Vector3(end.X,end.Y,end.Z) - cameraEye);
             if(opacity<=0)continue;
             var turn = AircraftSegment.Turn(a.TrackDegrees, b.TrackDegrees);
             bool changes = start != end || turn != 0;

@@ -34,27 +34,25 @@ internal sealed partial class TerrainPass
     private bool drawSky;
 
     internal const int AtmosphereRegister = 6;
-    internal const int AtmosphereVectorCount = 13;
+    internal const int AtmosphereVectorCount = 14;
     private readonly Vector4[] atmosphereConstants = new Vector4[AtmosphereVectorCount];
     private ID3D11Buffer? atmosphereBuffer;
     private (Matrix4x4 Matrix, Vector3 Eye)? atmosphereCamera;
     private (Vector3 Forward, Vector3 Right, Vector3 Up) atmosphereRay;
     private Vector4 localHorizon;
-    private float atmosphericHeight, atmosphericDensity, mieDensity, hazeRangeScale;
+    private float atmosphericHeight, atmosphericDensity, mieDensity;
     private float daylight, hazeIllumination, directExposure, refractionAtSeaLevel;
 
     private void BindAtmosphere(Matrix4x4 matrix, Vector3 eye)
     {
-        // Unbound D3D11 constant buffers read as zero. Keep the legacy lighting
-        // path and skip all atmosphere resources unless this feature is enabled.
         drawSky = Style.Atmosphere;
         if (!drawSky)
         {
-            if (atmosphereBuffer is not null)
-            {
-                dc.VSSetConstantBuffer(AtmosphereRegister, null!);
-                dc.PSSetConstantBuffer(AtmosphereRegister, null!);
-            }
+            // Distance fading remains active when solar scattering is disabled.
+            Span<Vector4> legacy = stackalloc Vector4[AtmosphereVectorCount];
+            legacy.Clear();
+            legacy[^1] = Style.Haze.ShaderRanges;
+            UploadAtmosphere(legacy);
             return;
         }
         if (atmosphereCamera != (matrix, eye))
@@ -77,7 +75,6 @@ internal sealed partial class TerrainPass
             atmosphericHeight = Math.Max(0, eye.Z + lateralCorrection);
             atmosphericDensity = MathF.Exp(-atmosphericHeight / AtmosphereState.RayleighScaleHeightMetres);
             mieDensity = MathF.Exp(-atmosphericHeight / AtmosphereState.MieScaleHeightMetres);
-            hazeRangeScale = float.Lerp(.23f, 1, MathF.Sqrt(atmosphericDensity));
             float horizonSine = -MathF.Sqrt(atmosphericHeight * (2 * radius + atmosphericHeight)) / (radius + atmosphericHeight);
             localHorizon = new(radialUp, horizonSine);
         }
@@ -104,8 +101,14 @@ internal sealed partial class TerrainPass
             new(atmosphereRay.Up, 1f / SceneWidth),
             new(1f / SceneHeight, skyBrightness, solarAtmosphere.SunAzimuthDegrees, 0),
             apparent,
-            new(mieDensity, hazeIllumination, hazeRangeScale, directExposure)
+            new(mieDensity, hazeIllumination, 0, directExposure),
+            Style.Haze.ShaderRanges
         };
+        UploadAtmosphere(next);
+    }
+
+    private void UploadAtmosphere(scoped ReadOnlySpan<Vector4> next)
+    {
         if (atmosphereBuffer is null)
         {
             next.CopyTo(atmosphereConstants);

@@ -180,8 +180,7 @@ internal sealed partial class TerrainPass
             float3 shaded=base*lerp(float3(1,1,1),float3(.055,.072,.105),sky.w)*tone.x;
             float3 ray=origin.xyz+v.local-eye.xyz;
             shaded=AtmosphereSurfaceLight(dot(n,ray)>0?-n:n,shaded);
-            float hazeRange=AtmosphereHazeDistance(ray,range,0);
-            return float4(lerp(shaded+radiance,AtmosphereHaze(ray,sky.rgb),smoothstep(22000,110000,hazeRange)*.72),1-filter);
+            return float4(lerp(shaded+radiance,AtmosphereHaze(ray,sky.rgb),HazeAmount(ray)),1-filter);
         }
     """;
     private sealed class Resident : IDisposable

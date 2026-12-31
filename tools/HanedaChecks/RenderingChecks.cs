@@ -102,23 +102,30 @@ internal static partial class Program
         var night = mesh with { RegionalLights = atlas };
         renderer.Aspect = 640f / 360;
         renderer.LookUp = 0;
-        uint[] Capture(float city)
+        var wideHaze = new HazeDistances(100000,1000000,210000,1500000);
+        uint[] Capture(float city, HazeDistances? haze = null)
         {
-            renderer.Style = new() { Night=true, ForceNight=true, City=city, Dimming=.5f, MapQualityPercent=200 };
+            renderer.Style = new() { Night=true, ForceNight=true, City=city, Dimming=.5f, MapQualityPercent=200, Haze=haze ?? wideHaze };
             renderer.CaptureResolved(-.30017f, .4099f, view.Distance, 1);
             return renderer.VerifiedPixels.ToArray();
         }
         renderer.Upload(night, black);
+        var nearHaze = new HazeDistances(23000,167000,210000,1500000);
+        var nearOn = Capture(1,nearHaze);
+        var nearOff = Capture(0,nearHaze);
         var on = Capture(1);
         var off = Capture(0);
         int Glow(int i) => (int)(on[i] & 255) - (int)(off[i] & 255);
-        int lit = 0, spikes = 0;
+        int lit = 0, spikes = 0, nearLit = 0;
         for (int y = 5; y < 85; y++)
         for (int i = y * 640 + 100; i < y * 640 + 540; i++)
         {
+            if ((int)(nearOn[i]&255) - (int)(nearOff[i]&255) >= 3) nearLit++;
             if (Glow(i) >= 3) lit++;
             if (Glow(i) - Math.Max(Glow(i-1), Glow(i+1)) >= 8) spikes++;
         }
+        Check(lit > nearLit, $"Wide haze did not restore distant lights: {nearLit} -> {lit}");
+        Console.WriteLine($"PASS wide haze thresholds, {nearLit} -> {lit} lit samples");
         Check(lit > 200 && spikes < 10, $"Regional lights lost or striped: {lit} lit, {spikes} spikes");
         renderer.Upload(mesh, black);
         Check(Capture(1).SequenceEqual(off), "Regional light bound after removal");
@@ -170,7 +177,43 @@ internal static partial class Program
         var panel = (StackPanel)((ScrollViewer)page.Content).Content;
         var flags = panel.Children.OfType<CheckBox>().ToDictionary(
             c => c.GetBindingExpression(CheckBox.IsCheckedProperty)!.ParentBinding.Path.Path);
-        var sliders = panel.Children.OfType<StackPanel>().SelectMany(row => row.Children.OfType<Slider>()).ToArray();
+        var controls = panel.Children.OfType<StackPanel>().SelectMany(row => row.Children.OfType<Slider>())
+            .ToDictionary(c => c.GetBindingExpression(Slider.ValueProperty)!.ParentBinding.Path.Path);
+        var sliders = controls.Where(p=>p.Key.StartsWith("Taxiway")).Select(p=>p.Value).ToArray();
+        var legacyPath = Path.Combine(directory,"legacy-haze.json");
+        File.WriteAllText(legacyPath, """{"HazeHorizontalScale":0.1,"HazeVerticalScale":0.1}""");
+        var oldApp = new Win_AirMap.Models.AppSettings { AircraftFadeStartKm=70, AircraftFadeEndKm=500 };
+        var migrated = RenderingSettings.Load(legacyPath,oldApp);
+        Check(migrated.Haze == new HazeDistances(700000,5000000,700000,5000000),"Legacy long distance migration");
+        migrated.HazeHorizontalEndKm = 6500;
+        migrated.Save(legacyPath);
+        Check(RenderingSettings.Load(legacyPath,oldApp).Haze == migrated.Haze, "Saved distances override legacy settings");
+        Console.WriteLine("PASS haze migration and reload");
+        void Slide(string key, double km) => controls[key].SetCurrentValue(Slider.ValueProperty, km);
+        Check(settings.Haze == new HazeDistances(23000,167000,210000,1500000), "Haze defaults");
+        var input = panel.Children.OfType<StackPanel>().SelectMany(row=>row.Children.OfType<TextBox>())
+            .Single(t=>t.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path.Path==nameof(settings.HazeHorizontalStartKm));
+        input.SetCurrentValue(TextBox.TextProperty, "42");
+        input.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+        Check(controls[nameof(settings.HazeHorizontalStartKm)].Value==42,"Distance entry updates slider");
+        Slide(nameof(settings.HazeHorizontalStartKm), 180);
+        Check(settings.HazeHorizontalEndKm == 181, "Live start crossing");
+        Slide(nameof(settings.HazeHorizontalEndKm), 100);
+        Check(settings.HazeHorizontalStartKm == 99, "Live end crossing");
+        Slide(nameof(settings.HazeHorizontalStartKm), 20);
+        Slide(nameof(settings.HazeVerticalStartKm), 300);
+        Slide(nameof(settings.HazeVerticalEndKm), 900);
+        var h = settings.Haze;
+        Check(h == new HazeDistances(20000,100000,300000,900000), "Live distance binding");
+        Check(h.Transmission(new(20000,0,0))==1 && h.Transmission(new(0,100000,0))==0 &&
+            Math.Abs(h.Transmission(new(0,0,-600000))-.5f)<.0001f &&
+            h.Transmission(new(12000,16000,300000))==1, "Directional haze thresholds");
+        Check(h.Transmission(new(48000,64000,-600000))==.15625f &&
+            h.Transmission(new(60000,0,750000))==.15625f &&
+            h.Transmission(new(60000,0,-600000))==.5f &&
+            h.Transmission(new(60000,0,-900000))==0, "Stronger axis wins without compounding");
+        Console.WriteLine("PASS diagonal haze: horizontal, vertical, tie and cutoff");
+        Console.WriteLine("PASS haze slider bindings, crossed ranges and directional distances");
         Check(flags.Count==9 && flags.Values.All(box=>box.IsChecked == false), "Rendering defaults");
         string path = Path.Combine(directory,"rendering.json");
         foreach (var (key,box) in flags)
@@ -188,6 +231,7 @@ internal static partial class Program
             foreach (bool airport in new[] {false,true})
             {
                 var style = GeoAircraftAdapter.Style(new(),new(),airport);
+                Check(style.Haze == h, "Shared haze settings");
                 foreach (string name in flags.Keys)
                 {
                     var mapped = typeof(FlightStyle).GetProperty(name[..^"EnableBit".Length])!;
@@ -276,6 +320,19 @@ internal static partial class Program
         }
         renderer.Style = new() { CacheBackground=true, BuildingCulling=true, Atmosphere=true };
         void Draw(float angle=.3f) => renderer.Draw(angle,.48f,2700,1,false,20,30,.8);
+        var originalStyle = renderer.Style;
+        foreach (bool atmosphere in new[]{true,false})
+        {
+            renderer.Style = originalStyle with { Atmosphere=atmosphere };
+            void VerifyHaze() => renderer.Draw(.3f,.48f,2700,1,true,20,30,.8);
+            VerifyHaze(); VerifyHaze(); VerifyHaze();
+            var clear = renderer.ColorSignature;
+            renderer.Style = renderer.Style with { Haze=new(0,1000,0,1000) };
+            VerifyHaze();
+            Check(renderer.ColorSignature != clear,"Haze slider did not invalidate the cached terrain");
+        }
+        Console.WriteLine("PASS haze changes on cached terrain with solar atmosphere ON and OFF");
+        renderer.Style = originalStyle;
         foreach (int quality in new[]{0,150,200,100})
         {
             renderer.Style=renderer.Style with { MapQualityPercent=quality };

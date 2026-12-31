@@ -133,8 +133,40 @@ public partial class SettingsWindow : Window
         Field(rendering, nameof(rendering.AircraftCabinLightsEnableBit), "夜間の客室窓・垂直尾翼の照明");
         Field(rendering, nameof(rendering.AircraftGearEnableBit), "着陸脚・タイヤ・エンジンファン");
         Field(rendering, nameof(rendering.AirlineLiveryEnableBit), "航空会社別の機体塗装");
+        Heading("かすみの距離（全画面共通・すぐに反映）");
+        var hazeLabel = (Style)FindResource("SettingLabel");
+        panel.Children.Add(new TextBlock { Style=hazeLabel, TextWrapping=TextWrapping.Wrap,
+            Text="地形・建物・航空機に適用します。開始と終了が重なると、もう一方の距離も動きます。" });
+        void HazeRow(string key, string label, int min, int max)
+        {
+            var row = new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(0,6,0,6) };
+            row.Children.Add(new TextBlock { Style=hazeLabel, Text=label, Width=190 });
+            var slider = new Slider { Width=280, Minimum=min, Maximum=max, SmallChange=1, LargeChange=10,
+                TickFrequency=1, IsSnapToTickEnabled=true, IsMoveToPointEnabled=true, ToolTip="左右キーで1 kmずつ調整" };
+            slider.SetBinding(Slider.ValueProperty, new Binding(key) { Source=rendering, Mode=BindingMode.TwoWay,
+                UpdateSourceTrigger=UpdateSourceTrigger.PropertyChanged });
+            row.Children.Add(slider);
+            var value = new TextBox { Width=72, Margin=new Thickness(6,0,4,0), TextAlignment=TextAlignment.Right,
+                ToolTip=$"{min}～{max} km（Enterで反映）" };
+            value.SetBinding(TextBox.TextProperty, new Binding(key) { Source=rendering, Mode=BindingMode.TwoWay,
+                UpdateSourceTrigger=UpdateSourceTrigger.LostFocus });
+            value.KeyDown += (_,e) => {
+                if (e.Key != System.Windows.Input.Key.Enter) return;
+                var binding = value.GetBindingExpression(TextBox.TextProperty)!;
+                binding.UpdateSource();
+                binding.UpdateTarget();
+                e.Handled = true;
+            };
+            row.Children.Add(value);
+            row.Children.Add(new TextBlock { Style=hazeLabel, Text="km", VerticalAlignment=VerticalAlignment.Center });
+            panel.Children.Add(row);
+        }
+        HazeRow(nameof(rendering.HazeHorizontalStartKm), "水平　かすみ始める距離", 0, RenderingSettings.DistanceLimit-1);
+        HazeRow(nameof(rendering.HazeHorizontalEndKm), "水平　消える距離", 1, RenderingSettings.DistanceLimit);
+        HazeRow(nameof(rendering.HazeVerticalStartKm), "垂直　かすみ始める距離", 0, RenderingSettings.DistanceLimit-1);
+        HazeRow(nameof(rendering.HazeVerticalEndKm), "垂直　消える距離", 1, RenderingSettings.DistanceLimit);
         Heading("空と誘導路");
-        Field(rendering, nameof(rendering.AtmosphereEnableBit), "太陽の位置に合わせて大気のかすみと空の色を変える");
+        Field(rendering, nameof(rendering.AtmosphereEnableBit), "大気散乱（太陽の位置に合わせてかすみと空の色を変える）");
         Field(rendering, nameof(rendering.TaxiwayLightsEnableBit), "青・緑の誘導路灯をほかの空港灯火と別に調整");
         void TaxiwaySlider(string key, string label, int min, int max)
         {
@@ -217,9 +249,7 @@ public partial class SettingsWindow : Window
             Field(settings,name+"GroundAircraftSize","地上の機体倍率（0.4～10）");
             Field(settings,name+"AircraftFarSizePixels","遠方の機体サイズ（8～120 px）");
         }
-        Heading("遠方の航空機・航空灯の減衰（全画面共通）");
-        Field(settings,"AircraftFadeStartKm","薄くなり始める距離（km）");
-        Field(settings,"AircraftFadeEndKm","完全に非表示になる距離（km）");
+        Heading("航空機の距離減衰は「描画・負荷」の「かすみの距離」で調整できます");
         Page("航空機表示");
         Heading("視点の自動切替");
         Field(settings,"ViewpointPlaybackSeconds","保存視点間の移動時間（秒）");

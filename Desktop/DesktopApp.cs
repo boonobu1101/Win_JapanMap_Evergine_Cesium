@@ -103,6 +103,7 @@ internal sealed partial class GeoPreview
     {
         Title="Win JapanMap   |   Evergine Cesium";
         vm=new MainViewModel(Dispatcher,DesktopApp.SettingsPath,false);
+        DesktopApp.Rendering=RenderingSettings.Load(DesktopApp.RenderingPath, vm.Settings);
         wide.InitBookmarks(vm.Settings.WideViewpoints);
         detail!.InitBookmarks(vm.Settings.WideViewpoints);
         airport!.InitBookmarks(vm.Settings.AirportViewpoints);
@@ -326,12 +327,25 @@ internal sealed partial class GeoPreview
         var lodPath=Path.Combine(DesktopApp.Root,"plateau-lod.json");
         var lod=PlateauLodSettings.Load(lodPath);
         lod.PropertyChanged+=(_,_)=>sceneryChanged=true;
-        var rendering = RenderingSettings.Load(DesktopApp.RenderingPath);
+        var rendering = RenderingSettings.Load(DesktopApp.RenderingPath, vm.Settings);
         bool renderingChanged = false;
         void MarkRenderingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
         {
             renderingChanged = true;
-            if (stopping || change.PropertyName?.StartsWith("Himawari",StringComparison.Ordinal)!=true) return;
+            if (stopping) return;
+            if (change.PropertyName?.StartsWith("Haze",StringComparison.Ordinal)==true)
+            {
+                var current=DesktopApp.Rendering;
+                current.HazeHorizontalEndKm=rendering.HazeHorizontalEndKm;
+                current.HazeHorizontalStartKm=rendering.HazeHorizontalStartKm;
+                current.HazeVerticalEndKm=rendering.HazeVerticalEndKm;
+                current.HazeVerticalStartKm=rendering.HazeVerticalStartKm;
+                wide.RefreshHaze();
+                detail?.RefreshHaze();
+                airport?.RefreshHaze();
+                return;
+            }
+            if (change.PropertyName?.StartsWith("Himawari",StringComparison.Ordinal)!=true) return;
             var live=DesktopApp.Rendering;
             live.HimawariCloudsEnableBit=rendering.HimawariCloudsEnableBit;
             live.HimawariOpacityPercent=rendering.HimawariOpacityPercent;

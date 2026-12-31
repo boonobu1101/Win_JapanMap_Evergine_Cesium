@@ -44,6 +44,48 @@ internal sealed class RenderingSettings : ObservableObject
     public bool AircraftGearEnableBit { get => _aircraftGear; set => SetProperty(ref _aircraftGear, value); }
     private bool _airlineLivery;
     public bool AirlineLiveryEnableBit { get => _airlineLivery; set => SetProperty(ref _airlineLivery, value); }
+    public const int DistanceLimit = 10000;
+    private int _hs = 23, _he = 167, _vs = 210, _ve = 1500;
+    public int HazeHorizontalStartKm
+    {
+        get => _hs;
+        set {
+            int km = Math.Clamp(value, 0, DistanceLimit - 1);
+            if (km >= _he) HazeHorizontalEndKm = km + 1;
+            SetProperty(ref _hs, km);
+        }
+    }
+    public int HazeHorizontalEndKm
+    {
+        get => _he;
+        set {
+            int km = Math.Clamp(value, 1, DistanceLimit);
+            if (km <= _hs) HazeHorizontalStartKm = km - 1;
+            SetProperty(ref _he, km);
+        }
+    }
+    public int HazeVerticalStartKm
+    {
+        get => _vs;
+        set {
+            int km = Math.Clamp(value, 0, DistanceLimit - 1);
+            if (km >= _ve) HazeVerticalEndKm = km + 1;
+            SetProperty(ref _vs, km);
+        }
+    }
+    public int HazeVerticalEndKm
+    {
+        get => _ve;
+        set {
+            int km = Math.Clamp(value, 1, DistanceLimit);
+            if (km <= _vs) HazeVerticalStartKm = km - 1;
+            SetProperty(ref _ve, km);
+        }
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CommonGeoRenderer.HazeDistances Haze => new(_hs*1000f, _he*1000f, _vs*1000f, _ve*1000f);
+
     private bool _atmosphere;
     public bool AtmosphereEnableBit { get => _atmosphere; set => SetProperty(ref _atmosphere, value); }
     private bool _taxiwayLights;
@@ -67,8 +109,24 @@ internal sealed class RenderingSettings : ObservableObject
         set => SetProperty(ref _taxiwayDimming, Math.Clamp(value, 0, 200));
     }
 
-    public static RenderingSettings Load(string path)
-        => File.Exists(path) ? JsonSerializer.Deserialize<RenderingSettings>(File.ReadAllText(path)) ?? new() : new();
+    public static RenderingSettings Load(string path, Win_AirMap.Models.AppSettings? app = null)
+    {
+        using var json = JsonDocument.Parse(File.Exists(path) ? File.ReadAllText(path) : "{}");
+        var root = json.RootElement;
+        var settings = root.Deserialize<RenderingSettings>() ?? new();
+        if (app != null && root.ValueKind == JsonValueKind.Object && !root.TryGetProperty(nameof(HazeHorizontalStartKm), out _))
+        {
+            double Scale(string name, double fallback) => root.TryGetProperty(name, out var v)
+                && v.TryGetDouble(out double n) && n is >= .1 and <= 10 ? n : fallback;
+            double h = Scale("HazeHorizontalScale", 3), v = Scale("HazeVerticalScale", 1d/3);
+            double end = app.AircraftFadeEndKm, start = Math.Min(app.AircraftFadeStartKm, end-1);
+            settings.HazeHorizontalEndKm = (int)Math.Round(end/h);
+            settings.HazeHorizontalStartKm = Math.Min(settings.HazeHorizontalEndKm-1,(int)Math.Round(start/h));
+            settings.HazeVerticalEndKm = (int)Math.Round(end/v);
+            settings.HazeVerticalStartKm = Math.Min(settings.HazeVerticalEndKm-1,(int)Math.Round(start/v));
+        }
+        return settings;
+    }
 
     public void Save(string path)
     {

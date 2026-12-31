@@ -17,7 +17,8 @@ internal sealed partial class TerrainPass
             float4 atmosphereScreenUp;   // ray basis, 1/target width
             float4 atmosphereFrame;      // 1/target height, sky brightness, azimuth, orthographic
             float4 atmosphereDisc;       // apparent sun direction, angular pixel size
-            float4 atmosphereFactors;    // Mie density, haze illumination, range scale, direct exposure
+            float4 atmosphereFactors;    // Mie density, haze illumination, reserved, direct exposure
+            float4 hazeRanges;           // horizontal/vertical starts (xy) and ends (zw) in metres
         }
 
         float3 AtmosphereSunDirection() { return atmosphereSun.xyz; }
@@ -60,10 +61,11 @@ internal sealed partial class TerrainPass
             return saturate(atmosphereHaze.rgb * tint * (atmosphereFrame.y * atmosphereFactors.y));
         }
 
-        float AtmosphereViewRange(float3 ray, float range, float geographicMpp) {
-            if (geographicMpp > 0) return range * length(ray.xy);
-            float vertical = abs(dot(ray, atmosphereUp.xyz));
-            return range * atmosphereFactors.z * lerp(1, .36, smoothstep(.10, .94, vertical));
+        // Match HazeDistances.Transmission for aircraft.
+        float HazeAmount(float3 delta) {
+            float2 distances = float2(length(delta.xy), abs(delta.z));
+            float2 haze = smoothstep(hazeRanges.xy, hazeRanges.zw, distances);
+            return max(haze.x, haze.y);
         }
 
         float3 AtmosphereHaze(float3 eyeToSurface, float3 legacySky) {
@@ -71,28 +73,5 @@ internal sealed partial class TerrainPass
             return AtmosphereHazeColor(eyeToSurface * rsqrt(max(dot(eyeToSurface, eyeToSurface), .01)));
         }
 
-        float AtmosphereHazeDistance(float3 eyeToSurface, float legacyDistance, float geographicMpp) {
-            if (atmosphereHaze.w == 0) return legacyDistance;
-            float squaredRange = max(.01, dot(eyeToSurface, eyeToSurface));
-            float inverseRange = rsqrt(squaredRange);
-            return AtmosphereViewRange(eyeToSurface * inverseRange, squaredRange * inverseRange, geographicMpp);
-        }
-
-        float3 AtmosphereTerrainHaze(float3 surface, float3 eyeToSurface, float2 legacyOffset,
-                float3 legacySky, float geographicMpp, float decay, float night) {
-            float3 hazeColor = legacySky;
-            float airDistance;
-            [branch] if (atmosphereHaze.w > 0) {
-                float squaredRange = max(.01, dot(eyeToSurface, eyeToSurface));
-                float inverseRange = rsqrt(squaredRange);
-                float3 ray = eyeToSurface * inverseRange;
-                airDistance = AtmosphereViewRange(ray, squaredRange * inverseRange, geographicMpp);
-                hazeColor = AtmosphereHazeColor(ray);
-            } else {
-                airDistance = length(legacyOffset);
-            }
-            float air = (1 - exp(-airDistance * decay)) * (1 - .78 * night);
-            return lerp(surface, hazeColor, air);
-        }
         """;
 }

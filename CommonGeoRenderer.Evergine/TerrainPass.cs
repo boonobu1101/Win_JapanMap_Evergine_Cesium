@@ -189,15 +189,13 @@ internal sealed partial class TerrainPass : IDisposable
                 float3 regionalGlow=glow * lerp(.45,.85,distant);
                 surface += regionalGlow * sky.w * fade;
             }
-            if (atmosphereForward.w == 0) {
-                float air = (1-exp(-length(v.local.xy)*.0000025))*(1-.78*sky.w);
-                surface = lerp(surface,sky.rgb,lerp(air,1,edgeBlend));
-            } else {
-                surface = AtmosphereTerrainHaze(surface, v.local - eye.xyz, v.local.xy, sky.rgb, 0, .0000025, sky.w);
-                if (edgeBlend>0) {
-                    float3 background = AtmosphereBackground(v.pos.xy, sky.rgb, AtmosphereRay(v.pos.xy));
-                    surface = lerp(surface,background,edgeBlend);
-                }
+            float3 delta = v.local - eye.xyz;
+            surface = lerp(surface, AtmosphereHaze(delta,sky.rgb), HazeAmount(delta));
+            if (edgeBlend>0) {
+                float3 background = sky.rgb;
+                if (atmosphereForward.w != 0)
+                    background = AtmosphereBackground(v.pos.xy, sky.rgb, AtmosphereRay(v.pos.xy));
+                surface = lerp(surface,background,edgeBlend);
             }
             return float4(surface, settings.z > 0 && edge >= .495 ? 254.0/255.0 : 1);
         }
