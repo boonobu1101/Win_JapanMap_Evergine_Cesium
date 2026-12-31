@@ -90,7 +90,7 @@ internal static partial class Program
             using var renderer = new TileRenderer();
             renderer.Initialize(window.Handle,640,360);
             renderer.Aspect = 640f/360;
-            renderer.Style = new FlightStyle { Atmosphere=true, Lights=true };
+            renderer.Style = new FlightStyle { Atmosphere=true, Lights=true, StarrySky=true };
             const int width = TerrainExtent.Width;
             var dem = new float[width*width];
             var map = Enumerable.Repeat((byte)100,width*width*4).ToArray();
@@ -206,7 +206,7 @@ internal static partial class Program
             Check(polls>0 && frames>0,$"No replayable airport traffic in {file}");
             Console.WriteLine($"PASS replay {Path.GetFileName(file)} polls={polls} updates={updates} snapshots={snapshots} aircraftRows={aircraft} " +
                 $"airportFrames={frames} aerialCloudChecks={airports.Count} uniqueAirports={airports.Distinct().Count()} " +
-                $"arrivalDepartureCandidates={targets} largeShots={largeShots} uniqueLarge={largeKeys.Count} cinematicKinds={kinds.Count} airportFilms={films.Count} airports={string.Join(",",airports)}");
+                $"starDraws={renderer.StarDraws} arrivalDepartureCandidates={targets} largeShots={largeShots} uniqueLarge={largeKeys.Count} cinematicKinds={kinds.Count} airportFilms={films.Count} airports={string.Join(",",airports)}");
         }
         finally { folder.Delete(recursive:true); }
     }

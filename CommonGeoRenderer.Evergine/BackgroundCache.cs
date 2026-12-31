@@ -18,6 +18,13 @@ internal sealed partial class TerrainPass
     private ID3D11Texture2D? cachedColor, cachedDepth;
     private ID3D11Texture2D SceneColor => supersampled?.Color ?? back;
     internal long BackgroundHits { get; private set; }
+    internal bool HasCachedDepth => cachedDepth != null;
+
+    // A sky/map-only view finishes with a colour resolve and screen overlays.
+    // Save depth/stencil only if later passes can use them. New traffic must
+    // rebuild a colour-only cache once before drawing any aircraft or shadows.
+    private bool NeedsCachedDepth => Motion.Segments.Count != 0 || places.Count != 0 ||
+        AnimatingWeather || (constants[5].W > 0 && GroundCount != 0);
 
     private void InvalidateBackground() => cachedStyle = null;
 
@@ -67,10 +74,11 @@ internal sealed partial class TerrainPass
 
     private bool RestoreBackground()
     {
-        if (cachedStyle != Style || cachedSolar != lastSolar || cachedBeaconPhase != BeaconPhase) return false;
+        if (cachedStyle != Style || cachedSolar != lastSolar || cachedBeaconPhase != BeaconPhase ||
+            (cachedDepth == null && NeedsCachedDepth)) return false;
         dc.OMSetRenderTargets(Array.Empty<ID3D11RenderTargetView>(), null);
         dc.CopyResource(SceneColor, cachedColor!);
-        dc.CopyResource(sceneDepthTexture, cachedDepth!);
+        if (NeedsCachedDepth) dc.CopyResource(sceneDepthTexture, cachedDepth!);
         dc.OMSetRenderTargets(target, depth);
         BackgroundHits++;
         return true;
@@ -82,7 +90,12 @@ internal sealed partial class TerrainPass
         {
             // Only used by CopyResource, without render or shader views.
             cachedColor ??= CreateCopy(SceneColor);
-            cachedDepth ??= CreateCopy(sceneDepthTexture);
+            if (NeedsCachedDepth) cachedDepth ??= CreateCopy(sceneDepthTexture);
+            else if (cachedDepth != null)
+            {
+                cachedDepth.Dispose();
+                cachedDepth = null;
+            }
         }
         catch (SharpGenException ex) when (ex.ResultCode.Code == unchecked((int)0x8007000E))
         {
@@ -94,7 +107,7 @@ internal sealed partial class TerrainPass
         }
         dc.OMSetRenderTargets(Array.Empty<ID3D11RenderTargetView>(), null);
         dc.CopyResource(cachedColor, SceneColor);
-        dc.CopyResource(cachedDepth, sceneDepthTexture);
+        if (cachedDepth != null) dc.CopyResource(cachedDepth, sceneDepthTexture);
         dc.OMSetRenderTargets(target, depth);
         cachedStyle = Style;
         cachedSolar = lastSolar;
@@ -113,4 +126,5 @@ internal sealed partial class TerrainPass
 public sealed partial class TileRenderer
 {
     internal long BackgroundHits => terrain?.BackgroundHits ?? 0;
+    internal bool HasCachedDepth => terrain?.HasCachedDepth == true;
 }

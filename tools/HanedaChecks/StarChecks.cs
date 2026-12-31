@@ -3,6 +3,8 @@ using System.Windows.Interop;
 using CommonGeoRenderer;
 using CommonGeoRenderer.Native;
 using Himawari.Link;
+using Win_AirMap.Models;
+using Win_JapanMap.Aircraft;
 
 internal static partial class Program
 {
@@ -66,6 +68,21 @@ internal static partial class Program
         Frame(8000,yaw);
         Check(renderer.BackgroundHits>hits && renderer.StarDraws==draws,"Stars reused in static background");
         Check(clear>normal && normal>100,"Star count affects night sky");
+        Check(!renderer.HasCachedDepth,"Sky-only cache does not allocate a depth copy");
+        var marker=new GeoAircraftAdapter().ConvertFrame([new RenderedAircraft
+        {
+            Key="test",Flight="ANA793",TypeCode="B763",Lon=139.78,Lat=35.55,AltitudeFt=1500
+        }],true,style).Single();
+        renderer.UpdateAircraft([marker]);
+        var firstTraffic=Frame(8000,yaw);
+        Check(renderer.HasCachedDepth && renderer.AircraftInstances>0,"First traffic frame restores depth caching");
+        renderer.UpdateAircraft([]);
+        Frame(8000,yaw);
+        renderer.UpdateAircraft([marker]);
+        hits=renderer.BackgroundHits;
+        Check(Count(firstTraffic,Frame(8000,yaw))==0 && renderer.BackgroundHits>hits &&
+            renderer.HasCachedDepth,"Traffic can return to the same cached scene");
+        renderer.UpdateAircraft([]);
         var deck=new HimawariClouds(118,19,156,50,1,1,[102,95,255,255],night);
         // Same view with just the eastern half of the sky obscured.
         const int side=128;
@@ -88,10 +105,35 @@ internal static partial class Program
         renderer.SetHimawariClouds(deck,.65f);
         int under=Count(Frame(-1,yaw),Frame(8000,yaw));
         var uploads=renderer.HimawariTransfers.Uploads;
+        int cloudDraws=renderer.CloudDraws;
         renderer.FocusHeight=16000;
         int above=Count(Frame(-1,yaw),Frame(8000,yaw));
         Console.WriteLine($"Star pixels at 640x360: 3500={normal}, 8000={clear}, below deck={under}, above deck={above}");
         Check(under<clear/4 && above>clear*.95 && uploads==renderer.HimawariTransfers.Uploads,"Clouds mask stars only below deck");
+        Check(renderer.CloudDraws==cloudDraws,"Entire view above deck skips cloud pass");
+        // A roll can bring a corner of the deck into view. A higher distant
+        // layer must prevent the optimisation even when the local one is low.
+        renderer.LookUp=.4f;
+        renderer.CameraRoll=.9f;
+        Frame(8000,0);
+        Check(renderer.CloudDraws>cloudDraws,"Banked horizon still draws clouds");
+        renderer.CameraRoll=0;
+        renderer.LookUp=.8f;
+        cloudDraws=renderer.CloudDraws;
+        var highDeck=deck with { West=110,East=160,Rgba=[241,24,255,255] };
+        renderer.SetHimawariClouds(deck with { Distant=highDeck },.65f);
+        Frame(8000,0);
+        Check(renderer.CloudDraws==cloudDraws+1,"Distant high clouds included in ceiling");
+        renderer.SetHimawariClouds(deck,.65f);
+        Frame(8000,0);
+        Check(renderer.CloudDraws==cloudDraws+1,"Dropping distant layer restores cloud culling");
+        var rgba=new byte[4*(Vector<byte>.Count+1)];
+        rgba[0]=229;
+        Check(TerrainPass.CloudCeiling(rgba)==0,"Transparent layer has no cloud coverage");
+        rgba[^1]=255;
+        Check(TerrainPass.CloudCeiling(rgba)>17960,"Filtering includes transparent texel heights");
+        rgba[^4]=255;
+        Check(TerrainPass.CloudCeiling(rgba)>20000,"Cloud ceiling includes the scalar tail");
         renderer.SetHimawariClouds(null,0);
         renderer.FocusHeight=100;
         renderer.LookUp=0;

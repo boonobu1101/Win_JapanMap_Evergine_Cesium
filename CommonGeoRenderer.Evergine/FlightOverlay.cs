@@ -115,10 +115,14 @@ internal sealed partial class TerrainPass
     private DepthPair readDepth;
     private ID3D11Texture2D? fontTexture;
     private readonly Dictionary<char,(int Index,float Advance)> glyphs = new();
-    private byte[]? fontData;
-    private bool fontDirty;
+    // Slots are assigned in order, so only the current 32-pixel row
+    // needs a CPU copy. The full atlas stays on the GPU.
+    private byte[]? glyphRow;
+    private int firstNewGlyph = -1;
     private readonly List<Vector4> occupied = [];
     private readonly Dictionary<string,int> previousSlots = new();
+    // Keep place and aircraft identities separate without allocating prefixed keys.
+    private readonly Dictionary<string,int> previousPlaceSlots = new();
     public int LabelCount { get; private set; }
     public int LightCount => lamps.Data.Count/5;
     public int TrailCount => tracks.Data.Count/5;
@@ -131,8 +135,16 @@ internal sealed partial class TerrainPass
         beams.Data.Clear();
         tracks.Data.Clear();
         occupied.Clear();
-        if (previousSlots.Count > 4096) previousSlots.Clear();
-        if (glyphs.Count > 900) glyphs.Clear();
+        if (previousSlots.Count + previousPlaceSlots.Count > 4096)
+        {
+            previousSlots.Clear();
+            previousPlaceSlots.Clear();
+        }
+        if (glyphs.Count > 900)
+        {
+            glyphs.Clear();
+            firstNewGlyph = -1;
+        }
     }
 
     private void EnsureOverlayPipeline()
@@ -149,20 +161,29 @@ internal sealed partial class TerrainPass
         }
     }
 
+    private void FlushGlyphs()
+    {
+        if (firstNewGlyph<0) return;
+        if (fontTexture == null)
+        {
+            fontTexture = Keep(device.CreateTexture2D(new Texture2DDescription(Format.R8_UNorm,
+                1024,1024,1,1,BindFlags.RenderTarget|BindFlags.ShaderResource)));
+            using var target = device.CreateRenderTargetView(fontTexture);
+            dc.ClearRenderTargetView(target,default);
+            dc.PSSetShaderResource(4,Keep(device.CreateShaderResourceView(fontTexture)));
+        }
+        int x=firstNewGlyph%32*32, y=firstNewGlyph/32*32;
+        int right=x+(glyphs.Count-firstNewGlyph)*32;
+        var region=new Vortice.Mathematics.Box(x,y,0,right,y+32,1);
+        dc.UpdateSubresource<byte>(glyphRow.AsSpan(x),fontTexture,0,1024,0,region);
+        firstNewGlyph=-1;
+    }
+
     private void UploadOverlays()
     {
         if (text.Data.Count + lamps.Data.Count + tracks.Data.Count + beams.Data.Count + GroundCount == 0) return;
         EnsureOverlayPipeline();
-        if (fontDirty && fontData != null)
-        {
-            if (fontTexture == null)
-            {
-                fontTexture = Keep(device.CreateTexture2D<byte>(fontData,Format.R8_UNorm,1024,1024,1,1));
-                dc.PSSetShaderResource(4,Keep(device.CreateShaderResourceView(fontTexture)));
-            }
-            else dc.UpdateSubresource(fontData,fontTexture,0,1024);
-            fontDirty = false;
-        }
+        FlushGlyphs();
         UploadList(tracks);
         UploadList(lamps);
         UploadList(beams);
@@ -201,7 +222,7 @@ internal sealed partial class TerrainPass
         dc.OMSetDepthStencilState(null!,0);
     }
 
-    private void AddLights(AircraftDecoration info, Vector4 start, Vector4 end, Vector4 angles, AircraftGeometry model, float beacon)
+    private void AddLights(AircraftDecoration info, Vector4 start, Vector4 end, Vector4 angles, AircraftGeometry model, float opacity, float beacon)
     {
         var length = model.Length;
         var layout = info.LightLayout;
@@ -213,9 +234,9 @@ internal sealed partial class TerrainPass
         if (detailedLights) wing += new Vector3(.002f,.003f,0);
         for (int side=-1;side<=1;side+=2)
         {
-            var nav = side == -1 ? new Vector4(1,.02f,.02f,info.Opacity) : new Vector4(.02f,1,.10f,info.Opacity);
+            var nav = side == -1 ? new Vector4(1,.02f,.02f,opacity) : new Vector4(.02f,1,.10f,opacity);
             lamps.Add(start with { W=2 },target,nav,new(side*wing.X,wing.Z,wing.Y,detailedLights?13:9),extra);
-            lamps.Add(start with { W=4+(1 << (int)(info.Phase%4)) },target,new(1,1,1,info.Opacity),
+            lamps.Add(start with { W=4+(1 << (int)(info.Phase%4)) },target,new(1,1,1,opacity),
                 new(side*wing.X,wing.Z-.006f,wing.Y,20),extra);
         }
         float beaconHeight = detailedLights ? 2.25f : 1.08f;

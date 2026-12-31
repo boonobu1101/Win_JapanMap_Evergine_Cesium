@@ -138,20 +138,28 @@ internal sealed partial class GeoPreview : Window
                 int revision = generation;
                 var start = GeoPane.Now;
                 bool needLocal=airport!.IsVisible;
+                bool needWide=wide.IsVisible || detail!.IsVisible;
+                if (!needWide && !needLocal) continue;
+                bool common=next.WideTypes == next.AirportTypes && next.Wide == next.Airport;
                 var pair = await Task.Run(() =>
                 {
-                    var poses = shared.ConvertFrame(next.Frame,next.WideTypes,next.Wide);
-                    var ground = !needLocal || next.WideTypes == next.AirportTypes && next.Wide == next.Airport
-                        ? poses : local.ConvertFrame(next.Frame,next.AirportTypes,next.Airport);
+                    var poses = needWide || common ? shared.ConvertFrame(next.Frame,next.WideTypes,next.Wide) : null;
+                    var ground = !needLocal || common ? poses : local.ConvertFrame(next.Frame,next.AirportTypes,next.Airport);
                     return (poses,ground);
                 });
                 if (closed) break;
                 if (revision != generation) continue;
+                // A tab change while converting needs a snapshot of the newly visible style.
+                if ((!needWide && (wide.IsVisible || detail!.IsVisible)) || (!needLocal && airport.IsVisible))
+                {
+                    pending ??= next;
+                    continue;
+                }
                 double now = GeoPane.Now;
                 int count = next.Frame.Count;
-                if(wide.IsVisible) wide.Accept(pair.poses,count,next.Wide,now);
-                if(detail!.IsVisible) detail.Accept(pair.poses,count,next.Wide,now);
-                if(airport!.IsVisible) airport.Accept(pair.ground,count,next.Airport,now);
+                if(wide.IsVisible) wide.Accept(pair.poses!,count,next.Wide,now);
+                if(detail!.IsVisible) detail.Accept(pair.poses!,count,next.Wide,now);
+                if(airport!.IsVisible) airport.Accept(pair.ground!,count,next.Airport,now);
                 if (firstBatch < 0 && count > 0) firstBatch = now;
                 if (checkMulti && count > 0 && now-firstBatch >= 8 && wide.Ready && detail.Ready && airport.Ready)
                 {

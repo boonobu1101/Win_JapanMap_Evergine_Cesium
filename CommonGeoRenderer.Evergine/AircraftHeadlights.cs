@@ -15,21 +15,21 @@ internal sealed partial class TerrainPass
     private ID3D11Buffer beamCamera = null!;
     private ID3D11BlendState beamBlend = null!;
 
-    private void AddForwardLights(AircraftPose pose, AircraftDecoration info, Vector4 start, Vector4 end, Vector4 angles, float beacon)
+    private void AddForwardLights(AircraftPose pose, AircraftDecoration info, Vector4 start, Vector4 end, Vector4 angles, float opacity, float beacon)
     {
         var model = pose.Model;
         var motion = new Vector4(angles.X, angles.Y, start.W * model.Length, end.W * model.Length);
         var target = end with { W = angles.Z };
         if (Style.Lights && model.WingLampRatio.HasValue)
         {
-            lamps.Add(start with { W = 2 }, target, new(1,.98f,.90f,info.Opacity),
+            lamps.Add(start with { W = 2 }, target, new(1,.98f,.90f,opacity),
                 new(0,-.479f,info.LightLayout.W*1.6f,8), motion);
         }
         if (pose.ForwardLight == AircraftForwardLight.Off) return;
 
         void Lens(Vector3 lens, bool landing)
         {
-            var color = landing ? new Vector4(1,.98f,.92f,info.Opacity) : new Vector4(1,.91f,.72f,info.Opacity);
+            var color = landing ? new Vector4(1,.98f,.92f,opacity) : new Vector4(1,.91f,.72f,opacity);
             lamps.Add(start with { W = 3.5f }, target, color,
                 new(lens.X,lens.Z,lens.Y,landing ? 44 : 35), motion);
             // High aircraft keep the directed glare, without painting anything on the ground.

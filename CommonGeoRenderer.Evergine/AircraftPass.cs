@@ -458,13 +458,18 @@ internal sealed partial class TerrainPass
                         float projectedLength = end.W*b.Model.Length*size/(1.15470054f*clipB.W);
                         gap = Math.Clamp(10 + .42f*projectedLength,14,height*.34f);
                     }
-                    AddLabel(b.Key,info,start,end,angles.Z,clipB,tracked ? 1f : fromAlpha,tracked ? 1f : toAlpha, gap:gap);
+                    AddLabel(new(b.Key,info.Label,info.Colour,info.PrimaryRows),start,end,angles.Z,clipB,
+                        tracked ? 1f : fromAlpha,tracked ? 1f : toAlpha, gap:gap);
                 }
                 if (info.LabelOnly) return;
-                float beacon=PoseOpacity(alpha*first.Beacon,alpha*last.Beacon);
-                info=info with {Opacity=PoseOpacity(alpha*first.Body,alpha*last.Body)};
-                if (opacity>0 && Style.Models && Style.Lights) AddLights(info,displayStart,end,angles,b.Model,beacon);
-                if (opacity>0 && Style.Models && Style.AircraftHeadlights) AddForwardLights(b,info,displayStart,end,angles,beacon);
+                if (opacity>0 && Style.Models && (Style.Lights || Style.AircraftHeadlights))
+                {
+                    // Tracked models override angles.W; their lamps still use the cloud transmission.
+                    float lamp=PoseOpacity(alpha*first.Body,alpha*last.Body);
+                    float beacon=PoseOpacity(alpha*first.Beacon,alpha*last.Beacon);
+                    if (Style.Lights) AddLights(info,displayStart,end,angles,b.Model,lamp,beacon);
+                    if (Style.AircraftHeadlights) AddForwardLights(b,info,displayStart,end,angles,lamp,beacon);
+                }
             }
             if (Style.Models)
             {

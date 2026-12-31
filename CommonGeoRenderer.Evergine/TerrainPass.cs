@@ -51,7 +51,7 @@ public sealed partial class TileRenderer
         }
     }
 
-    private int DrawCore(RenderFrame frame, bool readResolved = false)
+    private int DrawCore(in RenderFrame frame, bool readResolved = false)
     {
         if (terrain == null || chain == null) throw new InvalidOperationException();
         terrain.Motion = frame.Motion;

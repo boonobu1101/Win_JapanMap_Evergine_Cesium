@@ -22,7 +22,7 @@ public sealed partial class TileRenderer
     public System.Numerics.Vector3 CameraOffset { get; set; }
     public float CameraRoll { get; set; }
 
-    private sealed record RenderFrame(float Yaw, float Tilt, float Distance, float Scale,
+    private readonly record struct RenderFrame(float Yaw, float Tilt, float Distance, float Scale,
         bool Verify, int East, int North, double Seconds, float Aspect, float LookUp,
         float? FocusHeight, System.Numerics.Vector3 CameraOffset, float CameraRoll, float Fade, FlightStyle Style, DateTimeOffset SolarTime,
         IReadOnlyList<MapPlace> Places, AircraftMotion Motion, IReadOnlyList<ScreenOverlay> Overlays, string? LargeOrbitTargetKey, float LargeOrbitBaseDistance, bool AnimateSun, TrackedFlightEffects TrackingEffects);
@@ -64,7 +64,7 @@ public sealed partial class TileRenderer
             {
                 while (!stoppingWorker && pendingFrame == null) Monitor.Wait(frameGate);
                 if (stoppingWorker) return;
-                frame = pendingFrame!;
+                frame = pendingFrame.GetValueOrDefault();
                 version = pendingVersion;
                 pendingFrame = null;
             }

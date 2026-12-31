@@ -96,7 +96,7 @@ internal sealed partial class TerrainPass
             if(crowded)continue;
             int before=LabelCount;
             var state=new Vector4(position,0);
-            AddLabel("place:"+label.Name,new(label.Name,new(.90f,.96f,1,1),null,null,default,0,.9f,false),state,state,0,clip,.9f,.9f,geographic:true);
+            AddLabel(new(label.Name,label.Name,new(.90f,.96f,1,1)),state,state,0,clip,.9f,.9f,geographic:true);
             if(LabelCount==before)continue;
             placeAnchors.Add(anchor);
             placeNames.Add(label.Name);
@@ -113,8 +113,7 @@ internal sealed partial class TerrainPass
         float dx=-15*s,dy=-h*.5f;
         float x=size*.5f+anchor.X+dx,y=height*.5f-anchor.Y+dy;
         if(x<0||y<0||x+w>size||y+h>height)return false;
-        foreach(var box in occupied)
-            if(x<box.Z && x+w>box.X && y<box.W && y+h>box.Y)return false;
+        if(!ReserveLabel(x,y,x+w,y+h))return false;
         if (!ReferenceEquals(cityAtlas,icon.Atlas))
         {
             using var texture=device.CreateTexture2D(PhotoDescription(Format.B8G8R8A8_UNorm,
@@ -125,7 +124,6 @@ internal sealed partial class TerrainPass
             dc.GenerateMips(cityTexture);
             cityAtlas=icon.Atlas;
         }
-        occupied.Add(new(x,y,x+w,y+h));
         text.Add(new(position,1.5f),new(position,0),Vector4.One,new(dx,dy,w,h),icon.Uv);
         LabelCount++;
         return true;

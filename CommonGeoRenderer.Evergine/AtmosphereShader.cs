@@ -26,7 +26,7 @@ internal sealed partial class TerrainPass
         bool AtmosphereLightingEnabled() { return atmosphereAmbient.w > 0; }
 
         float3 AtmosphereSurfaceLight(float3 normal, float3 legacyLight) {
-            if (!AtmosphereLightingEnabled()) return legacyLight;
+            if (!AtmosphereLightingEnabled() || atmosphereSun.w <= -13) return legacyLight;
             float incidence = saturate(dot(normal, AtmosphereSunDirection()));
             float direct = .52 * incidence * atmosphereFactors.w;
             float3 ambient = lerp(float3(1, 1, 1), atmosphereAmbient.rgb, smoothstep(-13, -3, atmosphereSun.w));
@@ -105,8 +105,15 @@ internal sealed partial class TerrainPass
             return smoothstep(hazeRanges.x, hazeRanges.y, length(delta));
         }
 
+        // After twilight the directional and warm components are exactly zero.
+        bool DarkNight() { return atmosphereSun.w <= -16 && atmosphereFactors.z == 0; }
+        float3 NightHaze() {
+            return saturate(atmosphereHaze.rgb * float3(.88,.91,.97) * (atmosphereFrame.y * atmosphereFactors.y));
+        }
+
         float3 AtmosphereHaze(float3 eyeToSurface, float3 legacySky) {
             if (atmosphereHaze.w == 0) return legacySky;
+            [branch] if (DarkNight()) return NightHaze();
             float3 ray = eyeToSurface * rsqrt(max(dot(eyeToSurface, eyeToSurface), .01));
             return SolarSky(AtmosphereHazeColor(ray), ray);
         }

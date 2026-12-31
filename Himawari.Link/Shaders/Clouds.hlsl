@@ -72,6 +72,10 @@ float4 PS(Vertex v) : SV_Target {
     float factor = length(v.ray);
     float3 dir = v.ray / factor;
     float b = dot(eye.xyz, dir);
+#ifdef JAPAN_DISTANT_CLOUDS
+    // Observer is above every cloud in both textures, looking away from Earth.
+    if (distantInfo.w > 0 && b >= 0) return 0;
+#endif
     float inner = b*b - (dot(eye.xyz, eye.xyz) - R*R);
     float outer = inner + 21000 * (2*R + 21000);
     if (outer <= 0) return 0;

@@ -13,6 +13,7 @@ public sealed partial class TileRenderer
 {
     // The UI only publishes immutable data. The render thread owns D3D resources.
     private volatile CloudLayer? cloudLayer;
+    internal int CloudDraws => terrain?.CloudDraws ?? 0;
     internal (long Allocations, long Uploads, long Bytes) HimawariTransfers
     {
         get { lock (renderGate) return terrain?.HimawariTransfers ?? default; }
@@ -82,6 +83,35 @@ public sealed partial class TileRenderer
 internal sealed partial class TerrainPass
 {
     private CloudLayer? appliedClouds;
+    private int localTop, distantTop;
+    internal int CloudDraws { get; private set; }
+
+    // Conservative upper bound for filtered cloud tops, in metres. Include
+    // transparent texels too, since their R can enter a bilinear sample.
+    // Vector.Max reduces all four channels in one pass on observation changes.
+    internal static int CloudCeiling(ReadOnlySpan<byte> rgba)
+    {
+        var peak = Vector<byte>.Zero;
+        while (rgba.Length >= Vector<byte>.Count)
+        {
+            peak = Vector.Max(peak,new Vector<byte>(rgba));
+            rgba = rgba[Vector<byte>.Count..];
+        }
+        int top=0, alpha=0;
+        for (int i=0;i<Vector<byte>.Count;i+=4)
+        {
+            top=Math.Max(top,peak[i]);
+            alpha|=peak[i+3];
+        }
+        for (int i=0;i<rgba.Length;i+=4)
+        {
+            top=Math.Max(top,rgba[i]);
+            alpha|=rgba[i+3];
+        }
+        // An RGBA8 mip cannot exceed the maximum source code. Leave a
+        // code of headroom plus a margin for radial arithmetic at Earth scale.
+        return alpha==0 ? 0 : (top+1)*20000/255 + 128;
+    }
     private PhotoTexture? cloudSurface, distantCloudSurface, weatherSurface;
     private ID3D11ShaderResourceView? cloudTexture => cloudSurface?.View;
     private ID3D11ShaderResourceView? weatherTexture => weatherSurface?.View;
@@ -93,7 +123,7 @@ internal sealed partial class TerrainPass
     private ID3D11Buffer? cloudConstants;
     private readonly Vector4[] cloudCamera = new Vector4[HimawariGpu.CloudConstantCount + 2];
 
-    // Check rain and cloud coverage on upload, without scanning the grid per frame.
+    // Check rain on upload, without scanning the grid per frame.
     // RGBA8 bytes are little-endian here; no CPU alpha plane or copy is required.
     private static bool HasChannel(byte[] rgba, uint mask)
     {
@@ -114,7 +144,7 @@ internal sealed partial class TerrainPass
         var previous = appliedClouds?.Patch;
         static bool SameSize(HimawariClouds? a, HimawariClouds? b) =>
             a != null && b != null && a.Width == b.Width && a.Height == b.Height;
-        bool Upload(ref PhotoTexture? surface, HimawariClouds? old, HimawariClouds? image, bool clouds)
+        bool Upload(ref PhotoTexture? surface, HimawariClouds? old, HimawariClouds? image, bool clouds, bool distant=false)
         {
             bool sameSize = SameSize(old, image);
             var before = clouds ? old?.Rgba : old?.Weather;
@@ -126,7 +156,14 @@ internal sealed partial class TerrainPass
             if (sameSize && pixels != null && before != null && pixels.Length <= 4 * 1024 * 1024 &&
                 before[before.Length/2] == pixels[pixels.Length/2] && pixels.AsSpan().SequenceEqual(before))
                 return false;
-            if (pixels == null || (clouds && !HasChannel(pixels,0xff000000u)))
+            int ceiling = 0;
+            if (clouds)
+            {
+                if (pixels != null) ceiling = CloudCeiling(pixels);
+                if (distant) distantTop = ceiling;
+                else localTop = ceiling;
+            }
+            if (pixels == null || (clouds && ceiling == 0))
             {
                 if (surface == null) return false;
                 surface.Dispose();
@@ -150,7 +187,7 @@ internal sealed partial class TerrainPass
         var oldClouds = appliedClouds?.Opacity > 0 ? previous : null;
         var newClouds = next?.Opacity > 0 ? patch : null;
         bool cloudChanged = Upload(ref cloudSurface, oldClouds, newClouds, true);
-        cloudChanged |= Upload(ref distantCloudSurface, oldClouds?.Distant, newClouds?.Distant, true);
+        cloudChanged |= Upload(ref distantCloudSurface, oldClouds?.Distant, newClouds?.Distant, true, distant:true);
         bool weatherChanged = Upload(ref weatherSurface, appliedClouds?.WeatherStrength > 0 ? previous : null,
             next?.WeatherStrength > 0 ? patch : null, false);
         bool moved = !SameSize(previous, patch) || previous!.West != patch!.West || previous.East != patch.East ||
@@ -186,15 +223,6 @@ internal sealed partial class TerrainPass
     // central meridian and scale the polar axis so WGS84 becomes a sphere.
     private void DrawClouds(Vector3 eye, Matrix4x4 matrix, Matrix4x4 projection)
     {
-        if (cloudVs == null)
-        {
-            cloudPs = Keep(device.CreatePixelShader(Compiler.Compile(AtmosphereShader+"\n#define JAPAN_SOLAR_GLOW 1\n#define JAPAN_DISTANT_CLOUDS 1\n"+CoastShader+"\n"+HimawariGpu.CloudShader, "PS", "Himawari", "ps_5_0").Span));
-            cloudVs = Keep(device.CreateVertexShader(Compiler.Compile(HimawariGpu.CloudShader, "VS", "Himawari", "vs_5_0").Span));
-            var blend = BlendDescription.AlphaBlend;
-            blend.RenderTarget[0].RenderTargetWriteMask = ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue;
-            cloudBlend = Keep(device.CreateBlendState(blend));
-            cloudConstants = Keep(device.CreateBuffer(cloudCamera, BindFlags.ConstantBuffer));
-        }
         var patch = appliedClouds!.Patch;
         HimawariGpu.WriteCloudConstants(cloudCamera, matrix, projection, eye,
             surface.View.Longitude, surface.View.Latitude,
@@ -213,6 +241,27 @@ internal sealed partial class TerrainPass
             double density = Math.Max(distant.Width/(dx*cos),distant.Height/dy) * (180/Math.PI)/6378137;
             cloudCamera[8] = new((float)(density*cloudCamera[6].Z), cloudSurface == null ? 0 : 1, 0, 0);
         }
+        // Same scaled WGS84 ray basis as Clouds.hlsl. The four corner
+        // dot products bound every ray even with a rolled camera.
+        static Vector3 Xyz(Vector4 v) => new(v.X,v.Y,v.Z);
+        var origin=Xyz(cloudCamera[0]);
+        int ceiling=Math.Max(localTop,distantTop);
+        float radius=cloudCamera[5].W+ceiling;
+        bool above=origin.LengthSquared()>radius*radius;
+        if (above && Vector3.Dot(origin,Xyz(cloudCamera[1])) >
+            Math.Abs(Vector3.Dot(origin,Xyz(cloudCamera[2]))) + Math.Abs(Vector3.Dot(origin,Xyz(cloudCamera[3]))) + 8)
+            return;
+        cloudCamera[8].W=above ? 1 : 0;
+        if (cloudVs == null)
+        {
+            cloudPs = Keep(device.CreatePixelShader(Compiler.Compile(AtmosphereShader+"\n#define JAPAN_SOLAR_GLOW 1\n#define JAPAN_DISTANT_CLOUDS 1\n"+CoastShader+"\n"+HimawariGpu.CloudShader, "PS", "Himawari", "ps_5_0").Span));
+            cloudVs = Keep(device.CreateVertexShader(Compiler.Compile(HimawariGpu.CloudShader, "VS", "Himawari", "vs_5_0").Span));
+            var blend = BlendDescription.AlphaBlend;
+            blend.RenderTarget[0].RenderTargetWriteMask = ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue;
+            cloudBlend = Keep(device.CreateBlendState(blend));
+            cloudConstants = Keep(device.CreateBuffer(cloudCamera, BindFlags.ConstantBuffer));
+        }
+        CloudDraws++;
         dc.UpdateSubresource(cloudCamera, cloudConstants!);
         dc.OMSetRenderTargets(target, null);
         dc.OMSetBlendState(cloudBlend);

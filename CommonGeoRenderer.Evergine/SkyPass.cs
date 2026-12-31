@@ -23,6 +23,10 @@ internal sealed partial class TerrainPass
         float3 AtmosphereScattering(float3 ray) {
             float mu = max(0, dot(ray, atmosphereUp.xyz) - atmosphereUp.w);
             float horizon = 1 - smoothstep(0, .31, mu);
+            float3 deepBlue = float3(.024, .039, .089);
+            float haze = smoothstep(hazeRanges.x, hazeRanges.y, hazeRanges.z);
+            [branch] if (DarkNight())
+                return lerp(saturate(deepBlue * atmosphereFrame.y), NightHaze(), horizon * haze);
             float angular = dot(ray, AtmosphereSunDirection());
             float rayleighPhase = .75 * (1 + angular * angular);
             float rayleighPath = AtmospherePath(mu, 8000) * atmosphereOptics.z;
@@ -39,7 +43,6 @@ internal sealed partial class TerrainPass
             float3 day = blue + atmosphereDirect.rgb * min(.16, mie * .055);
             float twilight = atmosphereOptics.w;
             float direction = AtmosphereSunward(angular);
-            float3 deepBlue = float3(.024, .039, .089);
             float3 purple = float3(.27, .20, .47) * (.52 + .48 * rayleighPhase);
             float3 baseColor = lerp(deepBlue, purple, twilight);
             baseColor = lerp(baseColor, day, atmosphereDirect.w);
@@ -47,7 +50,6 @@ internal sealed partial class TerrainPass
             float3 amber = float3(1, .24, .075) * (.82 + .18 * atmosphereDirect.rgb);
             amber.g += .30 * smoothstep(0, 14, atmosphereSun.w);
             float3 sky = saturate(lerp(baseColor, amber, horizon * direction * warm * .90) * atmosphereFrame.y);
-            float haze = smoothstep(hazeRanges.x, hazeRanges.y, hazeRanges.z);
             return SolarSky(lerp(sky, AtmosphereHazeColor(ray), horizon * haze), ray);
         }
 

@@ -26,6 +26,7 @@ internal static partial class Program
         {
             if (args is ["--puddle-preview", var closeUp]) { ExportRainPreview(closeUp,true); return; }
             if (args is ["--rain-preview", var output]) { ExportRainPreview(output); return; }
+            if (args is ["--render-checks"]) { TestStars(); TestLabelLayout(); TestQueuedFrames(); return; }
             if (args is ["--stars"]) { TestStars(); return; }
             if (args is ["--cloud-horizon"]) { TestCloudHorizon(); return; }
             if (args is ["--replay-tour", var recording]) { TestReplayTour(recording); return; }
@@ -59,6 +60,8 @@ internal static partial class Program
             TestLayers();
             TestPreloadAsync().GetAwaiter().GetResult();
             TestAircraft();
+            TestLabelLayout();
+            TestQueuedFrames();
         }
         finally { folder.Delete(recursive: true); }
     }
