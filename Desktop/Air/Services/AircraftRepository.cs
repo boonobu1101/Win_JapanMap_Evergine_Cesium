@@ -1,4 +1,5 @@
 using Win_AirMap.Models;
+using JapanAircraftClassifier = Win_JapanMap.Aircraft.JapanAircraftClassifier;
 
 namespace Win_AirMap.Services;
 
@@ -181,7 +182,7 @@ public sealed class AircraftRepository
                 }
 
                 var nearestAirport = FindNearestAirport(display);
-                var effectiveIsGround = IsGroundDisplay(display, settings, nearestAirport);
+                var effectiveIsGround = state.IsAirportVehicle || IsGroundDisplay(display, settings, nearestAirport);
                 if (!settings.ShowGround && effectiveIsGround)
                 {
                     continue;
@@ -198,7 +199,7 @@ public sealed class AircraftRepository
                 }
 
                 if (preFilter != AircraftVisibilityPreFilterResult.ForceShow
-                    && settings.HideGroundTest
+                    && settings.HideGroundTest && !state.IsAirportVehicle
                     && effectiveIsGround
                     && IsGroundTestLikeFlight(flight, companyText))
                 {
@@ -222,7 +223,7 @@ public sealed class AircraftRepository
                     settings.AltitudeScale);
 
                 var trackDeg = display.TrackDeg ?? EstimateTrackDeg(state.Samples);
-                var patternKind = ClassifyTrajectoryKind(state, display, now);
+                var patternKind = state.IsAirportVehicle ? null : ClassifyTrajectoryKind(state, display, now);
                 var classification = ClassifyDisplayState(
                     state,
                     display,
@@ -268,8 +269,8 @@ public sealed class AircraftRepository
                     ? state.OriginAirportCode : classification.Match.Entry.Origin;
                 var destinationCode = string.IsNullOrWhiteSpace(classification.Match.Entry?.Destination)
                     ? state.DestinationAirportCode : classification.Match.Entry.Destination;
-                var metadata = string.IsNullOrWhiteSpace(originCode) || string.IsNullOrWhiteSpace(destinationCode)
-                    || string.IsNullOrWhiteSpace(state.TypeCode)
+                var metadata = !state.IsAirportVehicle && (string.IsNullOrWhiteSpace(originCode)
+                    || string.IsNullOrWhiteSpace(destinationCode) || string.IsNullOrWhiteSpace(state.TypeCode))
                     ? LabelMetadataLookup?.Invoke(displayFlight, originCode, destinationCode, now) : null;
                 originCode = string.IsNullOrWhiteSpace(originCode) ? metadata?.Origin ?? "" : originCode;
                 destinationCode = string.IsNullOrWhiteSpace(destinationCode) ? metadata?.Destination ?? "" : destinationCode;
@@ -337,6 +338,7 @@ public sealed class AircraftRepository
                     TypeCode = typeCode,
                     LabelMetadataSource = metadata?.Source ?? "",
                     Category = state.Category,
+                    SurfaceKind = state.SurfaceKind,
                     IsMilitary = state.IsMilitary,
                     CompanyText = companyText,
                     AirlineType = airlineType,
@@ -449,7 +451,9 @@ public sealed class AircraftRepository
 
         var hasFix = update.Lat is >= -90 and <= 90 && update.Lon is >= -180 and <= 180;
         var paths = _landingRunwayPaths;
-        var useRunwayCorrection = hasFix && settings.RunwayLandingCorrectionEnableBit && sourceName == "FR24"
+        state.SurfaceKind = JapanAircraftClassifier.SurfaceKind(state.Category, state.TypeCode,
+            state.Flight, state.Reg, key, update.IsGround ?? state.IsGround);
+        var useRunwayCorrection = !state.IsAirportVehicle && hasFix && settings.RunwayLandingCorrectionEnableBit && sourceName == "FR24"
             && update.Lat is { } runwayLat && update.Lon is { } runwayLon
             && (state.RunwayLanding is not null || paths.Any(path => path.IsNear(runwayLat, runwayLon)));
         if (useRunwayCorrection && positionTime < state.PositionTime) return;
@@ -465,10 +469,10 @@ public sealed class AircraftRepository
         else if (hasFix)
         {
             state.RunwayLanding = null;
-            landingCorrection = ApplyLandingAltitudeInterpolationNoLock(update, state, settings, positionTime);
+            if (!state.IsAirportVehicle) landingCorrection = ApplyLandingAltitudeInterpolationNoLock(update, state, settings, positionTime);
         }
         var effectiveAltitudeFt = runwayEstimate?.AltitudeFt ?? landingCorrection?.AltitudeFt ?? update.AltitudeFt;
-        var effectiveIsGround = runwayEstimate?.IsGround ?? landingCorrection?.IsGround ?? update.IsGround;
+        var effectiveIsGround = state.IsAirportVehicle ? true : runwayEstimate?.IsGround ?? landingCorrection?.IsGround ?? update.IsGround;
 
         // The radius belongs to providers requiring a radial query, not to
         // the FR24 feed or to accepted coordinates from any provider.
@@ -1336,6 +1340,14 @@ public sealed class AircraftRepository
         var previousState = state.DisplayState;
         var previousDistance = state.LastDisplayDistanceNm;
         var airportDistanceNm = nearestAirport?.DistanceNm ?? distanceNm;
+        if (state.IsAirportVehicle)
+        {
+            // Even a fast runway inspection is ground traffic, never a departure.
+            state.DisplayState = AircraftDisplayState.Ground;
+            state.LastDisplayDistanceNm = airportDistanceNm;
+            return new(state.DisplayState, ScheduleMatchResult.None, "", "", "",
+                AircraftDisplayColors.ColorFor(state.DisplayState), 1);
+        }
         var relativeAltitudeFt = nearestAirport?.RelativeAltitudeFt ?? display.AltitudeFt;
         bool transitioned = false;
         var end = display.SampleTime.AddMilliseconds(-100);

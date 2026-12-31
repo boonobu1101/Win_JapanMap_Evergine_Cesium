@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Win_AirMap.Models;
+using JapanAircraftClassifier = Win_JapanMap.Aircraft.JapanAircraftClassifier;
 
 namespace Win_AirMap.Services;
 
@@ -309,13 +310,17 @@ public sealed class DataPlaybackService
         var companyText = FirstNonBlank(GetString(element, "CompanyText"), BuildCompanyText(flight));
         var registration = GetString(element, "Reg");
         var typeCode = GetString(element, "TypeCode");
+        var category = GetString(element, "Category");
+        var surface = JapanAircraftClassifier.SurfaceKind(category, typeCode, flight, registration, icao, isGround);
+        var vehicle = surface == Win_JapanMap.Aircraft.AircraftObjectClassification.AirportVehicle;
+        if (vehicle) isGround = true;
         var preFilter = settings is null ? AircraftVisibilityPreFilterResult.Continue
             : AircraftVisibilityPreFilter.Evaluate(
                 new AircraftState { Key = key, ICAO = icao, Flight = flight, Reg = registration, TypeCode = typeCode },
                 flight, companyText, typeCode, icao, settings);
         if (preFilter == AircraftVisibilityPreFilterResult.Hide) return null;
         var airlineType = GetEnum(element, "AirlineType", AirlineClassifier.Classify(flight, companyText, isGround));
-        var displayState = GetEnum(element, "DisplayState", isGround ? AircraftDisplayState.Ground : AircraftDisplayState.UnknownAirborne);
+        var displayState = vehicle ? AircraftDisplayState.Ground : GetEnum(element, "DisplayState", isGround ? AircraftDisplayState.Ground : AircraftDisplayState.UnknownAirborne);
         var profile = AircraftMeshFactory.GetProfile(airlineType, isGround);
         var details = GetString(element, "DetailsText");
         var label = GetString(element, "Label");
@@ -336,7 +341,8 @@ public sealed class DataPlaybackService
             DivertedToAirportCode = GetString(element, "DivertedToAirportCode"),
             Reg = registration,
             TypeCode = typeCode,
-            Category = GetString(element, "Category"),
+            Category = category,
+            SurfaceKind = surface,
             IsMilitary = GetBool(element, "IsMilitary"),
             CompanyText = companyText,
             AirlineType = airlineType,

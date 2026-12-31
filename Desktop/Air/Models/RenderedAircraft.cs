@@ -14,6 +14,8 @@ public sealed class RenderedAircraft
     public string TypeCode { get; init; } = "";
     public string LabelMetadataSource { get; init; } = "";
     public string Category { get; init; } = "";
+    // Resolved at ingestion, before optional flight metadata is applied.
+    internal Win_JapanMap.Aircraft.AircraftObjectClassification? SurfaceKind { get; init; }
     public bool? IsMilitary { get; init; }
     public string CompanyText { get; init; } = "";
     public AirlineType AirlineType { get; init; } = AirlineType.Generic;

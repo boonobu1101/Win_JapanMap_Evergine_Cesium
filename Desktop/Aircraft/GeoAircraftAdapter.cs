@@ -15,6 +15,9 @@ internal sealed partial class GeoAircraftAdapter
     private readonly record struct ModelChoice(AircraftRenderingPresentation Presentation,
         bool SupportsDetails, bool GenericForDetails);
     private readonly Dictionary<Identity, ModelChoice> presentations = new();
+    private static readonly AircraftRenderingPresentation InspectionVehicle = new(AirlineType.Ground,
+        new("#ffcc12","#b8c2ca","#e32a15","#233745","#fff6d9","#ff8b12"),
+        "airport-vehicle", "airport-vehicle", false, false);
 
     private ModelChoice Resolve(RenderedAircraft a, bool byType)
     {
@@ -62,6 +65,7 @@ internal sealed partial class GeoAircraftAdapter
     private static AircraftGeometry Geometry(RenderedAircraft a, ModelChoice choice,
         FlightStyle? style, bool detail)
     {
+        if (ReferenceEquals(choice.Presentation,InspectionVehicle)) return AircraftMeshFactory.AirportVehicle.Model;
         bool high = style?.HighPrecisionModels ?? true;
         string shape = choice.Presentation.AircraftShapeKey;
         if (detail && style != null)
@@ -90,13 +94,19 @@ internal sealed partial class GeoAircraftAdapter
         for (int i = 0; i < frame.Count; i++)
         {
             var a = frame[i];
-            if (!double.IsFinite(a.Lat + a.Lon) || Math.Abs(a.Lat) > 85 || Math.Abs(a.Lon) > 180 ||
-                a.DisplayOpacity <= 0 || (!a.IsGround && a.AltitudeFt == null)) continue;
-            double feet = a.IsGround ? a.RunwaySurfaceAltitudeFt ?? a.AltitudeFt ?? 0 : a.AltitudeFt!.Value;
+            var surface = JapanAircraftClassifier.SurfaceKind(a);
+            bool vehicle = surface == AircraftObjectClassification.AirportVehicle;
+            bool ground = a.IsGround || vehicle;
+            if (surface == AircraftObjectClassification.GroundObject || (ground && style?.Ground == false) ||
+                !double.IsFinite(a.Lat + a.Lon) || Math.Abs(a.Lat) > 85 || Math.Abs(a.Lon) > 180 ||
+                a.DisplayOpacity <= 0 || (!ground && a.AltitudeFt == null)) continue;
+            double feet = ground ? a.RunwaySurfaceAltitudeFt ?? a.AltitudeFt ?? 0 : a.AltitudeFt!.Value;
             if (!double.IsFinite(feet)) continue;
-            var choice = Resolve(a, byType);
+            // A vehicle and parked aircraft may share the same blank type and
+            // registration. Keep vehicles out of the airliner fallback cache.
+            var choice = vehicle ? new ModelChoice(InspectionVehicle,false,false) : Resolve(a, byType);
             var p = choice.Presentation;
-            if ((p.IsHelicopterLabelOnly && style?.Labels != true) || (a.IsGround && style?.Ground == false)) continue;
+            if (p.IsHelicopterLabelOnly && style?.Labels != true) continue;
             bool detail = enabled && choice.SupportsDetails;
             var model = Geometry(a, choice, style, detail);
             var airline = p.AirlineType;
@@ -113,12 +123,14 @@ internal sealed partial class GeoAircraftAdapter
                     string.IsNullOrWhiteSpace(v.HorizontalTailColor) ? wing : Colour(v.HorizontalTailColor)];
             }
             poses[count++] = new(a.Key, a.Lon, a.Lat, feet * .3048,
-                a.TrackDeg is double track && double.IsFinite(track) ? track : 0, a.IsGround, model, palette)
+                a.TrackDeg is double track && double.IsFinite(track) ? track : 0, ground, model, palette)
             {
                 RunwayMetres = a.RunwaySurfaceAltitudeFt * .3048,
-                Taxiing = a.IsGround && a.GroundSpeedKt is >= 1,
+                Taxiing = ground && a.GroundSpeedKt is >= 1,
                 Livery = paint?.Livery,
-                ForwardLight = detail && style?.AircraftHeadlights == true ? ForwardLight(a) : AircraftForwardLight.Off,
+                ForwardLight = style?.AircraftHeadlights != true ? AircraftForwardLight.Off :
+                    detail ? ForwardLight(a) : vehicle && a.GroundSpeedKt is >= 1
+                        ? AircraftForwardLight.Taxi : AircraftForwardLight.Off,
                 Decoration = style == null ? null : Decorate(a,p,style)
             };
         }

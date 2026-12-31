@@ -532,12 +532,25 @@ internal sealed partial class TerrainPass
                 if (Style.Labels)
                 {
                     float gap = 14;
-                    if (tracked && Style.Models && !info.LabelOnly && clipB.W > 0)
+                    var labelStart = start;
+                    var labelEnd = end;
+                    var labelClip = clipB;
+                    if (Style.Models && b.Model.RoofBeaconRatio is { } roof && clipB.W > 0)
+                    {
+                        // Start the leader on the roof. From above, reserve room
+                        // for half the projected vehicle length as well.
+                        labelStart.Z += roof.Y * b.Model.Length * start.W;
+                        labelEnd.Z += roof.Y * b.Model.Length * end.W;
+                        labelClip = Vector4.Transform(labelEnd with { W=1 },matrix);
+                        float projected = end.W * b.Model.Length * Math.Max(size,height) / (1.15470054f * clipB.W);
+                        gap += Math.Min(.54f * projected * Math.Abs(matrix.M34), height*.34f);
+                    }
+                    else if (tracked && Style.Models && !info.LabelOnly && clipB.W > 0)
                     {
                         float projectedLength = end.W*b.Model.Length*size/(1.15470054f*clipB.W);
                         gap = Math.Clamp(10 + .42f*projectedLength,14,height*.34f);
                     }
-                    AddLabel(new(b.Key,info.Label,info.Colour,info.PrimaryRows),start,end,angles.Z,clipB,
+                    AddLabel(new(b.Key,info.Label,info.Colour,info.PrimaryRows),labelStart,labelEnd,angles.Z,labelClip,
                         tracked ? 1f : fromAlpha,tracked ? 1f : toAlpha, gap:gap);
                 }
                 if (info.LabelOnly) return;

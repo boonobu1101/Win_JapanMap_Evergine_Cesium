@@ -125,9 +125,26 @@ internal sealed partial class GeoAircraftAdapter
         return cached ?? value.ToString().Replace(" ", "");
     }
 
-    private Label LabelFor(RenderedAircraft a, bool readable, uint phase)
+    private Label LabelFor(RenderedAircraft a, bool readable, uint phase, bool vehicle)
     {
         long slot = (Environment.TickCount64 + phase*61)/1000;
+        if (vehicle)
+        {
+            // Many vehicles broadcast the identical TEST callsign. Keep the
+            // address visible instead of showing a row of indistinguishable cars.
+            var name = StripSource(a.Flight);
+            if (name.Length == 0 || name.StartsWith("TEST",StringComparison.OrdinalIgnoreCase)
+                || name is "GND" or "GRND" or "VEH" || name.AsSpan().Trim('@').IsEmpty)
+                name = StripSource(string.IsNullOrWhiteSpace(a.ICAO) ? a.Key : a.ICAO);
+            if (labels.TryGetValue(a.Key,out var previous) && previous.Slot == slot &&
+                previous.Source == "airport-vehicle" && previous.Identity == name && previous.Readable == readable)
+                return previous;
+            var speed = a.GroundSpeedKt is { } kt && double.IsFinite(kt) && kt >= 0 ? $"{kt:0}kt" : null;
+            var text = $"点検車 {name}" + (speed == null ? "" : "\n" + speed);
+            if (labels.Count>=4096) labels.Clear();
+            return labels[a.Key] = new(slot,"airport-vehicle",name,readable,text,1,null,speed);
+        }
+
         var raw = string.IsNullOrWhiteSpace(a.DetailsText) ? a.Label : a.DetailsText;
         var identity = !string.IsNullOrWhiteSpace(a.Flight) ? a.Flight : !string.IsNullOrWhiteSpace(a.ICAO) ? a.ICAO : a.Key;
         labels.TryGetValue(a.Key,out var old);
@@ -170,7 +187,7 @@ internal sealed partial class GeoAircraftAdapter
             a.IsGround ? "#ffc247" : a.VRateFtMin > 100 ? "#2ee66b" : "#38d6ff");
         uint phase = FlightLighting.Phase(a.Key);
         var layout = AircraftMeshFactory.GetAviationLightLayout(model.AircraftShapeKey);
-        var label = style.Labels ? LabelFor(a,style.Readable,phase) : null;
+        var label = style.Labels ? LabelFor(a,style.Readable,phase,ReferenceEquals(model,InspectionVehicle)) : null;
         bool scheduled = a.DisplayState is not (AircraftDisplayState.Ground or AircraftDisplayState.UnknownAirborne or AircraftDisplayState.FilteredOut);
         ITrail? Trail(IReadOnlyList<RenderedTrackPoint> points) => style.Trails && points.Count > 0
             ? new History(points,style,a.DisplayState,color,scheduled,a.VRateFtMin) : null;

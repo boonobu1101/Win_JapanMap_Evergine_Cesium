@@ -4,26 +4,56 @@ using Win_AirMap.Services;
 
 namespace Win_JapanMap.Aircraft;
 
-internal enum AircraftObjectClassification { Unknown, Airplane, Government, Military, GroundObject, OtherAircraft }
+internal enum AircraftObjectClassification { Unknown, Airplane, Government, Military, GroundObject, OtherAircraft, AirportVehicle }
 
 internal static class JapanAircraftClassifier
 {
-    private sealed record Identity(string Icao, string Classification, string[] Registrations);
+    private sealed record Identity(string Icao, string Classification, string[] Registrations, string[] Categories);
     private sealed record Catalog(Identity[] Identities);
     private static readonly Dictionary<string, Identity> HistoricalIdentities = LoadCatalog();
     // Only dedicated military types; civil/military dual-use business jets are
     // classified by identity instead of hiding every aircraft of the same type.
     private static readonly HashSet<string> MilitaryTypes = new(StringComparer.Ordinal)
     { "C130", "C30J", "C17", "C5M", "KC2", "K35R", "P1", "P8", "R135", "E767", "V22", "US2" };
+
+    // Keep airport vehicles in the ground traffic stream. Fixed transponders
+    // take precedence even if another feed has supplied a vehicle type.
+    internal static AircraftObjectClassification SurfaceKind(string? category, string? typeCode,
+        string? flight, string? registration, string? address, bool ground)
+    {
+        var cat = category?.Trim().ToUpperInvariant();
+        var type = AircraftVisibilityPreFilter.Normalize(typeCode);
+        if (cat is "C3" or "C4" or "C5" or "18" or "19" or "20" || type == "TWR" ||
+            string.Equals(registration?.Trim(), "TWR", StringComparison.OrdinalIgnoreCase))
+            return AircraftObjectClassification.GroundObject;
+        if (cat is "C1" or "C2" or "16" or "17" || type is "GRND" or "GND" or "VEH")
+            return AircraftObjectClassification.AirportVehicle;
+
+        // Missing codes occur between polls. Never reclassify an identified
+        // aircraft or a generic TEST callsign solely by its name.
+        if (!ground || type.Length != 0 || cat is not (null or "" or "A0" or "C0" or "0" or "1"))
+            return AircraftObjectClassification.Unknown;
+        var reg = AircraftVisibilityPreFilter.Normalize(registration);
+        if (reg is "GND" or "GRND" or "VEH") return AircraftObjectClassification.AirportVehicle;
+        if (reg.Length != 0) return AircraftObjectClassification.Unknown;
+        var id = address?.Trim() ?? "";
+        if (IsGroundVehicleFlight(AircraftVisibilityPreFilter.Normalize(flight)) ||
+            IsIcao(id) && HistoricalIdentities.TryGetValue(id, out var known) &&
+            known.Classification == "GroundObject" && known.Categories.Contains("C2"))
+            return AircraftObjectClassification.AirportVehicle;
+        return AircraftObjectClassification.Unknown;
+    }
+
+    internal static AircraftObjectClassification SurfaceKind(RenderedAircraft aircraft) =>
+        aircraft.SurfaceKind ?? SurfaceKind(aircraft.Category, aircraft.TypeCode, aircraft.Flight, aircraft.Reg,
+            string.IsNullOrWhiteSpace(aircraft.ICAO) ? aircraft.Key : aircraft.ICAO, aircraft.IsGround);
+
     internal static AircraftObjectClassification Classify(RenderedAircraft aircraft)
     {
+        var surface = SurfaceKind(aircraft);
+        if (surface != AircraftObjectClassification.Unknown) return surface;
         var category = aircraft.Category?.Trim().ToUpperInvariant() ?? "";
         var type = AircraftVisibilityPreFilter.Normalize(aircraft.TypeCode);
-        // ADS-B C1/C2 vehicles and C3-C5 obstacles; OpenSky uses numeric 16-20.
-        if (category is "C1" or "C2" or "C3" or "C4" or "C5" or "16" or "17" or "18" or "19" or "20"
-            || type is "GRND" or "GND" or "VEH" or "TWR")
-            return AircraftObjectClassification.GroundObject;
-
         var flight = AircraftVisibilityPreFilter.Normalize(aircraft.Flight);
         var reg = AircraftVisibilityPreFilter.Normalize(aircraft.Reg);
         if (IsGovernment(flight, reg)) return AircraftObjectClassification.Government;
@@ -40,8 +70,6 @@ internal static class JapanAircraftClassifier
             && (reg.Length == 0 || known.Registrations.Any(r => AircraftVisibilityPreFilter.Normalize(r) == reg)))
             return Enum.Parse<AircraftObjectClassification>(known.Classification);
 
-        if (aircraft.IsGround && type.Length == 0 && reg.Length == 0 && IsGroundVehicleFlight(flight))
-            return AircraftObjectClassification.GroundObject;
         if (category is "A7" or "8" or "B1" or "B2" or "B3" or "B4" or "B6" or "B7"
             or "9" or "10" or "11" or "12" or "14" or "15")
             return AircraftObjectClassification.OtherAircraft;
@@ -52,7 +80,8 @@ internal static class JapanAircraftClassifier
 
     internal static bool ShouldShow(RenderedAircraft aircraft)
         => Classify(aircraft) is AircraftObjectClassification.Airplane
-            or AircraftObjectClassification.Government or AircraftObjectClassification.Unknown;
+            or AircraftObjectClassification.Government or AircraftObjectClassification.Unknown
+            or AircraftObjectClassification.AirportVehicle;
 
     private static bool IsMilitaryFlight(string flight)
     {

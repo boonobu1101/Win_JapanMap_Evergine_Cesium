@@ -27,6 +27,7 @@ internal static partial class Program
             if (args is ["--puddle-preview", var closeUp]) { ExportRainPreview(closeUp,true); return; }
             if (args is ["--rain-preview", var output]) { ExportRainPreview(output); return; }
             if (args is ["--render-checks"]) { TestStars(); TestLabelLayout(); TestQueuedFrames(); return; }
+            if (args is ["--airport-vehicles"]) { TestAirportVehicles(folder.FullName); return; }
             if (args is ["--propellers"]) { TestPropellers(); return; }
             if (args is ["--stars"]) { TestStars(); return; }
             if (args is ["--cloud-horizon"]) { TestCloudHorizon(); return; }
@@ -50,6 +51,7 @@ internal static partial class Program
             TestCivilAircraft();
             TestCivilAircraftVisibility();
             TestPropellers();
+            TestAirportVehicles(folder.FullName);
             TestContrailSettings();
             TestTrackedFlightEffects();
             TestSolarPalette();

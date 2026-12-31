@@ -228,6 +228,12 @@ internal sealed partial class TerrainPass
         var layout = info.LightLayout;
         Vector4 extra = new(angles.X,angles.Y,start.W*length,end.W*length);
         var target = end with { W=angles.Z };
+        if (model.RoofBeaconRatio is { } roof)
+        {
+            lamps.Add(start with { W=4+(16 << (int)(info.Phase/4)) },target,new(1,.48f,.03f,beacon),
+                new(roof.X,roof.Z,roof.Y,13),extra);
+            return;
+        }
         bool detailedLights = Style.AircraftHeadlights && model.WingLampRatio.HasValue;
         // Geometry can change independently of the headlight option.
         var wing = model.WingLampRatio ?? new Vector3(layout.Y,layout.W*.12f,layout.X);

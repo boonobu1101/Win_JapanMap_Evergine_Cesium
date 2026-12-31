@@ -37,6 +37,8 @@ public sealed record AircraftGeometry(Vector4[] Triangles, float Length, float B
     // Starboard leading edge and nose-gear lens in the same coordinate system.
     public Vector3? LandingLampRatio { get; init; }
     public Vector3? TaxiLampRatio { get; init; }
+    // Airport vehicles have a single amber roof beacon in place of wing lights.
+    public Vector3? RoofBeaconRatio { get; init; }
     // Triangle-list offsets for cabin glazing only. The cockpit and intakes stay dark.
     public (int Start, int End, int Stride) CabinWindows { get; init; }
 }
