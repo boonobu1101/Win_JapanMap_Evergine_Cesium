@@ -25,7 +25,8 @@ internal sealed class HimawariLayer(HimawariCloudClient client, Action<HimawariC
         // horizon and orbit so ordinary movement needs no further transfers.
         if (view.Level <= 6) return new(118, 20, 155, 50, 1024, 832);
         int km = view.Level switch { 7 => 1100, 8 => 600, 9 => 320, _ => 150 };
-        int size = Math.Min(1024, km * 2);
+        // Resolve the 500 m visible product locally. Keep the same IPC and texture cap.
+        int size = Math.Min(1024, km * 4);
         double north = km / 111.32, east = north / Math.Cos(view.Latitude * Math.PI / 180);
         if (current is { } old && old.Width == size && old.Height == size &&
             Math.Abs(old.North - old.South - north * 2) < 1e-6 &&
@@ -108,7 +109,8 @@ internal sealed class HimawariLayer(HimawariCloudClient client, Action<HimawariC
         var previous = generation;
         try
         {
-            var result = await Task.Run(() => client.RequestAsync(region, previous, request.Token, requestWeather, omitClouds), request.Token);
+            var result = await Task.Run(() => client.RequestAsync(region, previous, request.Token, requestWeather,
+                omitClouds, enhanceVisible: !omitClouds), request.Token);
             if (request.IsCancellationRequested) return;
             nextPoll = now + 60_000;
             if (result.Status == "unchanged") return;

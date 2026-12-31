@@ -1,5 +1,5 @@
 cbuffer CloudCamera : register(b10) {
-    float4 eye, forward, right, up, bounds, parameters;
+    float4 eye, forward, right, up, bounds, parameters, meridian;
 }
 Texture2D<float4> field : register(t33);
 Texture2D<float> depth : register(t34);
@@ -16,6 +16,22 @@ Vertex VS(uint id : SV_VertexID) {
 
 float2 geographic(float3 p) {
     return bounds.xy + bounds.zw * float2(atan2(p.y, p.x), atan2(p.z * parameters.z, length(p.xy)));
+}
+
+// Same earth-fixed lattice as Win Hima Air. No screen-space noise or temporal jitter.
+float4 lattice(float4 q) {
+    uint4 a = asuint((int4)q);
+    a = (a ^ (a >> 16)) * 0x7feb352d;
+    a = (a ^ (a >> 15)) * 0x846ca68b;
+    return float4(a ^ (a >> 16)) * (1.0 / 4294967296.0);
+}
+float cloudNoise(float3 p) {
+    float3 a = floor(p), f = frac(p);
+    f = f*f*(3-2*f);
+    float4 q = dot(a,float3(1,113,157)) + float4(0,1,113,114);
+    float4 v = lerp(lattice(q),lattice(q+157),f.z);
+    float2 x = lerp(v.xz,v.yw,f.x);
+    return lerp(x.x,x.y,f.y)-.5;
 }
 
 float4 PS(Vertex v) : SV_Target {
@@ -41,10 +57,23 @@ float4 PS(Vertex v) : SV_Target {
     float3 p = eye.xyz + start * dir;
     float2 a = geographic(p), c = geographic(p + dir * span);
     float2 bend = 4 * (geographic(p + dir * (.5 * span)) - .5 * (a+c));
-    float footprint = max(1, parameters.y * (start + .5*span) / factor);
-    float lod = log2(footprint);
+    // Project the satellite direction into the local east/north basis once per ray.
+    // The source UVs are apparent satellite positions, not surface coordinates.
+    float3 midRay = p + dir * (.5 * span);
+    float3 n = normalize(midRay * float3(1,1,parameters.z));
+    float3 east = normalize(float3(-n.y,n.x,0));
+    float3 north = cross(n,east);
+    float2 sat = float2(dot(float2(-.7738402,.6333818),meridian.xy),
+                        dot(float2(.6333818,.7738402),meridian.xy));
+    float2 metresToUv = bounds.zw / (R * float2(max(.25,length(n.xy)),1));
+    float2 parallax = -metresToUv * float2(dot(east.xy,sat),dot(north.xy,sat))
+                       / max(.25,dot(n.xy,sat)-.1511);
+    float pixelMetres = meridian.z * (start + .5*span) / factor;
+    float lod = max(0,log2(max(1,parameters.y * (start + .5*span) / factor))-.38);
+    float2 sunUv = metresToUv * float2(-.74,.42) * max(1250,pixelMetres*1.75);
+    float detailFade = 1-smoothstep(350,2200,pixelMetres);
     float grazing = 1 - smoothstep(.12,.75,abs(b + start) / R);
-    float steps = 8 + 12 * grazing;
+    float steps = 16 + 16 * grazing;
     float4 sum = 0;
     float previous = 0;
     [loop] for (int i = 0; i < steps; ++i) {
@@ -56,27 +85,58 @@ float4 PS(Vertex v) : SV_Target {
         float t = .5 * (previous + next);
         float dr = span * (next - previous);
         previous = next;
-        float2 uv = lerp(a,c,t) + bend * (t*(1-t));
+        float3 pointOnRay = p + dir * (t*span);
+        float h = length(pointOnRay) - R;
+        float2 uv = lerp(a,c,t) + bend * (t*(1-t)) + parallax * max(0,h);
         float margin = .5 - max(abs(uv.x-.5), abs(uv.y-.5));
         if (margin <= 0) continue;
         float4 sample = field.SampleLevel(linearClamp, uv, lod);
-        float3 pointOnRay = p + dir * (t*span);
-        float h = length(pointOnRay) - R;
-        float dh = max(80, dr * abs(dot(pointOnRay, dir)) / R);
+        float dh = max(1, dr * abs(dot(pointOnRay, dir)) / R);
         float top = sample.r * 20000;
-        float bottom = max(0, top - max(180, sample.g * 12000));
+        float bottom = max(0, top - max(420, sample.g * 12000));
         float high = min(h + dh*.5, top), low = max(h - dh*.5, bottom);
         float overlap = high - low;
-        if (overlap <= 0 || sample.a <= 0) continue;
-        float optical = sample.a * dr * overlap / (dh * max(600, top-bottom));
-        float amount = (1 - exp2(-1.85 * optical)) * smoothstep(0, .04, margin);
+        if (overlap <= 0 || sample.a < .015) continue;
         float relative = (.5 * (high + low) - bottom) / max(1,top-bottom);
-        float light = saturate(.12 + .68 * sample.b + .23 * relative);
-        float3 rgb = lerp(float3(.45,.55,.68),float3(1,.995,.98),light);
+        float3 normal = normalize(pointOnRay * float3(1,1,parameters.z));
+        float3 world = float3(normal.x*meridian.x-normal.y*meridian.y,
+                              normal.x*meridian.y+normal.y*meridian.x,normal.z);
+        float3 pos = world*(6371+.0018*(high+low));
+        float coarse = cloudNoise(pos*.18);
+        float mid = cloudNoise(pos*.449 + coarse*.88);
+        float fine = 0;
+        [branch] if (detailFade > 0) fine = cloudNoise(pos*1.11 + mid*1.2)*detailFade;
+        float detail = (.63*coarse+.48*mid+.38*fine)*(1-.36*saturate(lod*.75));
+        float4 mean = field.SampleLevel(linearClamp,uv,lod+1.45);
+        float contrast = clamp(sample.b-mean.b,-.23,.23);
+        float side = 1-smoothstep(.50,.95,relative);
+        float billow = (.66*mid+.48*fine)*side;
+        float column = saturate(sample.a*(.86+.39*sample.b+1.22*detail+1.28*billow+.40*contrast));
+        column *= smoothstep(0,.53,.53+.45*sample.a-.20*side+billow+.46*detail);
+        // Integrate thickness even for a thin deck crossing just one interval.
+        // The existing 65% setting corresponds to the viewer's nominal extinction.
+        float profile = .62+.38*smoothstep(.1,.5,relative)*(1-smoothstep(.65,1,relative));
+        float optical = profile*column*(.8+3.35*column)*(.97/.65)*eye.w
+                        * dr * overlap / (dh * max(420,top-bottom));
+        float amount = (1-exp(-optical))*smoothstep(0,.035,margin);
+        if (amount < .0003) continue;
+        float4 front = field.SampleLevel(linearClamp,uv+sunUv,lod+.42);
+        float4 back = field.SampleLevel(linearClamp,uv-sunUv,lod+.42);
+        float slope = clamp((back.r-front.r)*20000*min(front.a,back.a)/max(1250,pixelMetres*1.75)*1.45
+                            +.78*(back.a-front.a)+.51*(back.b-front.b),-1,1);
+        float shadow = front.a*saturate((front.r*20000-.5*(high+low)-700)/2400);
+        float sculpt = .41*slope+.26*contrast+.15*relative*(1-column);
+        float sunlit = saturate(.94-.62*shadow-.13*side+sculpt+.19*detail+.24*billow);
+        float white = saturate(.055+.42*sample.b+.17*relative+.305*sunlit+.16*detail);
+        float3 rgb = lerp(float3(.385,.50,.65),float3(1,.996,.98),white);
+        rgb *= .68+.37*sunlit+.11*billow;
+        rgb += float3(.13,.12,.10)*(sculpt+.75*contrast)+.14*fine;
+        float3 bright = max(0,rgb-.86);
+        rgb = min(rgb,.86)+bright/(1+4.8*bright);
         rgb *= lerp(float3(1,1,1),float3(.22,.27,.36),forward.w);
         float alpha = (1-sum.a) * amount;
         sum += float4(rgb,1) * alpha;
         if (sum.a > .992) break;
     }
-    return sum * eye.w;
+    return sum;
 }

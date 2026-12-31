@@ -16,6 +16,7 @@ public static class HimawariGpu
     public const int FallVertexCount = 6 * (3 * 81 + 3 * 4096);
     public const int NoiseWidth = 128, NoiseHeight = 64;
     public const int FallConstantCount = 7;
+    public const int CloudConstantCount = 7;
 
     private static string Load(string name)
     {
@@ -77,5 +78,7 @@ public static class HimawariGpu
             (float)(toDegrees * du), (float)(-toDegrees * dv));
         cloudCamera[5] = new(reverseZ ? 0 : 1, (float)(texelsPerMetre * 2 / (projection.M11 * sceneWidth)),
             (float)polar, (float)a);
+        var (sl,cl) = Math.SinCos(longitude / toDegrees);
+        cloudCamera[6] = new((float)cl, (float)sl, (float)(2 / (projection.M11 * sceneWidth)), 0);
     }
 }

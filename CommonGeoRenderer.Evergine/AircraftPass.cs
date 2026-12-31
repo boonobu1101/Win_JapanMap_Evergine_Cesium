@@ -50,6 +50,10 @@ internal sealed partial class TerrainPass
             v.local = float3(right*p.x + dir*p.z, p.y) * center.w;
             v.pos = ProjectOrbit(center.xyz + v.local);
             v.opacity=angles.w;
+            if (angles.w < 0) {
+                uint pair = (uint)(-angles.w-1);
+                v.opacity = lerp((float)(pair & 4095), (float)(pair >> 12), t) / 4095;
+            }
             uint packed = (uint)p.w;
             uint material = packed & 7;
             v.color = colors[instance * 8 + (material==7 ? 5 : material)].rgb;
@@ -281,6 +285,9 @@ internal sealed partial class TerrainPass
         var (sl,cl) = Math.SinCos(view.Longitude * Math.PI / 180);
         var (sp,cp) = Math.SinCos(view.Latitude * Math.PI / 180);
         float rate = Motion.Duration > 0 ? (float)(1 / Motion.Duration) : 0;
+        // Same WGS84-scaled eye and radius as the atmospheric shader.
+        var earthEye = cloudCamera[0];
+        float eyeMetres = new Vector3(earthEye.X,earthEye.Y,earthEye.Z).Length() - cloudCamera[5].W;
 
         bool Project(in AircraftPose a, out Vector4 state, out Vector4 clip)
         {
@@ -368,9 +375,12 @@ internal sealed partial class TerrainPass
             if(opacity<=0)continue;
             var turn = AircraftSegment.Turn(a.TrackDegrees, b.TrackDegrees);
             bool changes = start != end || turn != 0;
+            var last = AircraftTransmission(b,eyeMetres,new(end.X-cameraEye.X,end.Y-cameraEye.Y));
+            var first = changes && rate > 0
+                ? AircraftTransmission(a,eyeMetres,new(start.X-cameraEye.X,start.Y-cameraEye.Y)) : last;
             if (changes && rate > 0) MovingInstances++;
             var angles = new Vector4((float)(a.TrackDegrees * Math.PI / 180), (float)(turn * Math.PI / 180),
-                changes ? rate : 0, opacity);
+                changes ? rate : 0, PoseOpacity(opacity*first.Body,opacity*last.Body));
             if (b.Decoration is { } info)
             {
                 info=info with {Opacity=info.Opacity*opacity};
@@ -384,6 +394,8 @@ internal sealed partial class TerrainPass
                     tracks.Add(start with{W=0},end with{W=angles.Z},new(.8f,.92f,1,.36f*info.Opacity),new(0,0,1,0),foot);
                 if (Style.Labels) AddLabel(b.Key,info,start,end,angles.Z,clipB);
                 if (info.LabelOnly) continue;
+                // Lights follow the aircraft. Keep labels and history readable.
+                if (last.Body < 1) info = info with { Opacity = info.Opacity*last.Body };
                 if (Style.Models && Style.Lights) AddLights(info,start,end,angles,b.Model);
                 if (Style.Models && Style.AircraftHeadlights) AddForwardLights(b,info,start,end,angles);
             }
@@ -397,7 +409,8 @@ internal sealed partial class TerrainPass
                     var shadowStart=shadowEnd;
                     if(Project(a with{Ground=true,GroundOffset=shadowOffset,HeightMetres=0,Model=shadow},out var from,out _))shadowStart=from;
                     shadowStart.W=start.W*.9f;shadowEnd.W=end.W*.9f;
-                    AddInstance(shadow,shadowStart,shadowEnd,angles with{W=opacity*.68f},null,null,body);
+                    AddInstance(shadow,shadowStart,shadowEnd,
+                        angles with{W=PoseOpacity(opacity*.68f*first.Shadow,opacity*.68f*last.Shadow)},null,null,body);
                 }
             }
         }

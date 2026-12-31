@@ -59,7 +59,7 @@ internal sealed partial class TerrainPass
     private ID3D11VertexShader? cloudVs;
     private ID3D11BlendState? cloudBlend;
     private ID3D11Buffer? cloudConstants;
-    private readonly Vector4[] cloudCamera = new Vector4[6];
+    private readonly Vector4[] cloudCamera = new Vector4[HimawariGpu.CloudConstantCount];
 
     internal void BindClouds(CloudLayer? next)
     {
@@ -90,6 +90,8 @@ internal sealed partial class TerrainPass
         weatherProbe = null;
         rainPose = null;
         if (next == null && !Style.CacheBackground) ReleaseBackground();
+        if (!ReferenceEquals(previous,patch) || appliedClouds?.Opacity != next?.Opacity)
+            dirtyAircraft = true;
         appliedClouds = next;
         InvalidateBackground();
     }

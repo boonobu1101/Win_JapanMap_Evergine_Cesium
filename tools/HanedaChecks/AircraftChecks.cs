@@ -111,5 +111,70 @@ internal static partial class Program
             Check(Draw(legacy,Pose(legacy))==original,"Restored legacy aircraft");
         }
         Console.WriteLine("PASS DX11 aircraft lights, gear, liveries, daytime, nighttime and SSAA");
+
+        // Synthetic opaque deck from 4 to 8 km. Compare the aircraft mask, not
+        // the scene colour, so the change in backdrop cannot pass this test.
+        var clouds = new HimawariClouds(138,34,142,38,1,1,[102,85,255,255],DateTimeOffset.UnixEpoch);
+        var airborne = new FlightStyle { CacheBackground=true, GroundShadows=false, FarPixels=64 };
+        var jet = Pose(airborne,ground:false) with { Decoration=null };
+        int CountPixels(double metres, float gain, bool enabled)
+        {
+            renderer.SetHimawariClouds(enabled ? clouds : null,.65f);
+            Draw(airborne with { AltitudeScale=gain },jet with { HeightMetres=metres },1.55f,30000);
+            return renderer.AircraftPixels;
+        }
+        foreach (float gain in new[] { 1f, 3f })
+        {
+            int clear=CountPixels(9000,gain,false), above=CountPixels(9000,gain,true);
+            Check(above>30 && above==clear,"Above-cloud aircraft obscured");
+            int inside=CountPixels(6000,gain,true), insideClear=CountPixels(6000,gain,false);
+            int below=CountPixels(3000,gain,true), belowClear=CountPixels(3000,gain,false);
+            Check(belowClear>30 && insideClear>30 && below*4<belowClear &&
+                (double)inside/insideClear>(double)below/belowClear && inside<insideClear,
+                "Cloud depth must follow physical aircraft altitude");
+            Console.WriteLine($"PASS cloud transmission x{gain}: below={below}/{belowClear}, inside={inside}/{insideClear}, above={above}/{clear}");
+        }
+        renderer.SetHimawariClouds(clouds,.65f);
+        renderer.Draw(.11f,1.55f,30000,1,true,seconds:.45);
+        int attenuated=renderer.AircraftPixels;
+        renderer.SetHimawariClouds(null,0);
+        renderer.Draw(.11f,1.55f,30000,1,true,seconds:.45);
+        Check(renderer.AircraftPixels>attenuated*4,"Cloud toggle did not refresh a stationary aircraft");
+        renderer.Style = airborne;
+        // Look up from below. A low aircraft stays visible, a high one is behind the deck.
+        int FromBelow(double metres,bool enabled)
+        {
+            renderer.SetHimawariClouds(enabled ? clouds : null,.65f);
+            renderer.LookUp=.01f+MathF.Atan((float)metres/16000);
+            Draw(airborne,jet with { HeightMetres=metres },.01f,16000);
+            return renderer.AircraftPixels;
+        }
+        int low=FromBelow(2500,false),high=FromBelow(9000,false);
+        Check(low>30 && high>30 && FromBelow(2500,true)==low && FromBelow(9000,true)*4<high,
+            "Cloud visibility from below");
+        renderer.LookUp=0;
+        // A climbing model must emerge progressively between position reports.
+        var thin = clouds with { Rgba=[102,8,255,255] };
+        renderer.SetHimawariClouds(thin,.65f);
+        renderer.UpdateAircraft([jet with { HeightMetres=7550 }]);
+        renderer.TransitionAircraft([jet with { HeightMetres=8050 }],.5,.25);
+        int Climbing(double t)
+        {
+            renderer.Draw(.11f,1.55f,30000,1,true,seconds:t);
+            return renderer.AircraftPixels;
+        }
+        int first=Climbing(.5),mid=Climbing(.625),last=Climbing(.75);
+        Check(first<mid && mid<last && first*4<last,"Climbing through cloud top");
+        uint Cached(double seconds) => renderer.CaptureResolved(.11f,1.55f,30000,1,seconds);
+        Cached(.5);
+        uint cachedFirst=Cached(.5);
+        long hits=renderer.BackgroundHits, builds=renderer.AircraftBatchBuilds;
+        uint cachedLast=Cached(.75);
+        Check(cachedFirst!=cachedLast && renderer.BackgroundHits>hits && renderer.AircraftBatchBuilds==builds,
+            "Aircraft emergence should reuse cloud backdrop and pose buffers");
+        renderer.SetHimawariClouds(clouds,.65f);
+        Cached(.75);
+        Check(renderer.AircraftBatchBuilds>builds,"New cloud observation should refresh aircraft transmission");
+        Console.WriteLine($"PASS clouds from below, static refresh and GPU climb interpolation {first}/{mid}/{last}");
     }
 }

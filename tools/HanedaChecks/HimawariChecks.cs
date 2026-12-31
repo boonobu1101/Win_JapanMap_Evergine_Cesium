@@ -74,6 +74,17 @@ internal static partial class Program
         double lat = tile.Region.North - (y+.5) / tile.Region.Height * (tile.Region.North-tile.Region.South);
         var exact = client.RequestAsync(CloudRegion.Point(lon,lat),null,default).GetAwaiter().GetResult();
         Check(exact.Sample() == tile.Sample(x,y), "Grid and point differ");
+        var visible = client.RequestAsync(tile.Region, null, default, enhanceVisible:true).GetAwaiter().GetResult();
+        Check(visible.Status == "ok" && visible.ObservedAt == tile.ObservedAt, "Visible timestamp");
+        int detailChanges = 0;
+        for (int i=0; i<tile.Rgba.Length; i+=4)
+        {
+            Check(tile.Rgba[i] == visible.Rgba[i] && tile.Rgba[i+1] == visible.Rgba[i+1], "Visible changed heights");
+            if (tile.Rgba[i+2] != visible.Rgba[i+2] || tile.Rgba[i+3] != visible.Rgba[i+3]) detailChanges++;
+        }
+        var repeated = client.RequestAsync(tile.Region, visible.Frame, default, enhanceVisible:true).GetAwaiter().GetResult();
+        Check(repeated.Status == "unchanged", "Enhanced grid resent");
+        Console.WriteLine($"Visible detail: {detailChanges} of {tile.Rgba.Length/4} cells changed, all heights identical");
         Console.WriteLine($"PASS point/grid and three cameras; payload bytes {string.Join(", ",regions.Select(r=>r.Rgba.Length))}");
 
         using var window = new HwndSource(new HwndSourceParameters("CloudLink",960,540) { WindowStyle=0 });
@@ -105,6 +116,14 @@ internal static partial class Program
             Tick(v,65);
             Check(current != null, layer.Caption(v));
             var on = Capture();
+            var repeat = Capture();
+            var stable = Capture();
+            int peak = 0;
+            for (int i=0; i<on.Length; i++)
+                for (int shift=0; shift<24; shift+=8)
+                    peak = Math.Max(peak,Math.Abs((byte)(on[i]>>shift)-(byte)(repeat[i]>>shift)));
+            Console.WriteLine($"z{v.Level} repeat delta={Different(on,repeat)}/{Different(repeat,stable)}, first RGB peak={peak}");
+            Check(peak <= 1 && repeat.SequenceEqual(stable), "Static cloud detail flickered");
             int changed = off.Zip(on).Count(p=>p.First!=p.Second);
             total += changed;
             var before = updates;
@@ -115,6 +134,7 @@ internal static partial class Program
             Check(updates == before, "Unnecessary upload");
             Tick(v,35);
             Check(updates == before+1, "Opacity not applied");
+            if (changed > 0) Check(!on.SequenceEqual(Capture()),"Opacity did not change the rendering");
             Console.WriteLine($"z{v.Level} {layer.Caption(v)} pixels changed={changed}");
             layer.Reset();
             Check(off.SequenceEqual(Capture()),"Cloud OFF changed original scene");

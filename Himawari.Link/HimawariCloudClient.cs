@@ -55,7 +55,7 @@ public sealed class HimawariCloudClient(string pipeName = "Win_Hima_Air.Clouds.v
 
     // Supply ifFrame only if the caller still holds pixels for this exact rectangle and size.
     public async Task<CloudReply> RequestAsync(CloudRegion region, string? ifFrame, CancellationToken token,
-        bool includeWeather = false, bool weatherOnly = false)
+        bool includeWeather = false, bool weatherOnly = false, bool enhanceVisible = false)
     {
         includeWeather |= weatherOnly;
         var r = region;
@@ -70,7 +70,7 @@ public sealed class HimawariCloudClient(string pipeName = "Win_Hima_Air.Clouds.v
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Identification);
         await pipe.ConnectAsync(2000, ct).ConfigureAwait(false);
         var request = JsonSerializer.SerializeToUtf8Bytes(new { version = 1, r.West, r.South,
-            r.East, r.North, r.Width, r.Height, ifFrame, includeWeather, weatherOnly }, Json);
+            r.East, r.North, r.Width, r.Height, ifFrame, includeWeather, weatherOnly, enhanceVisible }, Json);
         await pipe.WriteAsync(request, ct).ConfigureAwait(false);
         await pipe.WriteAsync(new byte[] { 10 }, ct).ConfigureAwait(false);
 
