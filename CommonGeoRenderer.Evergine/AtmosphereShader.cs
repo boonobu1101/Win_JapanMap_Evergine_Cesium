@@ -18,6 +18,7 @@ internal sealed partial class TerrainPass
             float4 atmosphereFrame;      // 1/target height, sky brightness, azimuth, orthographic
             float4 atmosphereDisc;       // apparent sun direction, angular pixel size
             float4 atmosphereFactors;    // Mie density, haze illumination, solar glow, direct exposure
+            float4 solarPalette;         // dawn fraction, apparent height above horizon, disc radius, reserved
             float4 hazeRanges;           // terrain start, end and horizon distance in metres
         }
 
@@ -52,21 +53,41 @@ internal sealed partial class TerrainPass
             return toward * toward;
         }
 
-        // A broad band along the horizon plus a smaller aureole around the apparent disc.
+        // Use elevation relative to the dipped horizon, not screen Y. The
+        // colour bands stay level as the camera descends and follows the aircraft.
         float SolarGlow(float3 ray) {
             float h = dot(ray, atmosphereUp.xyz) - atmosphereUp.w;
-            float3 delta = ray - atmosphereDisc.xyz;
-            float radius2 = dot(delta, delta);
-            float band = (1 - smoothstep(.0, .24, abs(h))) * (1 - smoothstep(.0, .54, radius2));
-            float aureole = 1 - smoothstep(.0, .048, radius2);
-            return atmosphereFactors.z * (.61 * band + .39 * aureole);
+            float facing = smoothstep(.32,.96,dot(ray,atmosphereDisc.xyz));
+            return atmosphereFactors.z * facing * (1-smoothstep(.365,.65,abs(h)));
         }
 
         float3 SolarSky(float3 color, float3 ray) {
             [branch] if (atmosphereFactors.z > 0) {
-                float glow = SolarGlow(ray);
-                float3 crimson = float3(1, .125, .075) * (.7 + .3 * atmosphereFrame.y);
-                color = lerp(color, crimson, .72 * glow);
+                float dawn = solarPalette.x;
+                float h = dot(ray,atmosphereUp.xyz) - atmosphereUp.w;
+                float3 delta = ray - atmosphereDisc.xyz;
+                float d2 = dot(delta,delta);
+                float rise = smoothstep(-.037,.07,solarPalette.y);
+                float edge = smoothstep(.02,.42,d2);
+                float3 horizon = lerp(float3(.99,.252,.219),float3(1,.405,.398),dawn);
+                float3 amber = lerp(float3(1,.525,.144),float3(1,.641,.351),dawn);
+                float3 gold = lerp(float3(1,.789,.395),float3(1,.847,.608),dawn);
+                float3 upper = lerp(float3(.58,.288,.494),float3(.504,.526,.766),dawn);
+                // At cruising altitude the sunlit layer subtends a smaller angle.
+                float highView = smoothstep(400,9000,atmosphereOptics.y);
+                float level = h*(1+1.18*highView) + .032*(rise-.5) - .055*edge;
+                float3 band = lerp(horizon,amber,smoothstep(-.012,.175,level));
+                band = lerp(band,gold,smoothstep(.115,.33,level));
+                band = lerp(band,upper,smoothstep(lerp(.385,.275,highView),.555,level));
+                // A cooler rose veil away from the sun and a gradual transition
+                // into the shadow of the Earth below the visible horizon.
+                float3 rose = lerp(float3(.69,.174,.292),float3(.82,.363,.566),dawn);
+                band = lerp(band,rose,.48*edge*(1-smoothstep(.04,.26,h)));
+                float3 shadow = lerp(float3(.345,.129,.256),float3(.416,.291,.482),dawn);
+                band = lerp(band,shadow,smoothstep(.0,.17,-h));
+                band = lerp(band,float3(1,.708,.287),.30*exp2(-34*d2));
+                band *= (.85+.15*saturate(atmosphereFrame.y)) * (.84+.16*smoothstep(-.036,.008,solarPalette.y));
+                color = lerp(color,band,SolarGlow(ray));
             }
             return color;
         }

@@ -47,7 +47,63 @@ internal sealed partial class TerrainPass
 
     private const string SeaShader = """
         Texture2D<float> seaDepth : register(t38);
-        float3 JapanSea(float3 surface, float2 ll, float metres, float pavement, out float rim) {
+        // Interpolate the four corners of a wave cell in sun-relative coordinates.
+        // No screen pixels, frame number or tile origin enter the pattern.
+        float SeaWave(float2 p) {
+            uint2 cell = asuint((int2)floor(p));
+            uint4 bits = cell.x + cell.y * 173u + uint4(0,1,173,174);
+            bits = (bits ^ (bits >> 16)) * 0x7feb352du;
+            bits = (bits ^ (bits >> 15)) * 0x846ca68bu;
+            float4 wave = float4(bits) * (1.0 / 4294967296.0);
+            float2 f = frac(p);
+            f = f*f*(3-2*f);
+            float2 rows = lerp(wave.xz,wave.yw,f.x);
+            return lerp(rows.x,rows.y,f.y)-.5;
+        }
+
+        float3 SolarSea(float3 surface, float3 delta, float mask) {
+            float3 ray = normalize(delta);
+            float3 up = atmosphereUp.xyz;
+            float3 side = normalize(cross(atmosphereDisc.xyz,up));
+            float facing = dot(ray,cross(up,side));
+            float down = max(0,atmosphereUp.w-dot(ray,up));
+            float strength = mask * atmosphereFactors.z * smoothstep(.25,.84,facing) * (1-smoothstep(.34,.73,down));
+            [branch] if (strength <= 0) return surface;
+
+            // Perspective compresses the horizontal ripples near the horizon.
+            // Attenuate each octave before its spacing becomes subpixel.
+            float across = dot(ray,side)/max(.25,facing);
+            float2 p = float2(across,sqrt(down+.006));
+            float footprint = length(atmosphereScreenUp.xyz)*atmosphereFrame.x/p.y;
+            float3 band = 1-smoothstep(.32,1,footprint*float3(78,254,690));
+            float swell = SeaWave(p*float2(5,78))*band.x;
+            float ripple = SeaWave(p*float2(26,254)+swell*1.1)*band.y;
+            float fine = SeaWave(p*float2(118,690)+ripple*.79)*band.z;
+            float facets = SeaWave(float2(across*213,p.y*516+across*26)+fine*.7)*band.z;
+            float slope = .45*swell+.41*ripple+.36*fine+.25*facets;
+
+            float morning = solarPalette.x;
+            float3 trough = lerp(float3(.20,.063,.15),float3(.225,.123,.294),morning);
+            float3 copper = lerp(float3(.83,.346,.255),float3(.89,.442,.413),morning);
+            float3 peach = lerp(float3(1,.664,.49),float3(1,.764,.639),morning);
+            float glancing = smoothstep(.005,.19,down);
+            float3 water = lerp(trough,copper,smoothstep(-.46,.01,slope+.09*glancing));
+            water = lerp(water,peach,smoothstep(-.12,.29,slope+.13*glancing));
+            water *= .69+.31*glancing;
+
+            // The glitter path fans out towards the viewer and recedes as the
+            // disc sinks below the local horizon, leaving the rose sky reflection.
+            float radius = max(.004,solarPalette.z);
+            float width = radius*1.55+.24*down;
+            float x = (across+.063*swell+.041*ripple+.04*fine)/width;
+            float glint = exp2(-x*x)*smoothstep(-radius,radius,solarPalette.y);
+            float crest = smoothstep(-.24,.14,slope+.2*fine);
+            water = lerp(water,float3(1,.878,.513),glint*(.16+.62*crest));
+            return lerp(surface,water,strength);
+        }
+
+        float3 JapanSea(float3 surface, float2 ll, float metres, float pavement, out float rim, out float ocean) {
+            ocean=0;
             rim=0;
             float2 uv=JapanUv(ll);
             float2 grid=uv*float2(4096,3320);
@@ -66,6 +122,7 @@ internal sealed partial class TerrainPass
                 surface=lerp(surface,water*min(1.08,tone.x)*balance.rgb,sea*fade);
             }
             rim=coast.y*fade*(1-elevated);
+            ocean=sea*fade*(1-coast.y);
             return surface;
         }
         """;

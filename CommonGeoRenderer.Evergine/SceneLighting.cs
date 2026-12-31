@@ -35,7 +35,7 @@ internal sealed partial class TerrainPass
     private bool drawSky;
 
     internal const int AtmosphereRegister = 6;
-    internal const int AtmosphereVectorCount = 14;
+    internal const int AtmosphereVectorCount = 15;
     private readonly Vector4[] atmosphereConstants = new Vector4[AtmosphereVectorCount];
     private ID3D11Buffer? atmosphereBuffer;
     private (Matrix4x4 Matrix, Vector3 Eye)? atmosphereCamera;
@@ -91,11 +91,16 @@ internal sealed partial class TerrainPass
         // Use the horizon seen from the camera, including its dip at cruising altitude.
         // Peak colour at the crossing, then ease back to the ordinary daytime palette.
         float solarGlow = 0;
+        Vector4 palette = default;
         if (animatedSun && sunVisible)
         {
             float offset = Vector3.Dot(new Vector3(apparent.X, apparent.Y, apparent.Z), cameraUp) - localHorizon.W;
-            solarGlow = FlightLighting.Smooth((offset + .055f) / .05f)
-                * (1 - FlightLighting.Smooth((offset - .01f) / .125f));
+            solarGlow = FlightLighting.Smooth((offset + .095f) / .073f)
+                * (1 - FlightLighting.Smooth((offset - .052f) / .115f));
+            // The east component of the solar direction distinguishes dawn
+            // from dusk even when the playback clock crosses midnight.
+            float dawn = FlightLighting.Smooth((sunDirection.X + .12f) / .24f);
+            palette = new(dawn, offset, float.Lerp(.004653f, .029f, solarGlow), 0);
         }
         Span<Vector4> next = stackalloc Vector4[AtmosphereVectorCount]
         {
@@ -112,6 +117,7 @@ internal sealed partial class TerrainPass
             new(1f / SceneHeight, skyBrightness, solarAtmosphere.SunAzimuthDegrees, 0),
             apparent,
             new(mieDensity, hazeIllumination, solarGlow, directExposure),
+            palette,
             new(Style.TerrainHaze, -localHorizon.W * (AtmosphereState.PlanetRadiusMetres + atmosphericHeight), 0)
         };
         UploadAtmosphere(next);

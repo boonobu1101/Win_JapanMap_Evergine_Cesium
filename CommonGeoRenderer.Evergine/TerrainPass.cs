@@ -151,9 +151,9 @@ internal sealed partial class TerrainPass : IDisposable
             rgb = lerp(dot(rgb,float3(.299,.587,.114)).xxx,rgb,tone.z);
             rgb = saturate((rgb-.5)*tone.y+.5);
             float3 surface = lerp(float3(.23,.26,.27),pow(saturate(rgb),tone.w)*tone.x,balance.w);
-            float rim, weatherTransmission;
+            float rim, ocean, weatherTransmission;
             float3 illumination = AtmosphereSurfaceLight(n, light.xxx);
-            surface = JapanSea(surface,v.lonlat,v.metres,paved,rim)*illumination;
+            surface = JapanSea(surface,v.lonlat,v.metres,paved,rim,ocean)*illumination;
             // Use the unscaled DEM. The open sea and missing elevations are
             // stored as zero and must not turn into an uninterrupted snow field.
             surface = HimawariSurface(surface,v.lonlat,v.metres,light,weatherBounds,weatherStyle.x,weatherTransmission);
@@ -201,6 +201,7 @@ internal sealed partial class TerrainPass : IDisposable
                 surface += regionalGlow * sky.w * fade;
             }
             float3 delta = v.local - eye.xyz;
+            [branch] if (atmosphereFactors.z>0 && ocean>0) surface=SolarSea(surface,delta,ocean);
             surface = lerp(surface, AtmosphereHaze(delta,sky.rgb), HazeAmount(delta));
             // Keep the shoreline lit and weathered, but independent of distance haze.
             surface += float3(.14,.21,.21)*rim*illumination;

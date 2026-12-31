@@ -3,6 +3,59 @@ using Win_JapanMap.Services;
 
 internal static partial class Program
 {
+    private static void TestSolarPalette()
+    {
+        const int w=640,h=360;
+        using var window=new System.Windows.Interop.HwndSource(
+            new System.Windows.Interop.HwndSourceParameters("SolarPalette",w,h){WindowStyle=0});
+        using var renderer=new CommonGeoRenderer.Native.TileRenderer();
+        var view=new CommonGeoRenderer.TerrainView(143.67108,38.24359,14);
+        renderer.Initialize(window.Handle,w,h);
+        renderer.Aspect=(float)w/h;
+        renderer.FocusHeight=9;
+        renderer.LookUp=.079f;
+        renderer.Style=new() { Atmosphere=true, CacheBackground=true, MapQualityPercent=200 };
+        // Use zero elevation on the open Pacific so the sea mask is active.
+        const int n=CommonGeoRenderer.TerrainExtent.Width;
+        renderer.Upload(CommonGeoRenderer.Native.TerrainMesh.Build(view,new float[n*n],n,default),
+            Enumerable.Repeat((byte)45,n*n*4).ToArray());
+        static int Channel(uint pixel,int shift)=>(int)((pixel>>shift)&255);
+        static double Mean(uint[] pixels,int left,int top,int width,int height,int shift)
+        {
+            double sum=0;
+            for(int y=top;y<top+height;y++)
+            for(int x=left;x<left+width;x++)sum+=Channel(pixels[y*w+x],shift);
+            return sum/(width*height);
+        }
+        var day=new DateTimeOffset(2026,12,31,12,0,0,TimeSpan.FromHours(9));
+        double morningBlue=0;
+        foreach(bool rising in new[]{true,false})
+        {
+            var sun=SolarFollow.Preview(day,view.Latitude,view.Longitude,9,rising);
+            uint[] Frame(double seconds,bool enabled)
+            {
+                var pose=sun.Sample(seconds,view.Latitude,view.Longitude,9);
+                renderer.AnimateSun=enabled;
+                renderer.SolarTime=pose.Time;
+                renderer.CaptureResolved((float)pose.Yaw,0,10,1);
+                return renderer.VerifiedPixels.ToArray();
+            }
+            double time=rising?82:68;
+            var baseline=Frame(time,false);
+            var pixels=Frame(time,true);
+            double blue=Mean(pixels,120,182,80,26,16);
+            if(rising)morningBlue=blue;
+            else Check(morningBlue-blue>20,"Distinct rose dawn and vermilion dusk");
+            Check(Mean(pixels,120,20,80,30,8)-Mean(pixels,120,182,80,26,8)>55,"Gold to coral sky");
+            Check(Mean(pixels,305,250,30,80,8)-Mean(pixels,120,250,30,80,8)>20,"Solar reflection on sea");
+            int BrightDisc(uint[] image)=>image.Take(w*220).Count(p=>Channel(p,0)>248 &&
+                Channel(p,8)>240 && Channel(p,16)>215);
+            Check(BrightDisc(pixels)>100 && BrightDisc(Frame(rising?60:90,true))==0,"Disc visibility at horizon");
+            Check(baseline.SequenceEqual(Frame(time,false)),"Solar palette restoration");
+        }
+        Console.WriteLine("PASS DX11 dawn/dusk gradients, sea reflection, visible and submerged disc, OFF restoration");
+    }
+
     private static void CheckSolarGlow(CommonGeoRenderer.Native.TileRenderer renderer,float yaw,float pitch,string name)
     {
         uint[] Draw(bool effect,float direction)

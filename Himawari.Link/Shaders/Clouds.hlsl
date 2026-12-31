@@ -182,9 +182,20 @@ float4 PS(Vertex v) : SV_Target {
     #ifdef JAPAN_SOLAR_GLOW
     // Warm the illuminated cloud tops without changing transmission or the coastline.
     [branch] if (atmosphereFactors.z > 0 && sum.a > 0) {
-        float glow = SolarGlow(AtmosphereRay(v.position.xy));
-        float3 warm = sum.rgb * float3(1, .55, .48) + sum.a * float3(.34, .045, .025);
-        sum.rgb = lerp(sum.rgb, min(warm, sum.a), glow);
+        float3 solarRay = AtmosphereRay(v.position.xy);
+        float glow = SolarGlow(solarRay);
+        // Preserve transmission, and separate cool violet hollows, coral
+        // midtones and the soft gold on the brightest cloud tops.
+        float luma = dot(sum.rgb,float3(.21,.72,.07))/sum.a;
+        float3 shadow = lerp(float3(.185,.079,.218),float3(.239,.201,.398),solarPalette.x);
+        float3 rose = lerp(float3(.939,.309,.18),float3(.949,.494,.542),solarPalette.x);
+        float3 gold = lerp(float3(1,.764,.353),float3(1,.847,.591),solarPalette.x);
+        float3 warm = lerp(shadow,rose,smoothstep(.09,.73,luma));
+        warm = lerp(warm,gold,smoothstep(.61,.97,luma));
+        float below = atmosphereUp.w-dot(solarRay,atmosphereUp.xyz);
+        float shadowMix = smoothstep(.015,.32,below);
+        warm = lerp(warm,shadow,shadowMix*(.70-.41*luma));
+        sum.rgb = lerp(sum.rgb,warm*sum.a,glow*(.84-.29*shadowMix));
     }
     #endif
     #ifdef JAPAN_COAST

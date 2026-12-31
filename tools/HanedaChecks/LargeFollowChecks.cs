@@ -35,7 +35,7 @@ internal static partial class Program
                 var pose=sun.Sample(60+i/60d,lat,longitude,height);
                 var elevation=CommonGeoRenderer.FlightLighting.Elevation(pose.Time,lat,longitude);
                 double above=elevation+pose.Pitch-SolarFollow.HorizonOffset;
-                double expected=rising ? -1+i/360d : 4-i/360d;
+                double expected=rising ? -2.2+6.2*i/1800 : 4-6.2*i/1800;
                 Check(Math.Abs(above-expected)<.0001 && (i==0 || (rising ? above>previous : above<previous)),"Smooth solar crossing");
                 previous=above;
             }

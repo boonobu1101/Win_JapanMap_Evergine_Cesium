@@ -90,7 +90,8 @@ internal sealed partial class TerrainPass
             [branch] if (atmosphereRight.w > 0) {
                 float3 delta = ray - atmosphereDisc.xyz;
                 float radiusSquared = dot(delta, delta);
-                [branch] if (radiusSquared < .057 * .057) {
+                float3 skyColor = rgb;
+                [branch] if (radiusSquared < .057 * .057 && atmosphereFactors.z < 1) {
                     float radius = sqrt(radiusSquared);
                     float aa = atmosphereDisc.w;
                     float horizon = smoothstep(-aa, aa, dot(ray, atmosphereUp.xyz) - atmosphereUp.w);
@@ -100,6 +101,23 @@ internal sealed partial class TerrainPass
                     halo = halo * halo * .28 * horizon;
                     float3 light = lerp(atmosphereDirect.rgb, float3(1, .997, .973), 1 - atmosphereOptics.z);
                     rgb = lerp(saturate(rgb + light * halo), light, disc);
+                }
+                [branch] if (radiusSquared < .115 * .115 && atmosphereFactors.z > 0) {
+                    float aa = atmosphereDisc.w;
+                    float h = dot(ray, atmosphereUp.xyz) - atmosphereUp.w;
+                    float y = h - solarPalette.y;
+                    float r = solarPalette.z;
+                    // Slight vertical flattening at low elevation. Keep a sharp
+                    // antialiased limb and let the horizon occlude the disc.
+                    float radius = sqrt(radiusSquared + y*y*.20);
+                    float disc = (1-smoothstep(r-aa,r+aa,radius))*smoothstep(-aa,aa,h);
+                    float3 rim = lerp(float3(1,.693,.162),float3(1,.815,.329),solarPalette.x);
+                    float3 core = lerp(rim,float3(1,.974,.502),smoothstep(-.96,-.35,y/r));
+                    core = lerp(core,float3(1,1,.995),smoothstep(.02,.71,y/r));
+                    float light = 1-smoothstep(r,.115,radius);
+                    float3 halo = lerp(skyColor,float3(1,.822,.331),.37*light*light);
+                    float3 sun = lerp(halo,core,disc);
+                    rgb = lerp(rgb,sun,atmosphereFactors.z);
                 }
             }
             return float4(rgb, quality.y == 2 ? 1 : 0);

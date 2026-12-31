@@ -49,8 +49,9 @@ internal readonly record struct SolarFollow(DateTimeOffset Reference, bool Risin
         const double approach = LargeAircraftFollowPath.ApproachSeconds;
         double t = Math.Clamp((elapsed - approach) / (LargeAircraftFollowPath.DurationSeconds - approach), 0, 1);
         double horizon = Horizon(height);
-        // Cross the visible horizon even after the renderer applies atmospheric refraction.
-        double desired = horizon + double.Lerp(-1, 4, Rising ? t : 1-t);
+        // Allow the enlarged disc (vertical radius ~1.52 degrees) to clear
+        // the horizon even with 0.57 degrees of refraction at sea level.
+        double desired = horizon + double.Lerp(-2.2, 4, Rising ? t : 1-t);
         var time = FindTime(Reference, 2, Rising, lat, lon, desired);
         var sun = FlightLighting.Sun(time, lat, lon).Direction;
         // Leave space above the fuselage for the disc, keeping the aircraft centred.
