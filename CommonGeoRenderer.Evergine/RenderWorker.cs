@@ -6,6 +6,10 @@ public sealed partial class TileRenderer
     private readonly object frameGate = new();
     private Thread? renderWorker;
     private RenderFrame? pendingFrame;
+    // Only written while holding renderGate. A queued frame may already have been
+    // dequeued when an upload or a synchronous fade frame replaces its camera.
+    private volatile int sceneVersion;
+    private int pendingVersion;
     private bool stoppingWorker;
     private Exception? renderFailure;
 
@@ -28,11 +32,13 @@ public sealed partial class TileRenderer
     // Only the latest pending camera is useful. Never accumulate a queue of obsolete frames.
     public void QueueDraw(float yaw, float tilt, float distance, float scale, int east, int north, double seconds)
     {
+        var version = sceneVersion;
         var frame = CaptureFrame(yaw, tilt, distance, scale, false, east, north, seconds);
         lock (frameGate)
         {
             if (renderFailure is { } failure) throw new InvalidOperationException("Render worker failed", failure);
             pendingFrame = frame;
+            pendingVersion = version;
             if (renderWorker == null)
             {
                 stoppingWorker = false;
@@ -49,18 +55,20 @@ public sealed partial class TileRenderer
         while (true)
         {
             RenderFrame frame;
+            int version;
             lock (frameGate)
             {
                 while (!stoppingWorker && pendingFrame == null) Monitor.Wait(frameGate);
                 if (stoppingWorker) return;
                 frame = pendingFrame!;
+                version = pendingVersion;
                 pendingFrame = null;
             }
             try
             {
                 lock (renderGate)
                 {
-                    if (terrain != null && chain != null) DrawCore(frame);
+                    if (version == sceneVersion && terrain != null && chain != null) DrawCore(frame);
                 }
             }
             catch (Exception ex)

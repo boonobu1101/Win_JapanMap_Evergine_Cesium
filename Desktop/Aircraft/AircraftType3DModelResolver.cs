@@ -1,4 +1,4 @@
-// Ported from Win_AirMap 4a22780; maintained independently for Win_JapanMap.
+// Aircraft classification from Win_AirMap_Evergine a5bfb23, retaining the FR24 fallback.
 using System.Text.RegularExpressions;
 using Win_AirMap.Models;
 using Win_AirMap.Services;
@@ -141,12 +141,9 @@ public static class AircraftType3DModelResolver
 
         var isHelicopterLabelOnly = IsHelicopterType(typeCode);
         var preserveLegacyFixedWing = ShouldPreserveLegacyFixedWing(
-            typeCode,
-            flight,
-            registration,
-            forceShow);
+            typeCode, flight, registration, forceShow, out var modelType);
         var aircraftShapeKey = !isHelicopterLabelOnly && !preserveLegacyFixedWing
-            ? ResolveShapeKey(typeCode)
+            ? ResolveShapeKey(modelType)
             : LegacyShapeKey;
         // FR24's relay feed has no type code. Keep the type unknown, but use the
         // ported parametric airliner mesh instead of the old arrow-shaped model.
@@ -193,14 +190,28 @@ public static class AircraftType3DModelResolver
         string? flight,
         string? registration,
         bool forceShow)
+        => ShouldPreserveLegacyFixedWing(typeCode, flight, registration, forceShow, out _);
+
+    private static bool ShouldPreserveLegacyFixedWing(
+        string? typeCode, string? flight, string? registration, bool forceShow, out string modelType)
     {
+        modelType = Normalize(typeCode);
+        // The 747 and A380 share the 777 mesh, so match the reported type before choosing the mesh.
+        if (modelType is "B772" or "B773" or "B77L" or "B77W" or "B778" or "B779"
+                or "B777" or "777" or "77W" or "B777300ER" or "777300ER" or "BOEING777300ER" or "BOEING777"
+            && !Normalize(flight).StartsWith("JAFL", StringComparison.Ordinal)
+            && JapanGovernmentAircraftPolicy.IsGovernmentAircraft(flight, registration))
+        {
+            modelType = "B77W";
+            return false;
+        }
+
         if (forceShow)
         {
             return true;
         }
 
-        var normalizedTypeCode = Normalize(typeCode);
-        if (PreserveLegacyTypeCodes.Contains(normalizedTypeCode))
+        if (PreserveLegacyTypeCodes.Contains(modelType))
         {
             return true;
         }
@@ -213,7 +224,7 @@ public static class AircraftType3DModelResolver
     }
 
     private static string Normalize(string? value)
-        => (value ?? "").Trim().Replace(" ", "").Replace("-", "").Replace(".", "").Replace("_", "").Replace("/", "").ToUpperInvariant();
+        => AircraftVisibilityPreFilter.Normalize(value);
 }
 
 internal sealed record AircraftRenderingPresentation(

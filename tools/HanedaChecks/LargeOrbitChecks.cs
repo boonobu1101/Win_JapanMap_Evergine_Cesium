@@ -3,6 +3,53 @@ using Win_JapanMap.Services;
 
 internal static partial class Program
 {
+    private static void CheckSolarGlow(CommonGeoRenderer.Native.TileRenderer renderer,float yaw,float pitch,string name)
+    {
+        uint[] Draw(bool effect,float direction)
+        {
+            renderer.AnimateSun=effect;
+            renderer.Draw(direction,pitch,600,1,true,seconds:75);
+            return renderer.VerifiedPixels.ToArray();
+        }
+        static int Warmth(uint pixel)=>(int)(pixel&255)-(int)((pixel>>16)&255);
+        static double Gain(uint[] normal,uint[] red)
+        {
+            double sum=0;
+            int count=0;
+            // Above the horizon and outside the white disc, on both sides of the aircraft.
+            for(int y=90;y<150;y++)
+            for(int x=250;x<518;x++)
+            {
+                if(Math.Abs(x-384)<40)continue;
+                int i=y*768+x;
+                sum+=Warmth(red[i])-Warmth(normal[i]);
+                count++;
+            }
+            return sum/count;
+        }
+        var normal=Draw(false,yaw);
+        var warm=Draw(true,yaw);
+        double clearGain=Gain(normal,warm);
+        int airframe=0;
+        for(int i=0;i<normal.Length;i++)
+        {
+            if((normal[i]>>24)!=253)continue;
+            Check(normal[i]==warm[i],"Solar glow must leave aircraft pixels unchanged");
+            airframe++;
+        }
+        Check(airframe>100 && clearGain>15,"Solar horizon warmth "+clearGain);
+        var opposite=Draw(false,yaw+MathF.PI);
+        Check(opposite.SequenceEqual(Draw(true,yaw+MathF.PI)),"Glow must not tint opposite sky");
+        renderer.SetHimawariClouds(new(134,30,146,41,1,1,[164,96,255,255],DateTimeOffset.UnixEpoch),1);
+        var deck=Draw(false,yaw);
+        double cloudGain=Gain(deck,Draw(true,yaw));
+        Check(Different(deck,normal)>500 && cloudGain>10,"Clouds in the solar glow "+cloudGain);
+        renderer.SetHimawariClouds(null,0);
+        Check(normal.SequenceEqual(Draw(false,yaw)),"Restored sky after solar follow");
+        renderer.AnimateSun=true;
+        Console.WriteLine($"PASS solar {name} red-blue gain sky={clearGain:F1}, cloud={cloudGain:F1}, aircraft unchanged={airframe}");
+    }
+
     private static void TestLargeOrbitFrames(CommonGeoRenderer.Native.TileRenderer renderer, Win_JapanMap.Aircraft.GeoAircraftAdapter adapter)
     {
         var original=renderer.Style;
@@ -30,6 +77,7 @@ internal static partial class Program
             {
                 var pose=sun.Sample(seconds,35.55,139.78,plane.HeightMetres);
                 renderer.SolarTime=pose.Time;
+                if(seconds==75) CheckSolarGlow(renderer,(float)pose.Yaw,(float)(pose.Pitch*Math.PI/180),sun.Name);
                 renderer.Draw((float)pose.Yaw,(float)(pose.Pitch*Math.PI/180),600,1,true,seconds:seconds);
                 Check(renderer.AircraftPixels>100 && Math.Abs(renderer.AircraftCentre.X-384)<16 &&
                     Math.Abs(renderer.AircraftCentre.Y-256)<16,"Solar tracking target framing");

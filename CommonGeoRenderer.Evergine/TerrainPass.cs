@@ -24,6 +24,7 @@ public sealed partial class TileRenderer
         lock (renderGate)
         {
         if (context == null || chain == null) throw new InvalidOperationException();
+        sceneVersion++;
         if (terrain != null) { terrain.Update(mesh, rgba); return; }
         terrain = new TerrainPass { Motion = motion };
         terrain.Setup(context.NativeDevicePointer, chain.NativeSwapChainPointer, mesh, rgba, side,renderHeight);
@@ -32,7 +33,11 @@ public sealed partial class TileRenderer
 
     public int Draw(float yaw, float tilt, float distance, float scale, bool verify, int east = 0, int north = 0, double seconds = 0)
     {
-        lock (renderGate) return DrawCore(CaptureFrame(yaw,tilt,distance,scale,verify,east,north,seconds));
+        lock (renderGate)
+        {
+            sceneVersion++;
+            return DrawCore(CaptureFrame(yaw,tilt,distance,scale,verify,east,north,seconds));
+        }
     }
 
     // The ID verification pass intentionally disables SSAA. For quality checks
@@ -474,9 +479,9 @@ internal sealed partial class TerrainPass : IDisposable
 
     public void Dispose()
     {
-        cloudTexture?.Dispose();
+        cloudSurface?.Dispose();
         cityTexture?.Dispose();
-        weatherTexture?.Dispose();
+        weatherSurface?.Dispose();
         ReleasePavement();
         ReleaseBackground();
         ReleaseSceneQuality();

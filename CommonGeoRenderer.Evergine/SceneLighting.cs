@@ -88,6 +88,15 @@ internal sealed partial class TerrainPass
             ? new Vector4(Vector3.Normalize(solarAtmosphere.SunDirection + cameraUp * (refractionAtSeaLevel * atmosphericDensity)),
                 Math.Max(.00005f, 1.2f * atmosphereRay.Up.Length() / height))
             : Vector4.Zero;
+        // Use the horizon seen from the camera, including its dip at cruising altitude.
+        // Peak colour at the crossing, then ease back to the ordinary daytime palette.
+        float solarGlow = 0;
+        if (animatedSun && sunVisible)
+        {
+            float offset = Vector3.Dot(new Vector3(apparent.X, apparent.Y, apparent.Z), cameraUp) - localHorizon.W;
+            solarGlow = FlightLighting.Smooth((offset + .055f) / .05f)
+                * (1 - FlightLighting.Smooth((offset - .01f) / .125f));
+        }
         Span<Vector4> next = stackalloc Vector4[AtmosphereVectorCount]
         {
             new(solarAtmosphere.SunDirection, solarAtmosphere.SunElevationDegrees),
@@ -102,7 +111,7 @@ internal sealed partial class TerrainPass
             new(atmosphereRay.Up, 1f / SceneWidth),
             new(1f / SceneHeight, skyBrightness, solarAtmosphere.SunAzimuthDegrees, 0),
             apparent,
-            new(mieDensity, hazeIllumination, 0, directExposure),
+            new(mieDensity, hazeIllumination, solarGlow, directExposure),
             new(Style.TerrainHaze, -localHorizon.W * (AtmosphereState.PlanetRadiusMetres + atmosphericHeight), 0)
         };
         UploadAtmosphere(next);
@@ -167,6 +176,7 @@ internal sealed partial class TerrainPass
         if (animatedSun != animateSun || (animateSun && time != lastSolar) || lastView != v || Math.Abs((time-lastSolar).TotalSeconds) >= 30
             || (style.Atmosphere && !solarAtmosphere.Enabled))
         {
+            if (animatedSun != animateSun) InvalidateBackground();
             animatedSun = animateSun;
             lastSolar = time;
             lastView = v;

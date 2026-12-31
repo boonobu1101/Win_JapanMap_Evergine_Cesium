@@ -17,7 +17,7 @@ internal sealed partial class TerrainPass
             float4 atmosphereScreenUp;   // ray basis, 1/target width
             float4 atmosphereFrame;      // 1/target height, sky brightness, azimuth, orthographic
             float4 atmosphereDisc;       // apparent sun direction, angular pixel size
-            float4 atmosphereFactors;    // Mie density, haze illumination, reserved, direct exposure
+            float4 atmosphereFactors;    // Mie density, haze illumination, solar glow, direct exposure
             float4 hazeRanges;           // terrain start, end and horizon distance in metres
         }
 
@@ -52,6 +52,25 @@ internal sealed partial class TerrainPass
             return toward * toward;
         }
 
+        // A broad band along the horizon plus a smaller aureole around the apparent disc.
+        float SolarGlow(float3 ray) {
+            float h = dot(ray, atmosphereUp.xyz) - atmosphereUp.w;
+            float3 delta = ray - atmosphereDisc.xyz;
+            float radius2 = dot(delta, delta);
+            float band = (1 - smoothstep(.0, .24, abs(h))) * (1 - smoothstep(.0, .54, radius2));
+            float aureole = 1 - smoothstep(.0, .048, radius2);
+            return atmosphereFactors.z * (.61 * band + .39 * aureole);
+        }
+
+        float3 SolarSky(float3 color, float3 ray) {
+            [branch] if (atmosphereFactors.z > 0) {
+                float glow = SolarGlow(ray);
+                float3 crimson = float3(1, .125, .075) * (.7 + .3 * atmosphereFrame.y);
+                color = lerp(color, crimson, .72 * glow);
+            }
+            return color;
+        }
+
         float3 AtmosphereHazeColor(float3 ray) {
             float directional = AtmosphereSunward(dot(ray, AtmosphereSunDirection()));
             float lowSun = 1 - smoothstep(1, 17, atmosphereSun.w);
@@ -67,7 +86,8 @@ internal sealed partial class TerrainPass
 
         float3 AtmosphereHaze(float3 eyeToSurface, float3 legacySky) {
             if (atmosphereHaze.w == 0) return legacySky;
-            return AtmosphereHazeColor(eyeToSurface * rsqrt(max(dot(eyeToSurface, eyeToSurface), .01)));
+            float3 ray = eyeToSurface * rsqrt(max(dot(eyeToSurface, eyeToSurface), .01));
+            return SolarSky(AtmosphereHazeColor(ray), ray);
         }
 
         """;

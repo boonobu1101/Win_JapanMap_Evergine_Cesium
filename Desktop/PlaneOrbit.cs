@@ -332,6 +332,7 @@ internal sealed partial class GeoPane
         }
         else if(mode=="朝日" || mode=="夕日")
         {
+            renderer.AnimateSun=true;
             var time=OrbitSun(lat,lon,renderer.FocusHeight.Value+distance*Math.Sin(pitchRad),mode);
             renderer.SolarTime=time;
             var (elevation,sun)=FlightLighting.Sun(time,lat,lon);
@@ -341,7 +342,7 @@ internal sealed partial class GeoPane
         }
         else
         {
-            if(orbitSolarTime.HasValue){orbitSolarTime=null;solarMode=null;renderer.SolarTime=realSolarTime;}
+            if(orbitSolarTime.HasValue){renderer.AnimateSun=false;orbitSolarTime=null;solarMode=null;renderer.SolarTime=realSolarTime;}
             if(approachSeconds>0)
             {
                 double track=sample?.TrackDegrees??aircraft.TrackDeg??0;

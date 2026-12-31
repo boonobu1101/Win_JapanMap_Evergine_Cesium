@@ -230,16 +230,20 @@ internal sealed partial class GeoPane : UserControl
     {
         if (closed) return;
         view = next.Clamp();
+        // Switch to the prepared observation before the first frame of the new view.
+        UpdateClouds();
         if(displayed?.Camera!=view.Camera)detailRequest?.Cancel();
         if (!initialized) return;
         if (useEsri && !sessionReady) return;
         queued = true;
-        Draw();
+        // Do not present the previous terrain with the new camera and cloud layer
+        // just before a prepared map is uploaded, or draw an unchanged map twice.
+        bool preparedView = preloadedFrame != null && preloadSource == tiles && preloadView?.Camera == view.Camera;
+        if (!preparedView && (pending != null || displayed?.Camera != view.Camera)) Draw();
         if (pending != null)
         {
             // A completed tour frame takes priority over an older in-flight map load.
-            if (preloadedFrame != null && preloadSource == tiles && preloadView?.Camera == view.Camera)
-                pending.Cancel();
+            if (preparedView) pending.Cancel();
             return;
         }
         while (queued && !closed && (!useEsri || sessionReady))
@@ -276,7 +280,9 @@ internal sealed partial class GeoPane : UserControl
                 groundPoints = new(frame.Mesh.Points);
                 if(prepared!=null)DesktopApp.Log($"Tour upload preloaded camera={target.Camera} detail={detail?.Loaded??0}/64 mapsMissing={frame.MapsMissing} demMissing={frame.DemMissing}");
 
+                bool firstMap = displayed == null;
                 displayed = target;
+                if (firstMap) UpdateClouds();
                 uploads++;
                 UpdatePlaceLabels();
                 if(role==GeoRole.Wide){

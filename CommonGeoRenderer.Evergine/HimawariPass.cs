@@ -1,5 +1,6 @@
 using Himawari.Link;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Vortice.D3DCompiler;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -12,6 +13,10 @@ public sealed partial class TileRenderer
 {
     // The UI only publishes immutable data. The render thread owns D3D resources.
     private volatile CloudLayer? cloudLayer;
+    internal (long Allocations, long Uploads, long Bytes) HimawariTransfers
+    {
+        get { lock (renderGate) return terrain?.HimawariTransfers ?? default; }
+    }
 
     public static bool CanAnimateWeather(float tilt, float lookUp, float distance) =>
         tilt - lookUp < 1.38f && distance < 80000 && distance * MathF.Sin(tilt) < 8000;
@@ -53,7 +58,10 @@ public sealed partial class TileRenderer
 internal sealed partial class TerrainPass
 {
     private CloudLayer? appliedClouds;
-    private ID3D11ShaderResourceView? cloudTexture, weatherTexture;
+    private PhotoTexture? cloudSurface, weatherSurface;
+    private ID3D11ShaderResourceView? cloudTexture => cloudSurface?.View;
+    private ID3D11ShaderResourceView? weatherTexture => weatherSurface?.View;
+    internal (long Allocations, long Uploads, long Bytes) HimawariTransfers;
     internal volatile bool AnimatingWeather;
     private ID3D11PixelShader? cloudPs;
     private ID3D11VertexShader? cloudVs;
@@ -61,39 +69,79 @@ internal sealed partial class TerrainPass
     private ID3D11Buffer? cloudConstants;
     private readonly Vector4[] cloudCamera = new Vector4[HimawariGpu.CloudConstantCount];
 
+    // A transparent field contributes neither extinction nor a coastline pass.
+    // RGBA8 bytes are little-endian here; no CPU alpha plane or copy is required.
+    private static bool HasCloudAlpha(byte[] rgba)
+    {
+        var pixels = MemoryMarshal.Cast<byte, uint>(rgba);
+        var alpha = new Vector<uint>(0xff000000u);
+        int i = 0;
+        for (; i <= pixels.Length - Vector<uint>.Count; i += Vector<uint>.Count)
+            if ((new Vector<uint>(pixels.Slice(i, Vector<uint>.Count)) & alpha) != Vector<uint>.Zero) return true;
+        for (; i < pixels.Length; i++)
+            if ((pixels[i] & 0xff000000u) != 0) return true;
+        return false;
+    }
+
     internal void BindClouds(CloudLayer? next)
     {
         if (ReferenceEquals(appliedClouds, next)) return;
         var patch = next?.Patch;
         var previous = appliedClouds?.Patch;
-        void Upload(ref ID3D11ShaderResourceView? view, byte[]? before, byte[]? pixels)
+        bool sameSize = previous != null && patch != null &&
+            previous.Width == patch.Width && previous.Height == patch.Height;
+        bool Upload(ref PhotoTexture? surface, byte[]? before, byte[]? pixels, bool clouds)
         {
-            if (ReferenceEquals(before, pixels) && (pixels == null || view != null &&
-                previous!.Width == patch!.Width && previous.Height == patch.Height)) return;
-            view?.Dispose();
-            view = null;
-            if (pixels != null)
+            if (ReferenceEquals(before, pixels) && (pixels == null || sameSize)) return false;
+            // Check only replacement patches, never the per-frame path. Different
+            // observations can carry unchanged weather; bound comparisons to the
+            // normal 1024x1024 transfer size and reject changed centres cheaply.
+            if (sameSize && pixels != null && before != null && pixels.Length <= 4 * 1024 * 1024 &&
+                before[before.Length/2] == pixels[pixels.Length/2] && pixels.AsSpan().SequenceEqual(before))
+                return false;
+            if (pixels == null || (clouds && !HasCloudAlpha(pixels)))
             {
-                uint w = (uint)patch!.Width, h = (uint)patch.Height;
-                using var texture = device.CreateTexture2D(PhotoDescription(Format.R8G8B8A8_UNorm, w, h, true));
-                dc.UpdateSubresource(pixels, texture, 0, w * 4);
-                view = device.CreateShaderResourceView(texture);
-                dc.GenerateMips(view);
+                if (surface == null) return false;
+                surface.Dispose();
+                surface = null;
+                return true;
             }
+            if (!sameSize || surface == null)
+            {
+                surface?.Dispose();
+                surface = null;
+                using var texture = device.CreateTexture2D(PhotoDescription(Format.R8G8B8A8_UNorm,
+                    (uint)patch!.Width, (uint)patch.Height, true));
+                surface = new PhotoTexture(device, texture);
+                HimawariTransfers.Allocations++;
+            }
+            surface.Update(dc, pixels);
+            HimawariTransfers.Uploads++;
+            HimawariTransfers.Bytes += pixels.Length;
+            return true;
         }
-        Upload(ref cloudTexture, previous?.Rgba, next?.Opacity > 0 ? patch!.Rgba : null);
-        Upload(ref weatherTexture, previous?.Weather, next?.WeatherStrength > 0 ? patch!.Weather : null);
+        bool cloudChanged = Upload(ref cloudSurface, appliedClouds?.Opacity > 0 ? previous!.Rgba : null,
+            next?.Opacity > 0 ? patch!.Rgba : null, true);
+        bool weatherChanged = Upload(ref weatherSurface, appliedClouds?.WeatherStrength > 0 ? previous!.Weather : null,
+            next?.WeatherStrength > 0 ? patch!.Weather : null, false);
+        bool moved = !sameSize || previous!.West != patch!.West || previous.East != patch.East ||
+            previous.South != patch.South || previous.North != patch.North;
         if (weatherTexture != null)
             constants[17] = new((float)patch!.West, (float)patch.North,
                 (float)(1 / (patch.East - patch.West)), (float)(1 / (patch.South - patch.North)));
         constants[18].X = next?.WeatherStrength ?? 0;
-        weatherProbe = null;
-        rainPose = null;
+        if (weatherChanged || moved || appliedClouds?.AnimateWeather != next?.AnimateWeather)
+        {
+            weatherProbe = null;
+            rainPose = null;
+        }
         if (next == null && !Style.CacheBackground) ReleaseBackground();
-        if (!ReferenceEquals(previous,patch) || appliedClouds?.Opacity != next?.Opacity)
+        if (cloudChanged || (cloudSurface != null && (moved || appliedClouds?.Opacity != next?.Opacity)))
             dirtyAircraft = true;
+        if (cloudChanged || weatherChanged || moved || appliedClouds?.Opacity != next?.Opacity ||
+            appliedClouds?.WeatherStrength != next?.WeatherStrength)
+            InvalidateBackground();
         appliedClouds = next;
-        InvalidateBackground();
     }
 
     // Match TerrainMesh's tangent frame. Rotate the ECEF basis to the mesh's
@@ -102,7 +150,7 @@ internal sealed partial class TerrainPass
     {
         if (cloudVs == null)
         {
-            cloudPs = Keep(device.CreatePixelShader(Compiler.Compile(CoastShader+"\n"+HimawariGpu.CloudShader, "PS", "Himawari", "ps_5_0").Span));
+            cloudPs = Keep(device.CreatePixelShader(Compiler.Compile(AtmosphereShader+"\n#define JAPAN_SOLAR_GLOW 1\n"+CoastShader+"\n"+HimawariGpu.CloudShader, "PS", "Himawari", "ps_5_0").Span));
             cloudVs = Keep(device.CreateVertexShader(Compiler.Compile(HimawariGpu.CloudShader, "VS", "Himawari", "vs_5_0").Span));
             var blend = BlendDescription.AlphaBlend;
             blend.RenderTarget[0].RenderTargetWriteMask = ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue;

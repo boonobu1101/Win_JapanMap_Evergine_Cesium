@@ -8,7 +8,6 @@ namespace Win_JapanMap.Aircraft;
 
 internal sealed partial class GeoAircraftAdapter
 {
-    private readonly Dictionary<(string Shape, bool HighPrecision), AircraftGeometry> models = new();
     private readonly Dictionary<(AircraftVisualProfile Profile, AirlineType Paint), Vector4[]> palettes = new();
 
     private readonly record struct Identity(string Type, string Flight, string Registration, string Company,
@@ -65,10 +64,7 @@ internal sealed partial class GeoAircraftAdapter
                 a.AltitudeFt - (a.RunwaySurfaceAltitudeFt ?? 0) <= 1500);
             return AircraftMeshFactory.Detail.Geometry(shape, high, gear);
         }
-        var key = (shape, high);
-        if (!models.TryGetValue(key, out var model))
-            models[key] = model = AircraftMeshFactory.NativeGeometry(shape, false, high);
-        return model;
+        return AircraftMeshFactory.Detail.Geometry(shape, high, false);
     }
 
     internal AircraftPose[] ConvertFrame(IReadOnlyList<RenderedAircraft> frame, bool byType, FlightStyle? style = null)

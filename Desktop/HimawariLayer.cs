@@ -5,18 +5,94 @@ using System.Text.Json;
 
 namespace Win_JapanMap;
 
-// One patch per visible camera. All state transitions except the pipe I/O run
-// on the owner dispatcher. An old request cannot replace a new camera's patch.
-internal sealed class HimawariLayer(HimawariCloudClient client, Action<HimawariClouds?, float> publish)
+// A window's visible panes and one speculative destination can share the same immutable
+// pixels. Only retain leased transfers, including when a pane changes level or is hidden.
+internal sealed class HimawariTransfers(HimawariCloudClient client)
 {
-    private CloudRegion? area;
+    internal readonly record struct Key(CloudRegion Region, bool Weather, bool WeatherOnly);
+    internal sealed record Result(CloudReply? Data, string Status, int PollMilliseconds);
+
+    internal sealed class Transfer(Key key, long started, CancellationTokenSource stop, Task<Result> ready)
+    {
+        internal readonly Key Query = key;
+        internal readonly Task<Result> Ready = ready;
+        internal int Users;
+        internal bool Fresh(long now) => !stop.IsCancellationRequested &&
+            (!Ready.IsCompleted || Ready.IsCompletedSuccessfully && now - started < Ready.Result.PollMilliseconds);
+        internal void Close()
+        {
+            if (!Ready.IsCompleted) stop.Cancel();
+            stop.Dispose();
+        }
+    }
+
+    private readonly Dictionary<Key, Transfer> live = [];
+
+    // Do not reacquire another pane's old generation during a manual refresh.
+    internal void Invalidate() => live.Clear();
+
+    internal Transfer Acquire(Key query, long now, CancellationToken lifetime)
+    {
+        if (!live.TryGetValue(query, out var transfer) || !transfer.Fresh(now))
+        {
+            // An unchanged reply is useful only together with the pixels of this exact query.
+            var previous = transfer?.Ready.IsCompletedSuccessfully == true ? transfer.Ready.Result.Data : null;
+            var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+            var token = stop.Token;
+            transfer = new(query, now, stop, Task.Run(() => Read(query, previous, token)));
+            live[query] = transfer;
+        }
+        transfer.Users++;
+        return transfer;
+    }
+
+    internal void Release(ref Transfer? slot)
+    {
+        var transfer = slot;
+        slot = null;
+        if (transfer == null || --transfer.Users != 0) return;
+        if (live.GetValueOrDefault(transfer.Query) == transfer) live.Remove(transfer.Query);
+        transfer.Close();
+    }
+
+    private async Task<Result> Read(Key query, CloudReply? previous, CancellationToken token)
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            var reply = await client.RequestAsync(query.Region, previous?.Frame, token, query.Weather,
+                query.WeatherOnly, enhanceVisible: !query.WeatherOnly).ConfigureAwait(false);
+            return reply.Status switch
+            {
+                "ok" => new(reply, "", 60_000),
+                "unchanged" when previous != null => new(previous, "", 60_000),
+                "unavailable" => new(null, "完成した観測を待っています", 15_000),
+                "outside" => new(null, "観測範囲外", 15_000),
+                _ => new(null, "配信元のデータを確認してください", 15_000)
+            };
+        }
+        catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException or
+            OperationCanceledException or JsonException or InvalidDataException)
+        {
+            return new(null, e is JsonException or InvalidDataException ? "応答形式エラー" : "Win Hima Air の配信待ち", 10_000);
+        }
+    }
+}
+
+// Slot ownership and publication stay on the dispatcher. I/O never blocks the renderer.
+internal sealed class HimawariLayer(HimawariTransfers transfers, Action<HimawariClouds?, float> publish)
+{
+    internal HimawariLayer(HimawariCloudClient client, Action<HimawariClouds?, float> publish)
+        : this(new HimawariTransfers(client), publish) { }
+
+    private HimawariTransfers.Transfer? active, prepared;
+    private Task pending = Task.CompletedTask;
+    internal Task PendingInitialPatch => patch == null ? pending : Task.CompletedTask;
     private HimawariClouds? patch;
-    private string? generation;
+    private CloudReply? published;
     private string? heightMode;
-    private bool includeWeather, weatherOnly, weatherAvailable, windAvailable;
+    private bool includeWeather, weatherAvailable, windAvailable;
     private int opacity;
-    private long nextPoll;
-    private CancellationTokenSource? pending;
     private string status = "";
 
     internal static CloudRegion RegionFor(TerrainView view, CloudRegion? current)
@@ -70,77 +146,99 @@ internal sealed class HimawariLayer(HimawariCloudClient client, Action<HimawariC
     private void Clear(string message)
     {
         status = message;
-        generation = null;
         if (patch == null) return;
+        published = null;
         patch = null;
         Rebind();
     }
 
+    internal void CancelPreload() => transfers.Release(ref prepared);
+
     internal void Reset()
     {
-        pending?.Cancel();
-        pending = null;
-        area = null;
-        nextPoll = 0;
+        pending = Task.CompletedTask;
+        CancelPreload();
+        transfers.Release(ref active);
         Clear("");
     }
 
-    internal async Task UpdateAsync(TerrainView view, int percent, long now, CancellationToken lifetime,
+    internal Task Preload(TerrainView view, int percent, long now, CancellationToken lifetime, bool requestWeather = false)
+    {
+        if (lifetime.IsCancellationRequested) return Task.CompletedTask;
+        var region = RegionFor(view, active?.Query.Region);
+        var query = new HimawariTransfers.Key(region, requestWeather, requestWeather && percent == 0);
+        if (prepared?.Query == query && (prepared.Fresh(now) ||
+            prepared.Ready.IsCompletedSuccessfully && prepared.Ready.Result.Data != null)) return prepared.Ready;
+        transfers.Release(ref prepared);
+        if (active?.Query == query && active.Fresh(now)) return active.Ready;
+        prepared = transfers.Acquire(query, now, lifetime);
+        return prepared.Ready;
+    }
+
+    internal Task UpdateAsync(TerrainView view, int percent, long now, CancellationToken lifetime,
         bool requestWeather = false)
     {
-        var region = RegionFor(view, area);
+        if (lifetime.IsCancellationRequested) return Task.CompletedTask;
         bool omitClouds = requestWeather && percent == 0;
-        if (area != region || includeWeather != requestWeather || weatherOnly != omitClouds)
+        // Prefer the actual requested destination over the current region's recentering margin.
+        bool usePrepared = prepared is { Query: var candidate } && candidate.Weather == requestWeather &&
+            candidate.WeatherOnly == omitClouds && RegionFor(view, candidate.Region) == candidate.Region;
+        var region = usePrepared ? prepared!.Query.Region : RegionFor(view, active?.Query.Region);
+        var query = new HimawariTransfers.Key(region, requestWeather, omitClouds);
+        bool restyle = opacity != percent;
+        opacity = percent;
+        if (active?.Query == query && active.Fresh(now))
         {
-            Reset();
-            area = region;
-            includeWeather = requestWeather;
-            weatherOnly = omitClouds;
+            if (restyle && patch != null) Rebind();
+            return pending;
         }
-        if (opacity != percent)
+
+        // Acquire before releasing: a completed prefetch is bound synchronously, and an
+        // in-flight prefetch becomes the foreground request without another pipe connection.
+        var request = transfers.Acquire(query, now, lifetime);
+        var preview = usePrepared && prepared!.Ready.IsCompletedSuccessfully ? prepared.Ready.Result.Data : null;
+        if (usePrepared || prepared is {} p && (p.Query.Weather != requestWeather || p.Query.WeatherOnly != omitClouds))
+            transfers.Release(ref prepared);
+        bool compatible = active != null && active.Query.Weather == requestWeather && active.Query.WeatherOnly == omitClouds;
+        transfers.Release(ref active);
+        active = request;
+        includeWeather = requestWeather;
+        if (!request.Ready.IsCompletedSuccessfully)
         {
-            opacity = percent;
-            if (patch != null) Rebind();
+            // Keep geographically valid pixels through zoom/LOD changes. Do not carry an
+            // unrelated airport's patch or a weather-only buffer into the new camera.
+            // Fixed tours may dwell longer than the polling interval. Show the prepared
+            // region right away while revalidating its generation with the server.
+            if (preview != null) Publish(preview);
+            else if (!compatible || patch == null || view.Longitude < patch.West || view.Longitude >= patch.East ||
+                view.Latitude <= patch.South || view.Latitude > patch.North) Clear("接続中");
+            else if (restyle) Rebind();
         }
-        if (pending != null || now < nextPoll || lifetime.IsCancellationRequested) return;
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
-        pending = request;
-        if (patch == null) status = "接続中";
-        var previous = generation;
-        try
+        return pending = ApplyAsync(request, lifetime);
+    }
+
+    private async Task ApplyAsync(HimawariTransfers.Transfer request, CancellationToken lifetime)
+    {
+        var result = await request.Ready;
+        if (lifetime.IsCancellationRequested || active != request) return;
+        if (result.Data is not {} image)
         {
-            var result = await Task.Run(() => client.RequestAsync(region, previous, request.Token, requestWeather,
-                omitClouds, enhanceVisible: !omitClouds), request.Token);
-            if (request.IsCancellationRequested) return;
-            nextPoll = now + 60_000;
-            if (result.Status == "unchanged") return;
-            if (result.Status != "ok")
-            {
-                Clear(result.Status switch
-                {
-                    "unavailable" => "完成した観測を待っています",
-                    "outside" => "観測範囲外",
-                    _ => "配信元のデータを確認してください"
-                });
-                nextPoll = now + 15_000;
-                return;
-            }
-            generation = result.Frame;
-            heightMode = result.HeightMode;
-            weatherAvailable = result.WeatherAvailable;
-            windAvailable = result.WindAvailable;
-            patch = new(region.West, region.South, region.East, region.North,
-                region.Width, region.Height, result.Rgba, result.ObservedAt, result.Weather);
-            Rebind();
+            Clear(result.Status);
+            return;
         }
-        catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException or
-            OperationCanceledException or JsonException or InvalidDataException)
-        {
-            if (request.IsCancellationRequested) return;
-            Clear(e is JsonException or InvalidDataException ? "応答形式エラー" : "Win Hima Air の配信待ち");
-            nextPoll = now + 10_000;
-        }
-        finally { if (pending == request) pending = null; }
+        if (!ReferenceEquals(published, image)) Publish(image);
+    }
+
+    private void Publish(CloudReply image)
+    {
+        var region = image.Region;
+        published = image;
+        heightMode = image.HeightMode;
+        weatherAvailable = image.WeatherAvailable;
+        windAvailable = image.WindAvailable;
+        patch = new(region.West, region.South, region.East, region.North,
+            region.Width, region.Height, image.Rgba, image.ObservedAt, image.Weather);
+        Rebind();
     }
 }
 
@@ -151,32 +249,58 @@ internal sealed partial class GeoPane
     private int weatherStrength;
     internal string CloudCaption => cloudLayer?.Caption(view) ?? "地図を準備中";
 
-    internal void UpdateClouds(bool force=false)
+    private bool CloudsEnabled(out bool weather, out int percent)
     {
         var settings = DesktopApp.Rendering;
-        bool weather = settings.HimawariPrecipitationEnableBit;
-        if (closed || !IsVisible || !(settings.HimawariCloudsEnableBit || weather))
-        {
-            cloudLayer?.Reset();
-            cloudLayer = null;
-            return;
-        }
-        if (displayed == null || owner.WindowState == System.Windows.WindowState.Minimized) return;
-        cloudLayer ??= new(new HimawariCloudClient(), (patch, opacity) =>
+        weather = settings.HimawariPrecipitationEnableBit;
+        percent = settings.HimawariCloudsEnableBit ? settings.HimawariOpacityPercent : 0;
+        return !closed && IsVisible && (settings.HimawariCloudsEnableBit || weather);
+    }
+
+    private HimawariLayer EnsureCloudLayer() => cloudLayer ??= new(
+        owner is GeoPreview preview ? preview.CloudTransfers : new HimawariTransfers(new HimawariCloudClient()), (patch, opacity) =>
         {
             if (closed) return;
             renderer.SetHimawariClouds(patch, opacity, animateWeather, weatherStrength * .01f);
             drawPending = true;
             Subscribe();
         });
+
+    private void CancelCloudPreload() => cloudLayer?.CancelPreload();
+
+    private void PreloadClouds(TerrainView target)
+    {
+        if (!CloudsEnabled(out var weather, out var percent) || owner.WindowState == System.Windows.WindowState.Minimized) return;
+        _ = EnsureCloudLayer().Preload(target, percent, Environment.TickCount64, lifetime.Token, weather);
+    }
+
+    // A fade may hide the last fraction of a pending cloud transfer. Never wait for
+    // the pipe's full connection timeout when Win Hima Air is unavailable.
+    private async Task WaitClouds(CancellationToken ct)
+    {
+        if (cloudLayer?.PendingInitialPatch is not { IsCompleted: false } task) return;
+        await Task.WhenAny(task, Task.Delay(500, ct));
+        ct.ThrowIfCancellationRequested();
+    }
+
+    internal void UpdateClouds(bool force=false)
+    {
+        if (!CloudsEnabled(out var weather, out var percent))
+        {
+            cloudLayer?.Reset();
+            cloudLayer = null;
+            return;
+        }
+        if (owner.WindowState == System.Windows.WindowState.Minimized) return;
+        var settings = DesktopApp.Rendering;
+        var layer = EnsureCloudLayer();
         bool animate = weather && settings.HimawariAnimationEnableBit;
         bool restyle = animateWeather != animate || weatherStrength != settings.HimawariWeatherStrengthPercent;
         animateWeather = animate;
         weatherStrength = settings.HimawariWeatherStrengthPercent;
-        if (force) cloudLayer.Reset();
-        _ = cloudLayer.UpdateAsync(view, settings.HimawariCloudsEnableBit ? settings.HimawariOpacityPercent : 0,
-            Environment.TickCount64, lifetime.Token, weather);
-        if (restyle) cloudLayer.Rebind();
+        if (force) layer.Reset();
+        _ = layer.UpdateAsync(view, percent, Environment.TickCount64, lifetime.Token, weather);
+        if (restyle) layer.Rebind();
         // The render worker can finish the first frame after WPF unsubscribes.
         if (animate && renderer.IsAnimatingWeather) Subscribe();
     }
@@ -184,8 +308,11 @@ internal sealed partial class GeoPane
 
 internal sealed partial class GeoPreview
 {
+    internal HimawariTransfers CloudTransfers { get; } = new(new HimawariCloudClient());
+
     private void UpdateCloudLayers(bool force=false)
     {
+        if (force) CloudTransfers.Invalidate();
         wide.UpdateClouds(force);
         detail?.UpdateClouds(force);
         airport?.UpdateClouds(force);

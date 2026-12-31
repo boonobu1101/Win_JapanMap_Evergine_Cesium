@@ -35,6 +35,8 @@ internal sealed partial class TerrainPass
         private ID3D11ShaderResourceView view;
         private bool filtered;
         internal uint Width { get; }
+        // Weather shader LOD is independent of the map filtering toggle.
+        internal ID3D11ShaderResourceView View => view;
 
         internal PhotoTexture(ID3D11Device device, ID3D11Texture2D source)
         {

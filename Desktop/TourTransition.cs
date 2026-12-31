@@ -12,7 +12,21 @@ internal sealed partial class GeoPane
     private GeoTiles? preloadSource;
     private (TerrainMesh Mesh, byte[] Pixels, int MapsMissing, int DemMissing)? preloadedFrame;
     private (byte[] Data,int X,int Y,int Loaded)? preloadedDetail;
-    internal void CancelPreload(){preloadCancellation?.Cancel();preloadedFrame=null;preloadedDetail=null;preloadView=null;}
+    internal void CancelPreload()
+    {
+        CancelCloudPreload();
+        CancelTerrainPreload();
+    }
+
+    private void CancelTerrainPreload()
+    {
+        preloadCancellation?.Cancel();
+        preloadTask=null;
+        preloadedFrame=null;
+        preloadedDetail=null;
+        preloadView=null;
+        preloadSource=null;
+    }
     internal void PreloadAirport(AirportTourShot shot, bool approach)
     {
         var path=AirportApproachPath.For(shot);
@@ -25,8 +39,9 @@ internal sealed partial class GeoPane
     }
     private void PreloadView(TerrainView target,string name)
     {
+        PreloadClouds(target);
         if(preloadSource==tiles && preloadView?.Camera==target.Camera && (preloadedFrame!=null || preloadTask is {IsCompleted:false}))return;
-        CancelPreload();
+        CancelTerrainPreload();
         var source=tiles;
         preloadView=target;preloadSource=source;
         var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -61,6 +76,7 @@ internal sealed partial class GeoPane
         double until=Now+30;
         while(Now<until && (displayed?.Camera!=view.Camera || pending!=null))
             await Task.Delay(25,ct);
+        await WaitClouds(ct);
         DesktopApp.Log($"Tour destination ready={displayed?.Camera==view.Camera && pending==null}");
     }
     internal bool IsFaded => renderer.Fade > 0;

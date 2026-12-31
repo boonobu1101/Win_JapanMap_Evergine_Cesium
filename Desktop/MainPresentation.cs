@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using Win_JapanMap.Services;
 using Win_AirMap.Models;
 using Win_AirMap.ViewModels;
+using ScreenOverlay=CommonGeoRenderer.Native.ScreenOverlay;
 using WPath=System.Windows.Shapes.Path;
 
 namespace Win_JapanMap;
@@ -347,6 +348,9 @@ internal sealed partial class GeoPreview
         credit.VerticalAlignment=VerticalAlignment.Bottom;credit.Background=new SolidColorBrush(Color.FromArgb(190,10,18,20));
         credit.TextWrapping=TextWrapping.Wrap;
         var layers = new FrameworkElement[] { new Grid { Children = { caption } }, new Grid { Children = { locator } }, new Grid { Children = { credit } } };
+        // An overlay can outlive the UI tick on the render worker. Reuse immutable pixels,
+        // never write into a buffer already handed to the renderer.
+        var cache=new (Size Size, string Text, string Title, string Detail, Point Marker, Visibility Visible, ScreenOverlay? Image)[layers.Length];
         void Place()
         {
             var target = views.Children.OfType<GeoPane>().FirstOrDefault(p => p.Visibility == Visibility.Visible && p.IsVisible);
@@ -355,11 +359,24 @@ internal sealed partial class GeoPreview
             if (target is null || target.ActualWidth < 1 || target.ActualHeight < 1) return;
             double width = target.ActualWidth, height = target.ActualHeight;
             credit.MaxWidth = Math.Min(1100, width);
-            var overlays = new List<CommonGeoRenderer.Native.ScreenOverlay>();
+            var overlays = new List<ScreenOverlay>(layers.Length);
+            var size = new Size(width,height);
             for (int i = 0; i < layers.Length; i++)
             {
                 var layer = layers[i];
-                layer.Measure(new Size(width,height));
+                string text=i==0 ? clockText.Text : i==2 ? credit.Text : "";
+                string title=i==0 ? airportName.Text : "", detail=i==0 ? english.Text : "";
+                var point=i==1 ? new Point(Canvas.GetLeft(marker),Canvas.GetTop(marker)) : default;
+                var visible=i==1 ? locator.Visibility : Visibility.Visible;
+                ref var entry=ref cache[i];
+                if(entry.Size==size && entry.Text==text && entry.Title==title && entry.Detail==detail &&
+                    entry.Marker.Equals(point) && entry.Visible==visible)
+                {
+                    if(entry.Image!=null)overlays.Add(entry.Image);
+                    continue;
+                }
+                entry=(size,text,title,detail,point,visible,null);
+                layer.Measure(size);
                 int w = (int)Math.Ceiling(layer.DesiredSize.Width), h = (int)Math.Ceiling(layer.DesiredSize.Height);
                 if (w <= 0 || h <= 0) continue;
                 layer.Arrange(new Rect(0,0,w,h));
@@ -368,8 +385,9 @@ internal sealed partial class GeoPreview
                 bitmap.Render(layer);
                 var pixels = new byte[w*h*4];
                 bitmap.CopyPixels(pixels,w*4,0);
-                overlays.Add(new(pixels,w,h,(float)(i==1?0:Math.Max(0,width-w)/width),
-                    (float)(i==0?0:Math.Max(0,height-h)/height),(float)(w/width),(float)(h/height)));
+                entry.Image=new(pixels,w,h,(float)(i==1?0:Math.Max(0,width-w)/width),
+                    (float)(i==0?0:Math.Max(0,height-h)/height),(float)(w/width),(float)(h/height));
+                overlays.Add(entry.Image);
             }
             target.SetScreenOverlays(overlays);
         }

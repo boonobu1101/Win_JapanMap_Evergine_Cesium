@@ -140,6 +140,14 @@ float4 PS(Vertex v) : SV_Target {
         sum += float4(rgb,1) * alpha;
         if (sum.a > .992) break;
     }
+    #ifdef JAPAN_SOLAR_GLOW
+    // Warm the illuminated cloud tops without changing transmission or the coastline.
+    [branch] if (atmosphereFactors.z > 0 && sum.a > 0) {
+        float glow = SolarGlow(AtmosphereRay(v.position.xy));
+        float3 warm = sum.rgb * float3(1, .55, .48) + sum.a * float3(.34, .045, .025);
+        sum.rgb = lerp(sum.rgb, min(warm, sum.a), glow);
+    }
+    #endif
     #ifdef JAPAN_COAST
     // The terrain end point is independent of satellite parallax and cloud height.
     if (sum.a > .001 && z != parameters.x) {

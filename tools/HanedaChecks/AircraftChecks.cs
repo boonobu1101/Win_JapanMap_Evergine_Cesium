@@ -38,6 +38,34 @@ internal static partial class Program
         Console.WriteLine("PASS one-line altitude and speed, readable and standard labels, ground and playback");
     }
 
+    private static void TestAircraftPolygons(GeoAircraftAdapter adapter)
+    {
+        var models=new HashSet<AircraftGeometry>(ReferenceEqualityComparer.Instance);
+        foreach(string code in "B738 B38M A320 A20N A321 A21N E190 B763 A333 A359 B77W B788 B789 B78X GLEX".Split())
+        foreach(bool high in new[]{false,true})
+        {
+            var aircraft=new RenderedAircraft { Key=code, Flight="ANA793", TypeCode=code, Lat=35.55,
+                Lon=139.78, AltitudeFt=1200, DisplayState=AircraftDisplayState.FinalApproach };
+            var style=new FlightStyle { HighPrecisionModels=high };
+            AircraftGeometry Mesh(FlightStyle options)=>adapter.ConvertFrame([aircraft],true,options).Single().Model;
+            var model=Mesh(style);
+            Check(models.Add(model) && model.WingLampRatio.HasValue && model.LandingLampRatio.HasValue &&
+                model.PaintTexels?.Length==model.Triangles.Length && model.Triangles.Length%3==0,"Typed airframe "+code);
+            Check(ReferenceEquals(model,Mesh(style with { AirlineLivery=true, AircraftCabinLights=true, AircraftHeadlights=true })),
+                "Light and paint switches must share the airframe "+code);
+            var gear=Mesh(style with { AircraftGear=true });
+            Check(gear.TaxiLampRatio.HasValue && gear.Triangles.Length>model.Triangles.Length &&
+                gear.Triangles.AsSpan(0,model.Triangles.Length).SequenceEqual(model.Triangles),"Gear must retain the airframe "+code);
+        }
+        var government=AircraftType3DModelResolver.ResolvePresentation("B77W","JF001","80-1111","",false,true,true);
+        Check(government.AircraftShapeKey=="b777-300er","Government 777");
+        Check(AircraftType3DModelResolver.ResolvePresentation("EC35","","","",false,true,false).IsHelicopterLabelOnly,
+            "Helicopter label-only presentation");
+        Check(AircraftType3DModelResolver.ResolvePresentation("","ANA793","","",false,true,false,true).UsesGenericAirliner3DModel,
+            "Generic airliner for missing FR24 type");
+        Console.WriteLine("PASS polygon sharing, gear and lights for 15 types at two precision levels, government 777 and FR24");
+    }
+
     private static void TestAircraft()
     {
         TestAircraftLabels();
@@ -49,6 +77,7 @@ internal static partial class Program
         renderer.SolarTime = new DateTimeOffset(2026,6,1,3,0,0,TimeSpan.Zero);
         renderer.Upload(mesh,Enumerable.Repeat((byte)105,width*width*4).ToArray());
         var adapter = new GeoAircraftAdapter();
+        TestAircraftPolygons(adapter);
         TestLargeOrbitFrames(renderer,adapter);
 
         AircraftPose Pose(FlightStyle style, double speed=52, string airline="ANA", bool ground=true) =>

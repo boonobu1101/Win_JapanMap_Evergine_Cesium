@@ -17,20 +17,46 @@ internal sealed partial class TerrainPass
     private ID3D11BlendState? screenBlend;
     private ID3D11DepthStencilState? screenDepth;
     private IReadOnlyList<ScreenOverlay>? previousOverlays;
-    private readonly List<ID3D11ShaderResourceView> screenTextures = [];
+    private readonly List<PhotoTexture> screenTextures = [];
+
+    private PhotoTexture CreateOverlay(ScreenOverlay overlay)
+    {
+        // Allocate a writable default resource for subsequent clock and caption updates.
+        using var texture = device.CreateTexture2D(PhotoDescription(Format.B8G8R8A8_UNorm,
+            (uint)overlay.Width, (uint)overlay.Height, false));
+        dc.UpdateSubresource(overlay.Pixels, texture, 0, (uint)overlay.Width * 4);
+        return new PhotoTexture(device, texture);
+    }
 
     internal void DrawScreenOverlays(IReadOnlyList<ScreenOverlay> overlays)
     {
         if (!ReferenceEquals(previousOverlays, overlays))
         {
             dc.PSSetShaderResource(18, null!);
-            foreach (var view in screenTextures) view.Dispose();
-            screenTextures.Clear();
-            foreach (var overlay in overlays)
+            // A ticking clock changes the list every second. Preserve the other
+            // overlays and update the existing clock surface when it still fits.
+            while (screenTextures.Count > overlays.Count)
             {
-                using var texture = device.CreateTexture2D<byte>(overlay.Pixels, Format.B8G8R8A8_UNorm,
-                    (uint)overlay.Width, (uint)overlay.Height, 1, 1);
-                screenTextures.Add(device.CreateShaderResourceView(texture));
+                screenTextures[^1].Dispose();
+                screenTextures.RemoveAt(screenTextures.Count - 1);
+            }
+            for (int i = 0; i < overlays.Count; i++)
+            {
+                var overlay = overlays[i];
+                if (i < screenTextures.Count)
+                {
+                    var previous = previousOverlays![i];
+                    if (overlay.Width == previous.Width && overlay.Height == previous.Height)
+                    {
+                        if (!ReferenceEquals(overlay.Pixels, previous.Pixels) &&
+                            !overlay.Pixels.AsSpan().SequenceEqual(previous.Pixels))
+                            screenTextures[i].Update(dc, overlay.Pixels);
+                        continue;
+                    }
+                    screenTextures[i].Dispose();
+                    screenTextures[i] = CreateOverlay(overlay);
+                }
+                else screenTextures.Add(CreateOverlay(overlay));
             }
             previousOverlays = overlays;
         }
@@ -61,7 +87,7 @@ internal sealed partial class TerrainPass
         {
             var o=overlays[i];
             dc.RSSetViewport(o.X*size,o.Y*height,o.W*size,o.H*height);
-            dc.PSSetShaderResource(18,screenTextures[i]);
+            dc.PSSetShaderResource(18,screenTextures[i].View);
             dc.Draw(3,0);
         }
         dc.PSSetShaderResource(18, null!);
