@@ -171,6 +171,7 @@ internal sealed partial class GeoPreview
 
     private void StopPlaneOrbit()
     {
+        CancelAirportApproach();
         if(largeOrbitActive)
         {
             airportName.Text=lastAirport?.Name??"";

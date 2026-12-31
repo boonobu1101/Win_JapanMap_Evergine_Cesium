@@ -7,6 +7,42 @@ using Win_JapanMap.Settings;
 
 internal static partial class Program
 {
+    private static void TestAirportApproaches(AirportTourSettings tour)
+    {
+        var planner=new AirportTourPlanner(new Random(724));
+        var major=AirportTourPlanner.Airports.Where(a=>AirportTourPlanner.MajorAirportCodes.Contains(a.Code));
+        var regional=AirportTourPlanner.Airports.First(a=>!AirportTourPlanner.MajorAirportCodes.Contains(a.Code));
+        int count=0;
+        foreach(var airport in major.Append(regional))
+        foreach(int slot in new[]{0,1,2,4})
+        {
+            var shot=planner.PlanSpecifiedShot(airport,tour,1,slot,true);
+            var path=AirportApproachPath.For(shot);
+            var start=path.Sample(0);
+            Check(Math.Abs(start.View.Distance-100000)<1 && Math.Abs(start.Tilt*180/Math.PI-75)<.001 &&
+                start.LookUp==0,"Airport aerial start");
+            var previous=start;
+            for(int frame=1;frame<=3600;frame++)
+            {
+                var current=path.Sample(frame/60d);
+                Check(current.View.Zoom>=previous.View.Zoom && current.View.Zoom-previous.View.Zoom<.005 &&
+                    current.View.Longitude==airport.Longitude && current.View.Latitude==airport.Latitude &&
+                    Math.Abs(current.Tilt-previous.Tilt)<.001,"Smooth airport descent");
+                previous=current;
+            }
+            float pitch=Math.Clamp((float)(Math.Abs(shot.PitchDeg)*Math.PI/180),.10f,1.5f);
+            float offset=(float)Math.Atan(Math.Tan(Math.PI/6)*9/16/3);
+            float tilt=Math.Min(1.55f,pitch+offset);
+            var centre=new CommonGeoRenderer.TerrainView(airport.Longitude,airport.Latitude,9);
+            double range=(shot.CameraDistanceMeters??shot.CameraHeightMeters/Math.Tan(pitch))/Math.Cos(tilt);
+            var expected=(centre with {Zoom=9+Math.Log2(centre.Distance/Math.Max(1,range))}).Clamp();
+            Check(previous==(expected,tilt,offset) && path.Sample(61)==previous &&
+                path.Yaw==-(float)(shot.HeadingDeg*Math.PI/180),"Original airport framing after 60 seconds");
+            count++;
+        }
+        Console.WriteLine($"PASS airport approach {count} major and regional shots, 3600 frames each");
+    }
+
     private static void TestTourWeights(SettingsWindow window, AirportTourSettings tour, string directory)
     {
         var page = window.Tabs.Items.OfType<TabItem>().Single(t => t.Header as string == "視点・空港巡回");
@@ -27,6 +63,12 @@ internal static partial class Program
             shot.IsMajorAirportStandardView ? 1 : shot.IsMajorAirportZoom ? 2 : -1;
         Check(Enumerable.Range(0,5).Select(i=>View(planner.PlanSpecifiedShot(airports[0],tour,1,i,true)))
             .SequenceEqual(new[]{-1,0,1,0,2}),"Original equal-weight cycle");
+        var approach=panel.Children.OfType<CheckBox>().Single(b=>
+            b.GetBindingExpression(CheckBox.IsCheckedProperty)?.ParentBinding.Path.Path==nameof(tour.AirportApproachEnableBit));
+        Check(approach.IsChecked==false && !tour.AirportApproachEnableBit,"Airport approach defaults off");
+        approach.SetCurrentValue(CheckBox.IsCheckedProperty,true);
+        Check(tour.AirportApproachEnableBit,"Airport approach control binding");
+        TestAirportApproaches(tour);
         int[] weights=[1,2,7,10,1,2,7];
         for(int i=0;i<rows.Length;i++)
             rows[i].Children.OfType<ComboBox>().Single().SetCurrentValue(ComboBox.SelectedItemProperty,weights[i]);
@@ -41,6 +83,7 @@ internal static partial class Program
             original.MajorAirportZoomWeight==1,"Legacy tour weights");
         tour.Save(path);
         var saved=AirportTourSettings.Load(path);
+        Check(!original.AirportApproachEnableBit && saved.AirportApproachEnableBit,"Airport approach legacy and saved settings");
         Check(original.LargeAircraftApproachSeconds==60 && original.LargeAircraftOrbitSpeedDegPerSecond==1 &&
             !original.LargeAircraftOrbitEnableBit && original.LargeAircraftOrbitWeight==1 &&
             saved.LargeAircraftOrbitEnableBit && saved.LargeAircraftOrbitWeight==10 &&

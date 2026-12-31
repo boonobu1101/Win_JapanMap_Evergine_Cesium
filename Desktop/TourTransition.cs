@@ -13,14 +13,10 @@ internal sealed partial class GeoPane
     private (TerrainMesh Mesh, byte[] Pixels, int MapsMissing, int DemMissing)? preloadedFrame;
     private (byte[] Data,int X,int Y,int Loaded)? preloadedDetail;
     internal void CancelPreload(){preloadCancellation?.Cancel();preloadedFrame=null;preloadedDetail=null;preloadView=null;}
-    internal void PreloadAirport(AirportTourShot shot)
+    internal void PreloadAirport(AirportTourShot shot, bool approach)
     {
-        var center=new TerrainView(shot.Airport.Longitude,shot.Airport.Latitude,9);
-        float pitch=Math.Clamp((float)(Math.Abs(shot.PitchDeg)*Math.PI/180),.10f,1.5f);
-        float tilt=Math.Min(1.55f,pitch+(float)Math.Atan(Math.Tan(Math.PI/6)*9/16/3));
-        double horizontal=shot.CameraDistanceMeters??shot.CameraHeightMeters/Math.Tan(pitch);
-        var target=(center with{Zoom=9+Math.Log2(center.Distance/Math.Max(1,horizontal/Math.Cos(tilt)))}).Clamp();
-        PreloadView(target,shot.Airport.Code);
+        var path=AirportApproachPath.For(shot);
+        PreloadView(approach ? path.Sample(0).View : path.Destination,shot.Airport.Code);
     }
     internal void PreloadBookmark(int index)
     {

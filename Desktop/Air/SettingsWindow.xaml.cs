@@ -296,6 +296,7 @@ public partial class SettingsWindow : Window
         Field(tour,"MinimumCameraDistanceMeters","最小距離（m）");
         Field(tour,"MaximumCameraDistanceMeters","最大距離（m）");
         Field(tour,"AirportCodes","巡回空港（指定順・空欄で全国）");
+        Field(tour,nameof(tour.AirportApproachEnableBit),"上空から60秒かけて空港に接近（主要空港を含む）");
         Field(tour,"StaySeconds","滞在時間（秒）");
         Field(tour,"PrioritizeTraffic","表示回数・未表示時間・航空機の動きを優先");
         Field(tour,"MajorAirportPriorityEnableBit","主要空港を優先");

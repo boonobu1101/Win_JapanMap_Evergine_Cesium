@@ -253,7 +253,7 @@ internal sealed partial class GeoPreview
             title.Visibility=ActualWidth>=1560?Visibility.Visible:Visibility.Collapsed;
             left.LayoutTransform=right.LayoutTransform=new ScaleTransform(Math.Min(1,ActualWidth/1350),Math.Min(1,ActualWidth/1350));
         };
-        wide.ManualMapInput=()=>{if(!tour.EnableBit){StopViews();if(mode.SelectedIndex is not (0 or 3))mode.SelectedIndex=0;}};
+        wide.ManualMapInput=()=>{CancelAirportApproach();if(!tour.EnableBit){StopViews();if(mode.SelectedIndex is not (0 or 3))mode.SelectedIndex=0;}};
         SetupOverlay();
         SourceInitialized+=(_,_)=>{ ((HwndSource)PresentationSource.FromVisual(this)).AddHook(ExtendWindowTrackSize); ApplyResolution(DesktopApp.RenderHeight); };
         var first=AirportTourPlanner.NextSpecifiedAirport(tour.AirportCodes,null)??AirportTourPlanner.Airports.First(a=>a.Code=="RJTT");
@@ -281,6 +281,7 @@ internal sealed partial class GeoPreview
             double delta = orbitTime > 0 ? Math.Clamp(now - orbitTime, 0, .2) : 0;
             orbitTime = now;
             if (tourCameraLocked) return false;
+            if (arrival != null) { AdvanceAirportApproach(now); return true; }
             if (orbitKey != null) { TickPlaneOrbit(now, delta); return true; }
             if (wide.Orbit && tour.AirportOrbitEnableBit && !playingViews)
             {
@@ -389,14 +390,55 @@ internal sealed partial class GeoPreview
         selecting=true;airports.SelectedItem=lastAirport;selecting=false;
         airportName.Text=lastAirport.Name;english.Text=lastAirport.EnglishName;
         Canvas.SetLeft(marker,(lastAirport.Longitude-122.2)*9-5.5);Canvas.SetTop(marker,(46.2-lastAirport.Latitude)*11-5.5);
-        wide.ShowAirport(shot);
+        bool descend=tour.AirportApproachEnableBit && !fixedTour.EnableBit;
+        var path=AirportApproachPath.For(shot);
+        if(descend)arrival=new(shot,selected,path);
+        wide.ShowAirport(path,descend);
         detail!.FollowTour(shot);
         airport!.FollowTour(shot);
+        if(!descend)BeginAirportStay(shot,selected);
+        TickLabels();
+    }
+
+    private sealed record AirportArrival(AirportTourShot Shot, AirportTourVisitCamera? Camera, AirportApproachPath Path)
+    {
+        internal double? WaitingSince;
+        internal double? Started;
+    }
+    private AirportArrival? arrival;
+
+    private void CancelAirportApproach()
+    {
+        if(arrival==null)return;
+        arrival=null;
+        wide.EndAirportApproach();
+    }
+
+    private void AdvanceAirportApproach(double now)
+    {
+        if(arrival is not {} active)return;
+        // Do not spend the descent on the previous airport while the initial map loads.
+        // Bound the wait so a missing tile cannot stall the tour indefinitely.
+        if(active.Started==null)
+        {
+            active.WaitingSince??=now;
+            if(tour.AirportApproachEnableBit && !wide.AirportMapReady && now-active.WaitingSince.Value<30)return;
+            active.Started=now;
+        }
+        double elapsed=tour.AirportApproachEnableBit ? now-active.Started.Value : AirportApproachPath.Seconds;
+        wide.ApplyAirportApproach(active.Path,elapsed);
+        if(elapsed<AirportApproachPath.Seconds)return;
+        CancelAirportApproach();
+        BeginAirportStay(active.Shot,active.Camera);
+    }
+
+    private void BeginAirportStay(AirportTourShot shot, AirportTourVisitCamera? selected)
+    {
         nextTour=DateTime.Now.AddSeconds(Math.Max(1,AirportTourPlanner.StayDurationSeconds(tour.StaySeconds,shot)));
         if(tour.EnableBit)
         {
             GetOrbitTargets().TryGetValue(shot.Airport.Code,out var target);
-            // A preselected departure/arrival may no longer be available at the end of preload.
+            // Recheck the selected aircraft after preloading and the optional descent.
             var camera=selected;
             if(camera==null || camera.Mode==AirportTourCameraMode.AircraftOrbit && camera.Aircraft?.Key!=target?.Key)
                 camera=AirportTourVisitCamera.Select(tour,target,Random.Shared);
@@ -407,7 +449,6 @@ internal sealed partial class GeoPreview
                 StartPlaneOrbit(aircraft.Key,2500,18,camera.OrbitSpeedDegPerSecond??tour.AircraftOrbitSpeedDegPerSecond,"通常旋回",true);
             }
         }
-        TickLabels();
     }
     private void TickLabels(){
         if(largeOrbitActive && latest.FirstOrDefault(a=>a.Key==orbitKey) is {} tracked)
@@ -438,7 +479,7 @@ internal sealed partial class GeoPreview
             if(GeoPane.Now-orbitStarted>=LargeAircraftFollowPath.DurationSeconds)FinishSolarTest();
             return;
         }
-        if(!tour.EnableBit || playingViews || tourTransition!=null)return;
+        if(arrival!=null || !tour.EnableBit || playingViews || tourTransition!=null)return;
         if(DateTime.Now>=nextTour)NextAirport();
         else if(planned==null && DateTime.Now>=nextTour.AddSeconds(-15))
         {
@@ -474,18 +515,32 @@ internal sealed partial class GeoPane
     }
     internal string Credit=>(useEsri && !sessionReady?sessions.StatusText:attribution.Text)+"　PLATEAU（国土交通省） / NASA Black Marble / © OpenStreetMap contributors";
     internal void Turn(double degrees){yaw-=(float)(degrees*Math.PI/180);if(displayed==null)Draw();else{drawPending=true;Subscribe();}}
-    internal void ShowAirport(AirportTourShot shot){
+    internal bool AirportMapReady=>displayed?.Camera==view.Camera;
+    private bool airportDescending;
+    internal void ShowAirport(AirportApproachPath path,bool descend)
+    {
         Orbit=true;
         ground=default;
-        yaw=-(float)(shot.HeadingDeg*Math.PI/180);
-        float pitch=Math.Clamp((float)(Math.Abs(shot.PitchDeg)*Math.PI/180),.10f,1.5f);
-        renderer.LookUp=(float)Math.Atan(Math.Tan(Math.PI/6)*9/16/3);
-        tilt=Math.Min(1.55f,pitch+renderer.LookUp);
-        var center=new TerrainView(shot.Airport.Longitude,shot.Airport.Latitude,9);
-        double horizontal=shot.CameraDistanceMeters??shot.CameraHeightMeters/Math.Tan(pitch);
-        double range=Math.Max(1,horizontal/Math.Cos(tilt));
-        SetCenter(center with{Zoom=9+Math.Log2(center.Distance/range)});
+        airportDescending=descend;
+        var pose=path.Sample(descend ? 0 : AirportApproachPath.Seconds);
+        yaw=path.Yaw;
+        tilt=pose.Tilt;
+        renderer.LookUp=pose.LookUp;
+        SetCenter(pose.View);
     }
+
+    internal void ApplyAirportApproach(AirportApproachPath path,double elapsed)
+    {
+        var pose=path.Sample(elapsed);
+        tilt=pose.Tilt;
+        renderer.LookUp=pose.LookUp;
+        view=pose.View;
+        // Advance the pose every frame, but fetch terrain only at zoom-level changes.
+        if(elapsed>=AirportApproachPath.Seconds || (pending==null && displayed?.Level!=view.Level))
+            Navigate(view,trackingFlight:true);
+    }
+
+    internal void EndAirportApproach()=>airportDescending=false;
     internal string[] CameraNames=>saved.Items.Cast<Bookmark>().Select(b=>b.Name).ToArray();
     internal int CameraSlot(int i)=>((Bookmark)saved.Items[i]).Slot;
     internal int IndexOfSlot(int slot)=>slot<0?-1:Array.FindIndex(saved.Items.Cast<Bookmark>().ToArray(),b=>b.Slot==slot);

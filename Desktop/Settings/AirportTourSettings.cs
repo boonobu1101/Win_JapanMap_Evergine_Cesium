@@ -84,6 +84,12 @@ public sealed class AirportTourSettings : ObservableObject
     }
 
     private bool _enableBit;
+    private bool _airportApproachEnableBit;
+    public bool AirportApproachEnableBit
+    {
+        get => _airportApproachEnableBit;
+        set => SetProperty(ref _airportApproachEnableBit, value);
+    }
     private bool _fixedAirportEnableBit = true;
     private bool _airportOrbitEnableBit;
     private bool _aircraftOrbitEnableBit;

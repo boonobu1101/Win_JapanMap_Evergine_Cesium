@@ -243,7 +243,7 @@ internal sealed partial class GeoPreview
     private void PreloadStop(TourStop stop)
     {
         if(stop.Large is {} plane) wide.PreloadLargeOrbit(plane,tour.LargeAircraftOrbitDistanceMeters,stop.Follow);
-        else if(stop.Shot is {} shot) wide.PreloadAirport(shot);
+        else if(stop.Shot is {} shot) wide.PreloadAirport(shot,tour.AirportApproachEnableBit);
     }
 
     private AirportTourShot? PlanAirport(IReadOnlyDictionary<string,RenderedAircraft> targets)
@@ -289,7 +289,7 @@ internal sealed partial class GeoPreview
             }
             var shot=stop.Shot!;
             if(tour.PreloadEnableBit){
-                wide.PreloadAirport(shot);
+                wide.PreloadAirport(shot,tour.AirportApproachEnableBit);
                 if(!await wide.WaitPreload(transition.Token)){
                     planned=stop;
                     nextTour=DateTime.Now.AddSeconds(1);
