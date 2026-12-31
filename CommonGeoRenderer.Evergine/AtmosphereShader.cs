@@ -18,7 +18,7 @@ internal sealed partial class TerrainPass
             float4 atmosphereFrame;      // 1/target height, sky brightness, azimuth, orthographic
             float4 atmosphereDisc;       // apparent sun direction, angular pixel size
             float4 atmosphereFactors;    // Mie density, haze illumination, reserved, direct exposure
-            float4 hazeRanges;           // horizontal/vertical starts (xy) and ends (zw) in metres
+            float4 hazeRanges;           // terrain start, end and horizon distance in metres
         }
 
         float3 AtmosphereSunDirection() { return atmosphereSun.xyz; }
@@ -61,11 +61,8 @@ internal sealed partial class TerrainPass
             return saturate(atmosphereHaze.rgb * tint * (atmosphereFrame.y * atmosphereFactors.y));
         }
 
-        // Match HazeDistances.Transmission for aircraft.
         float HazeAmount(float3 delta) {
-            float2 distances = float2(length(delta.xy), abs(delta.z));
-            float2 haze = smoothstep(hazeRanges.xy, hazeRanges.zw, distances);
-            return max(haze.x, haze.y);
+            return smoothstep(hazeRanges.x, hazeRanges.y, length(delta));
         }
 
         float3 AtmosphereHaze(float3 eyeToSurface, float3 legacySky) {

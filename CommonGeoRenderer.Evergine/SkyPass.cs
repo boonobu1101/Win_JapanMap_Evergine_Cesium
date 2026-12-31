@@ -46,7 +46,9 @@ internal sealed partial class TerrainPass
             float warm = smoothstep(-7, .3, atmosphereSun.w) * (1 - smoothstep(1, 17, atmosphereSun.w));
             float3 amber = float3(1, .24, .075) * (.82 + .18 * atmosphereDirect.rgb);
             amber.g += .30 * smoothstep(0, 14, atmosphereSun.w);
-            return saturate(lerp(baseColor, amber, horizon * direction * warm * .90) * atmosphereFrame.y);
+            float3 sky = saturate(lerp(baseColor, amber, horizon * direction * warm * .90) * atmosphereFrame.y);
+            float haze = smoothstep(hazeRanges.x, hazeRanges.y, hazeRanges.z);
+            return lerp(sky, AtmosphereHazeColor(ray), horizon * haze);
         }
 
         bool AtmosphereScatteringEnabled() {

@@ -51,7 +51,18 @@ internal static partial class Program
             if(blank[i]!=renderer.VerifiedPixels[i])regions.Add((i%640*6/640,i/640*4/360));
         Console.WriteLine($"City labels: {renderer.Labels} in {regions.Count}/24 regions");
         Check(regions.Count>=15 && renderer.Labels is >10 and <=100,"Place labels concentrated in the centre");
-        renderer.Style=renderer.Style with { GeographicLabelLimit=10 };
+        int clearCount=renderer.Labels;
+        var normalStyle=renderer.Style;
+        renderer.Style=normalStyle with { Haze=new(0,1000,0,1000), TerrainHaze=new(0,1000) };
+        renderer.Places=[];
+        Draw();
+        var hazyBlank=renderer.VerifiedPixels.ToArray();
+        renderer.Places=wide;
+        Draw();
+        Check(renderer.Labels==clearCount && Different(hazyBlank,renderer.VerifiedPixels.ToArray())>500,
+            "Geographic labels hidden by full haze");
+        Console.WriteLine($"PASS {clearCount} geographic labels under full haze");
+        renderer.Style=normalStyle with { GeographicLabelLimit=10 };
         Draw();
         Check(renderer.Labels is >0 and <=10,"Visible place limit");
         renderer.Places=[new("東京",35.68,139.75),new("隣",35.681,139.751),new("東京",35.8,139.4)];
@@ -102,15 +113,15 @@ internal static partial class Program
         var night = mesh with { RegionalLights = atlas };
         renderer.Aspect = 640f / 360;
         renderer.LookUp = 0;
-        var wideHaze = new HazeDistances(100000,1000000,210000,1500000);
-        uint[] Capture(float city, HazeDistances? haze = null)
+        var wideHaze = new Vector2(100000,1000000);
+        uint[] Capture(float city, Vector2? haze = null)
         {
-            renderer.Style = new() { Night=true, ForceNight=true, City=city, Dimming=.5f, MapQualityPercent=200, Haze=haze ?? wideHaze };
+            renderer.Style = new() { Night=true, ForceNight=true, City=city, Dimming=.5f, MapQualityPercent=200, TerrainHaze=haze ?? wideHaze };
             renderer.CaptureResolved(-.30017f, .4099f, view.Distance, 1);
             return renderer.VerifiedPixels.ToArray();
         }
         renderer.Upload(night, black);
-        var nearHaze = new HazeDistances(23000,167000,210000,1500000);
+        var nearHaze = new Vector2(23000,167000);
         var nearOn = Capture(1,nearHaze);
         var nearOff = Capture(0,nearHaze);
         var on = Capture(1);
@@ -204,6 +215,9 @@ internal static partial class Program
         Slide(nameof(settings.HazeVerticalStartKm), 300);
         Slide(nameof(settings.HazeVerticalEndKm), 900);
         var h = settings.Haze;
+        Slide(nameof(settings.HazeTerrainStartKm), 75);
+        Slide(nameof(settings.HazeTerrainEndKm), 525);
+        Check(settings.TerrainHaze==new Vector2(75000,525000) && settings.Haze==h, "Independent terrain sliders");
         Check(h == new HazeDistances(20000,100000,300000,900000), "Live distance binding");
         Check(h.Transmission(new(20000,0,0))==1 && h.Transmission(new(0,100000,0))==0 &&
             Math.Abs(h.Transmission(new(0,0,-600000))-.5f)<.0001f &&
@@ -231,7 +245,7 @@ internal static partial class Program
             foreach (bool airport in new[] {false,true})
             {
                 var style = GeoAircraftAdapter.Style(new(),new(),airport);
-                Check(style.Haze == h, "Shared haze settings");
+                Check(style.Haze == h && style.TerrainHaze==settings.TerrainHaze, "Shared haze settings");
                 foreach (string name in flags.Keys)
                 {
                     var mapped = typeof(FlightStyle).GetProperty(name[..^"EnableBit".Length])!;
@@ -329,8 +343,22 @@ internal static partial class Program
             var clear = renderer.ColorSignature;
             renderer.Style = renderer.Style with { Haze=new(0,1000,0,1000) };
             VerifyHaze();
+            Check(renderer.ColorSignature == clear,"Aircraft haze changed the terrain");
+            renderer.Style = renderer.Style with { TerrainHaze=new(0,1000) };
+            VerifyHaze();
             Check(renderer.ColorSignature != clear,"Haze slider did not invalidate the cached terrain");
         }
+        uint[] Horizon(Vector2 range)
+        {
+            renderer.Style=originalStyle with { TerrainHaze=range };
+            renderer.Draw(.3f,.05f,2700,1,true,20,30,.8);
+            return renderer.VerifiedPixels.ToArray();
+        }
+        var distant=Horizon(new(300000,465000));
+        var close=Horizon(new(10000,20000));
+        int changed=Enumerable.Range(0,640*100).Count(i=>distant[i]!=close[i]);
+        Check(changed>100,"Horizon sky did not respond to terrain distance");
+        Console.WriteLine($"PASS horizon haze, {changed} changed sky pixels");
         Console.WriteLine("PASS haze changes on cached terrain with solar atmosphere ON and OFF");
         renderer.Style = originalStyle;
         foreach (int quality in new[]{0,150,200,100})

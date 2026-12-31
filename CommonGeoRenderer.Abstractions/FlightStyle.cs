@@ -14,8 +14,6 @@ public readonly record struct GlyphBitmap(byte[] Alpha, float Advance);
 // Independent horizontal and vertical fades in local east/north/up metres.
 public readonly record struct HazeDistances(float HorizontalStart, float HorizontalEnd, float VerticalStart, float VerticalEnd)
 {
-    public Vector4 ShaderRanges => new(HorizontalStart, VerticalStart, HorizontalEnd, VerticalEnd);
-
     public float Transmission(Vector3 delta)
     {
         float horizontal = new Vector2(delta.X, delta.Y).Length();
@@ -44,6 +42,7 @@ public sealed record FlightStyle
     public float GroundSize {get;init;}=1;
     public float FarPixels {get;init;}=19;
     public bool BatchGroundLights {get;init;}=true;
+    public Vector2 TerrainHaze {get;init;} = new(300000,465000);
     public HazeDistances Haze {get;init;} = new(23000,167000,210000,1500000);
     public bool BuildingWindows {get;init;}=true;
     public bool GroundShadows {get;init;}=true;

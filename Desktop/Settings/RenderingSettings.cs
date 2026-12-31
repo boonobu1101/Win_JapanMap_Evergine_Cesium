@@ -45,6 +45,28 @@ internal sealed class RenderingSettings : ObservableObject
     private bool _airlineLivery;
     public bool AirlineLiveryEnableBit { get => _airlineLivery; set => SetProperty(ref _airlineLivery, value); }
     public const int DistanceLimit = 10000;
+    private int _terrainStart = 300, _terrainEnd = 465;
+    public int HazeTerrainStartKm
+    {
+        get => _terrainStart;
+        set {
+            int km = Math.Clamp(value, 0, DistanceLimit - 1);
+            if (km >= _terrainEnd) HazeTerrainEndKm = km + 1;
+            SetProperty(ref _terrainStart, km);
+        }
+    }
+    public int HazeTerrainEndKm
+    {
+        get => _terrainEnd;
+        set {
+            int km = Math.Clamp(value, 1, DistanceLimit);
+            if (km <= _terrainStart) HazeTerrainStartKm = km - 1;
+            SetProperty(ref _terrainEnd, km);
+        }
+    }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public System.Numerics.Vector2 TerrainHaze => new(_terrainStart*1000f, _terrainEnd*1000f);
+
     private int _hs = 23, _he = 167, _vs = 210, _ve = 1500;
     public int HazeHorizontalStartKm
     {
@@ -124,6 +146,12 @@ internal sealed class RenderingSettings : ObservableObject
             settings.HazeHorizontalStartKm = Math.Min(settings.HazeHorizontalEndKm-1,(int)Math.Round(start/h));
             settings.HazeVerticalEndKm = (int)Math.Round(end/v);
             settings.HazeVerticalStartKm = Math.Min(settings.HazeVerticalEndKm-1,(int)Math.Round(start/v));
+        }
+        if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty(nameof(HazeTerrainStartKm), out _)
+            && root.TryGetProperty(nameof(HazeHorizontalStartKm), out _))
+        {
+            settings.HazeTerrainEndKm = settings.HazeHorizontalEndKm;
+            settings.HazeTerrainStartKm = settings.HazeHorizontalStartKm;
         }
         return settings;
     }

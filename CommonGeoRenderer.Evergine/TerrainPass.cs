@@ -146,15 +146,19 @@ internal sealed partial class TerrainPass : IDisposable
             rgb = lerp(dot(rgb,float3(.299,.587,.114)).xxx,rgb,tone.z);
             rgb = saturate((rgb-.5)*tone.y+.5);
             float3 surface = lerp(float3(.23,.26,.27),pow(saturate(rgb),tone.w)*tone.x,balance.w);
-            surface = JapanSea(surface,v.lonlat,v.metres,paved)*light;
-            surface = AtmosphereSurfaceLight(n, surface);
+            float rim, weatherTransmission;
+            float3 illumination = AtmosphereSurfaceLight(n, light.xxx);
+            surface = JapanSea(surface,v.lonlat,v.metres,paved,rim)*illumination;
             // Use the unscaled DEM. The open sea and missing elevations are
             // stored as zero and must not turn into an uninterrupted snow field.
-            surface = HimawariSurface(surface,v.lonlat,v.metres,light,weatherBounds,weatherStyle.x);
+            surface = HimawariSurface(surface,v.lonlat,v.metres,light,weatherBounds,weatherStyle.x,weatherTransmission);
+            rim *= weatherTransmission;
             if(shadow.w>0){
                 float2 st=v.local.xy*shadow.z+.5;
                 float fade=1-smoothstep(.46,.5,max(abs(st.x-.5),abs(st.y-.5)));
-                surface*=1-.38*shadow.w*fade*groundShadow.SampleLevel(linearClamp,st,0);
+                float shade=1-.38*shadow.w*fade*groundShadow.SampleLevel(linearClamp,st,0);
+                surface*=shade;
+                rim*=shade;
             }
             if (sky.w > 0) {
                 float4 bulb = lamps.SampleLevel(linearClamp,v.uv,0);
@@ -184,13 +188,17 @@ internal sealed partial class TerrainPass : IDisposable
                 float fade=1-night.w*smoothstep(25000,120000,range);
                 float metersPerPixel=max(.01,v.pos.w*1.15470054/effects.w);
                 float unlit=layers.y>0?groundDarkness(v.lonlat,metersPerPixel):1-saturate(max(glow.r,glow.g));
-                surface *= 1-saturate(night.x*sky.w)*unlit;
+                float dimming = 1-saturate(night.x*sky.w)*unlit;
+                surface *= dimming;
+                rim *= dimming;
                 // The regional atlas supplements the individual lights as they become subpixel.
                 float3 regionalGlow=glow * lerp(.45,.85,distant);
                 surface += regionalGlow * sky.w * fade;
             }
             float3 delta = v.local - eye.xyz;
             surface = lerp(surface, AtmosphereHaze(delta,sky.rgb), HazeAmount(delta));
+            // Keep the shoreline lit and weathered, but independent of distance haze.
+            surface += float3(.14,.21,.21)*rim*illumination;
             if (edgeBlend>0) {
                 float3 background = sky.rgb;
                 if (atmosphereForward.w != 0)

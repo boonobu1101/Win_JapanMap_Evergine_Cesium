@@ -58,11 +58,18 @@ internal sealed partial class GeoPane
         finally { converting = false; }
     }
 
+    private static FlightStyle CurrentHaze(FlightStyle style)
+    {
+        var live=DesktopApp.Rendering;
+        return style.Haze==live.Haze && style.TerrainHaze==live.TerrainHaze ? style :
+            style with { Haze=live.Haze, TerrainHaze=live.TerrainHaze };
+    }
+
     internal void RefreshHaze()
     {
         if (closed) return;
         Subscribe();
-        renderer.Style = renderer.Style with { Haze = DesktopApp.Rendering.Haze };
+        renderer.Style = CurrentHaze(renderer.Style);
         drawPending = true;
     }
 
@@ -73,8 +80,7 @@ internal sealed partial class GeoPane
         Subscribe();
         if(renderer.Style.TerrainScale!=style.TerrainScale)scale=style.TerrainScale;
         // A conversion queued before a slider movement can finish after the preview.
-        var haze = DesktopApp.Rendering.Haze;
-        renderer.Style = style.Haze == haze ? style : style with { Haze = haze };
+        renderer.Style = CurrentHaze(style);
         double gap = now - lastPrepared;
         double duration = lastPrepared < 0 || gap > 1 ? 0 : Math.Clamp(gap, SnapshotInterval, .2);
         renderer.TransitionAircraft(poses, now, duration);

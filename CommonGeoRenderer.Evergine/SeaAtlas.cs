@@ -47,7 +47,8 @@ internal sealed partial class TerrainPass
 
     private const string SeaShader = """
         Texture2D<float> seaDepth : register(t38);
-        float3 JapanSea(float3 surface, float2 ll, float metres, float pavement) {
+        float3 JapanSea(float3 surface, float2 ll, float metres, float pavement, out float rim) {
+            rim=0;
             float2 uv=JapanUv(ll);
             float2 grid=uv*float2(4096,3320);
             float footprint=max(length(ddx(grid)),length(ddy(grid)));
@@ -64,7 +65,8 @@ internal sealed partial class TerrainPass
                 float3 water=(float3(7,27,62)+float3(.11,.48,.61)*d)/255;
                 surface=lerp(surface,water*min(1.08,tone.x)*balance.rgb,sea*fade);
             }
-            return surface+float3(.12,.18,.18)*coast.y*fade*(1-elevated);
+            rim=coast.y*fade*(1-elevated);
+            return surface;
         }
         """;
 }

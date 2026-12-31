@@ -336,6 +336,8 @@ internal sealed partial class GeoPreview
             if (change.PropertyName?.StartsWith("Haze",StringComparison.Ordinal)==true)
             {
                 var current=DesktopApp.Rendering;
+                current.HazeTerrainEndKm=rendering.HazeTerrainEndKm;
+                current.HazeTerrainStartKm=rendering.HazeTerrainStartKm;
                 current.HazeHorizontalEndKm=rendering.HazeHorizontalEndKm;
                 current.HazeHorizontalStartKm=rendering.HazeHorizontalStartKm;
                 current.HazeVerticalEndKm=rendering.HazeVerticalEndKm;

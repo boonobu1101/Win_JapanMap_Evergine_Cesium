@@ -150,7 +150,7 @@ float4 PS(Vertex v) : SV_Target {
             float keyline = Coast(uv,footprint,linearClamp).z;
             float luma = dot(sum.rgb,float3(.21,.72,.07))/sum.a;
             float3 ink = lerp(float3(.84,.95,1),float3(.06,.21,.32),smoothstep(.37,.62,luma));
-            sum.rgb = lerp(sum.rgb,ink*sum.a,keyline*.40*sum.a*smoothstep(.04,.2,abs(b+end)/R));
+            sum.rgb = lerp(sum.rgb,ink*sum.a,keyline*.70*sum.a*smoothstep(.04,.2,abs(b+end)/R));
         }
     }
     #endif

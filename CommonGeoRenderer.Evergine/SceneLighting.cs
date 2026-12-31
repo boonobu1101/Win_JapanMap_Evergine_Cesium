@@ -51,7 +51,7 @@ internal sealed partial class TerrainPass
             // Distance fading remains active when solar scattering is disabled.
             Span<Vector4> legacy = stackalloc Vector4[AtmosphereVectorCount];
             legacy.Clear();
-            legacy[^1] = Style.Haze.ShaderRanges;
+            legacy[^1] = new(Style.TerrainHaze, 0, 0);
             UploadAtmosphere(legacy);
             return;
         }
@@ -102,7 +102,7 @@ internal sealed partial class TerrainPass
             new(1f / SceneHeight, skyBrightness, solarAtmosphere.SunAzimuthDegrees, 0),
             apparent,
             new(mieDensity, hazeIllumination, 0, directExposure),
-            Style.Haze.ShaderRanges
+            new(Style.TerrainHaze, -localHorizon.W * (AtmosphereState.PlanetRadiusMetres + atmosphericHeight), 0)
         };
         UploadAtmosphere(next);
     }

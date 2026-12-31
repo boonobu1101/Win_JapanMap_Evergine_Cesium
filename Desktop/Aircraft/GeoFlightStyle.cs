@@ -24,6 +24,7 @@ internal sealed partial class GeoAircraftAdapter
             AirlineLivery=rendering.AirlineLiveryEnableBit,
             Atmosphere=rendering.AtmosphereEnableBit,
             Haze=rendering.Haze,
+            TerrainHaze=rendering.TerrainHaze,
             TaxiwayLights=rendering.TaxiwayLightsEnableBit,
             BuildingCulling=rendering.BuildingCullingEnableBit,
             CacheBackground=rendering.CacheBackgroundEnableBit,
