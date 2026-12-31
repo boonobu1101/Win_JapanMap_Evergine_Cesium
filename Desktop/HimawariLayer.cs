@@ -84,7 +84,7 @@ internal sealed class HimawariTransfers(HimawariCloudClient client)
 }
 
 // Slot ownership and publication stay on the dispatcher. I/O never blocks the renderer.
-internal sealed class HimawariLayer(HimawariTransfers transfers, Action<HimawariClouds?, float> publish)
+internal sealed partial class HimawariLayer(HimawariTransfers transfers, Action<HimawariClouds?, float> publish)
 {
     internal HimawariLayer(HimawariCloudClient client, Action<HimawariClouds?, float> publish)
         : this(new HimawariTransfers(client), publish) { }
@@ -326,10 +326,10 @@ internal sealed partial class GeoPane
 
     private void CancelCloudPreload() => cloudLayer?.CancelPreload();
 
-    private void PreloadClouds(TerrainView target)
+    private Task PreloadClouds(TerrainView target)
     {
-        if (!CloudsEnabled(out var weather, out var percent) || owner.WindowState == System.Windows.WindowState.Minimized) return;
-        _ = EnsureCloudLayer().Preload(target, percent, Environment.TickCount64, lifetime.Token, weather);
+        if (!CloudsEnabled(out var weather, out var percent) || owner.WindowState == System.Windows.WindowState.Minimized) return Task.CompletedTask;
+        return EnsureCloudLayer().Preload(target, percent, Environment.TickCount64, lifetime.Token, weather);
     }
 
     // A fade may hide the last fraction of a pending cloud transfer. Never wait for

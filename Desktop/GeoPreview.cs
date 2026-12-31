@@ -321,10 +321,11 @@ internal sealed partial class GeoPane : UserControl
         east = Math.Clamp(east, -limit, limit);
         north = Math.Clamp(north, -limit, limit);
         // A delayed terrain LOD must not hold the descending camera and then snap it forward.
-        float distance = largeOrbitDistance ?? (airportDescending ? view.Distance : Math.Clamp(view.Distance, current.Distance * .5f, current.Distance * 1.5f));
+        float distance = largeOrbitDistance ?? airportFilmDistance ?? Math.Clamp(view.Distance, current.Distance * .5f, current.Distance * 1.5f);
         float lookUp = renderer.LookUp;
         float? focus = renderer.FocusHeight;
         var pose = ground.Resolve(distance, tilt, lookUp);
+        var offset = renderer.CameraOffset;
         try
         {
             if (ground.Steps > 0 && groundPoints != null && groundPoints.TryGetTarget(out var points))
@@ -333,6 +334,13 @@ internal sealed partial class GeoPane : UserControl
                 pose = pose.ForProjection(ref centre);
                 renderer.LookUp = pose.Tilt + pose.Pitch;
                 renderer.FocusHeight = centre;
+            }
+            if (airportFilmDistance.HasValue && groundPoints != null && groundPoints.TryGetTarget(out var mesh))
+            {
+                // Clamp the actual eye against the mesh in this frame, including during a tile swap.
+                float surface=GroundCamera.SurfaceHeight(mesh,pose.Radius,east,north,yaw,scale,offset.X,offset.Y);
+                float floor=surface + 22 - pose.Height - mesh[MiddlePoint].W*scale;
+                if (offset.Z<floor) renderer.CameraOffset=offset with { Z=floor };
             }
             if (!verify && timestamp.HasValue && !checkLive)
                 renderer.QueueDraw(yaw, pose.Tilt, pose.Distance, scale, east, north, timestamp.Value);
@@ -344,6 +352,7 @@ internal sealed partial class GeoPane : UserControl
             // QueueDraw captures both values synchronously with its camera matrix.
             renderer.LookUp = lookUp;
             renderer.FocusHeight = focus;
+            renderer.CameraOffset = offset;
         }
     }
     internal void SetScreenOverlays(IReadOnlyList<ScreenOverlay> overlays)

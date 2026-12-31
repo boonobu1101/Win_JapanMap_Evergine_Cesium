@@ -87,6 +87,10 @@ internal static partial class Program
         Check(requests.SequenceEqual(new[]{("",true),("ANA793",false)}),"Solar preview auto and specified aircraft");
         Console.WriteLine("PASS solar preview buttons");
         TestTourWeights(window, airportTour, directory);
+        TestAirportFilmSettings(window, airportTour, directory);
+        TestAirportFilmPaths();
+        TestAirportFilmEnvironment();
+        TestAirportFilmSelection();
         vm.SetReferenceAirports([new("RJTT","東京国際空港",35.55,139.78,6,"HND")]);
         var diverted=new Win_AirMap.Models.RenderedAircraft { TypeCode="B763", DestinationAirportCode="OIT",
             DivertedToAirportCode="HND", AltitudeFt=31875, GroundSpeedKt=374 };

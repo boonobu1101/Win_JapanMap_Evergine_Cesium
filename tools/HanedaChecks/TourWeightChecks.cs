@@ -13,18 +13,19 @@ internal static partial class Program
         var major=AirportTourPlanner.Airports.Where(a=>AirportTourPlanner.MajorAirportCodes.Contains(a.Code));
         var regional=AirportTourPlanner.Airports.First(a=>!AirportTourPlanner.MajorAirportCodes.Contains(a.Code));
         var decisions=new Random(20261231);
+        var legacy = new AirportTourSettings { AirportCinematicApproachEnableBit = false };
         int count=0, approaches=0;
         foreach(var airport in major.Append(regional))
         foreach(int slot in new[]{0,1,2,4})
         {
             var shot=planner.PlanSpecifiedShot(airport,tour,1,slot,true);
-            Check(!Win_JapanMap.GeoPreview.TourStop.ForAirport(shot,false,decisions).Approach,
-                "Airport approach disabled");
+            legacy.AirportApproachEnableBit = false;
+            Check(AirportFilmSelection.Approach(legacy,default,decisions)==AirportFilmMode.Direct, "Airport approach disabled");
+            legacy.AirportApproachEnableBit = true;
             int aerial=0;
             for(int i=0;i<10000;i++)
             {
-                var stop=Win_JapanMap.GeoPreview.TourStop.ForAirport(shot,true,decisions);
-                if(stop.Approach)aerial++;
+                if(AirportFilmSelection.Approach(legacy,default,decisions)==AirportFilmMode.Overhead)aerial++;
             }
             Check(aerial is > 4700 and < 5300, $"Airport approach probability {airport.Code} slot {slot}: {aerial}");
             approaches+=aerial;

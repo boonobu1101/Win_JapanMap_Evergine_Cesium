@@ -12,6 +12,7 @@ public partial class SettingsWindow : Window
     internal TextBlock WeatherStatus { get; } = new() { TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,6,0,6) };
     internal event Action? WeatherRefresh;
     internal event Action<string,bool>? SolarTestRequested;
+    internal event Action<string,AirportFilmMode>? AirportFilmTestRequested;
     public SettingsWindow(MainViewModel vm){InitializeComponent();DataContext=vm;}
 
     internal void Configure(AircraftDisplayOptions options,AirportTourSettings tour,HanedaScenerySettings scenery,PlateauLodSettings lod,RenderingSettings rendering,
@@ -268,20 +269,22 @@ public partial class SettingsWindow : Window
         Field(settings,"ViewpointPlaybackHoldSeconds","到着後の停止時間（秒）");
         Field(settings,"ViewpointMovePitchDownDeg","移動中に加える俯角（度）");
         Field(tour,"EnableBit","空港巡回を有効にする（次回起動時も適用）");
-        void WeightedCamera(string enabled, string weight, string label)
+        StackPanel WeightedCamera(string enabled, string weight, string label, object? source = null)
         {
+            source ??= tour;
             var row = new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(0,4,0,4) };
             var check = new CheckBox { Content=label, Width=268, VerticalAlignment=VerticalAlignment.Center };
-            check.SetBinding(CheckBox.IsCheckedProperty, new Binding(enabled) { Source=tour, Mode=BindingMode.TwoWay });
+            check.SetBinding(CheckBox.IsCheckedProperty, new Binding(enabled) { Source=source, Mode=BindingMode.TwoWay });
             row.Children.Add(check);
             row.Children.Add(new TextBlock { Text="重み", Style=(Style)FindResource("SettingLabel"),
                 Width=48, VerticalAlignment=VerticalAlignment.Center });
             var picker = new ComboBox { Width=100, Style=(Style)FindResource("ReadabilityCombo"),
                 ItemsSource=Enumerable.Range(1,AirportTourSettings.MaximumWeight), MaxDropDownHeight=285 };
-            picker.SetBinding(IsEnabledProperty, new Binding(enabled) { Source=tour });
-            picker.SetBinding(ComboBox.SelectedItemProperty, new Binding(weight) { Source=tour, Mode=BindingMode.TwoWay });
+            picker.SetBinding(IsEnabledProperty, new Binding(enabled) { Source=source });
+            picker.SetBinding(ComboBox.SelectedItemProperty, new Binding(weight) { Source=source, Mode=BindingMode.TwoWay });
             row.Children.Add(picker);
             panel.Children.Add(row);
+            return row;
         }
         Heading("空港巡回のカメラ");
         panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
@@ -308,7 +311,7 @@ public partial class SettingsWindow : Window
         Field(tour,"MinimumCameraDistanceMeters","最小距離（m）");
         Field(tour,"MaximumCameraDistanceMeters","最大距離（m）");
         Field(tour,"AirportCodes","巡回空港（指定順・空欄で全国）");
-        Field(tour,nameof(tour.AirportApproachEnableBit),"上空から60秒かけて空港に接近（確率50％・主要空港を含む）");
+        Field(tour,nameof(tour.AirportApproachEnableBit),"空港への接近を有効にする（主要空港を含む・詳細は「空港演出」）");
         Field(tour,"StaySeconds","滞在時間（秒）");
         Field(tour,"PrioritizeTraffic","表示回数・未表示時間・航空機の動きを優先");
         Field(tour,"MajorAirportPriorityEnableBit","主要空港を優先");
@@ -339,6 +342,66 @@ public partial class SettingsWindow : Window
         Field(tour,"MajorAirportZoomMinimumCameraDistanceMeters","主要空港ズームの距離下限");
         Field(tour,"MajorAirportZoomMaximumCameraDistanceMeters","主要空港ズームの距離上限");
         Page("視点・空港巡回");
+
+        Heading("空港演出（Wide）");
+        Note("主要空港・地方空港ともに、空港への入り方と到着後の動きを別々に抽選します。");
+        Field(tour, nameof(tour.AirportFilmPriorityEnableBit), "天候・時間帯・離着陸の状況に合う演出を優先する");
+        Field(tour, nameof(tour.AirportFilmApproachSeconds), "接近時間（10～180秒）");
+        Field(tour, nameof(tour.AirportFilmSpeed), "カメラの移動速度（0.5～2倍）");
+        Note("滑走路着陸アプローチは指定の接近時間で滑走路入口に着き、その3分の1の時間を追加して上昇し、空港の表示位置まで移動します。");
+        Note("接近と到着後の新しい演出は、それぞれの所要時間を速度倍率で割って再生します。2倍なら半分の時間です。");
+        var testCode = new TextBox { Style=(Style)FindResource("SettingBox"), Width=120,
+            CharacterCasing=CharacterCasing.Upper, MaxLength=4, VerticalContentAlignment=VerticalAlignment.Center };
+        panel.Children.Add(new StackPanel
+        {
+            Orientation=Orientation.Horizontal,
+            Children = { new TextBlock { Style=(Style)FindResource("SettingLabel"),
+                Text="テスト空港（空欄で現在の空港）", Width=268 }, testCode }
+        });
+        Note("空港コード例　羽田 RJTT、関西 RJBB。各行の「テスト」を押すと設定を閉じ、抽選せずにその演出を確認できます。");
+        void FilmRow(AirportFilmMode mode, string label)
+        {
+            var option = tour.Film(mode);
+            var row = WeightedCamera(nameof(option.EnableBit), nameof(option.Weight), label, option);
+            var test = new Button { Content="テスト", Tag=mode, ToolTip=label + "をテスト", Margin=new Thickness(18,0,0,0) };
+            test.Click += (_,_) =>
+            {
+                string code = testCode.Text.Trim().ToUpperInvariant();
+                if (IsVisible) Close();
+                AirportFilmTestRequested?.Invoke(code, mode);
+            };
+            row.Children.Add(test);
+        }
+        Heading("空港への接近");
+        Field(tour, nameof(tour.AirportApproachEnableBit), "接近を有効にする（オフで空港を直接表示）");
+        Note("初期の重みは直接表示 1、上空から接近 1、新しい接近 2 です。すべて選べる場合は順に25％、25％、50％です。");
+        FilmRow(AirportFilmMode.Direct, "直接表示");
+        FilmRow(AirportFilmMode.Overhead, "上空から接近");
+        WeightedCamera(nameof(tour.AirportCinematicApproachEnableBit), nameof(tour.AirportFilmApproachWeight), "新しい接近（9種類の抽選枠）");
+        Note("新しい接近が選ばれたら、以下のうち条件に合う演出を重みに応じて抽選します。");
+        FilmRow(AirportFilmMode.Horizontal, "水平アプローチ");
+        FilmRow(AirportFilmMode.Landing, "滑走路着陸アプローチ");
+        FilmRow(AirportFilmMode.Slide, "横方向スライド");
+        FilmRow(AirportFilmMode.Spiral, "螺旋降下Orbit");
+        FilmRow(AirportFilmMode.Horizon, "地平線から出現");
+        FilmRow(AirportFilmMode.Sea, "海上から接近");
+        FilmRow(AirportFilmMode.Cloud, "雲を抜けて接近");
+        FilmRow(AirportFilmMode.City, "都市上空から接近");
+        FilmRow(AirportFilmMode.Bank, "バンク旋回進入");
+        Heading("到着後のカメラ");
+        Field(tour, nameof(tour.AirportCinematicStayEnableBit), "到着後の新しい演出を有効にする（8種類）");
+        Field(tour, nameof(tour.AirportFilmStayPercent), "新しい演出の選択確率（0～100％）");
+        Note("残りの確率では「視点・空港巡回」の固定表示・空港旋回・離着陸機追従を使います。");
+        Note("管制塔風カメラには離着陸中の機体、離陸機追尾には離陸中の機体が必要です。");
+        FilmRow(AirportFilmMode.RunwayAlong, "滑走路沿いの移動");
+        FilmRow(AirportFilmMode.RunwayAcross, "滑走路横断");
+        FilmRow(AirportFilmMode.Terminal, "ターミナル巡回");
+        FilmRow(AirportFilmMode.LowOrbit, "低空Orbit");
+        FilmRow(AirportFilmMode.WaveOrbit, "上下Orbit");
+        FilmRow(AirportFilmMode.Tower, "管制塔風カメラ");
+        FilmRow(AirportFilmMode.Departure, "離陸機追尾");
+        FilmRow(AirportFilmMode.PullAway, "引き離し撮影");
+        Page("空港演出");
         Heading("固定カメラ巡回（Wide）");
         AddFixedCameraControls(panel, fixedTour ?? new(), fixedCameraLabels ?? []);
         Page("固定カメラ巡回");

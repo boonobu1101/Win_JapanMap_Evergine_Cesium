@@ -255,13 +255,20 @@ internal sealed partial class GeoPreview
                     large.GroundSpeedKt ?? 0, tour.LargeAircraftOrbitDistanceMeters));
             }
         }
-        return shot==null ? null : TourStop.ForAirport(shot,tour.AirportApproachEnableBit,Random.Shared,camera);
+        return shot==null ? null : new TourStop(shot,camera);
     }
 
-    private void PreloadStop(TourStop stop)
+    private async void PrepareNextStop(TourStop stop)
     {
         if(stop.Large is {} plane) wide.PreloadLargeOrbit(plane,tour.LargeAircraftOrbitDistanceMeters,stop.Follow);
-        else if(stop.Shot is {} shot) wide.PreloadAirport(shot,stop.Approach && tour.AirportApproachEnableBit);
+        else if(stop.Shot is {} shot)
+        {
+            // Check the destination raster before choosing a weather-sensitive entry.
+            if (tour.AirportApproachEnableBit && tour.AirportCinematicApproachEnableBit)
+                await Task.WhenAny(wide.PrepareAirportSky(shot), Task.Delay(500));
+            if (!ReferenceEquals(planned, stop) || stopping || !tour.PreloadEnableBit) return;
+            wide.PreloadAirport(stop.Entry ??= ChooseEntry(shot));
+        }
     }
 
     private AirportTourShot? PlanAirport(IReadOnlyDictionary<string,RenderedAircraft> targets)
@@ -306,8 +313,16 @@ internal sealed partial class GeoPreview
                 return;
             }
             var shot=stop.Shot!;
+            // On an immediate cut with no speculative preload, query weather only
+            // after this airport has been selected. An unavailable feed never stalls the tour.
+            if (stop.Entry == null && tour.AirportApproachEnableBit && tour.AirportCinematicApproachEnableBit)
+            {
+                await Task.WhenAny(wide.PrepareAirportSky(shot), Task.Delay(500,transition.Token));
+                transition.Token.ThrowIfCancellationRequested();
+            }
+            stop.Entry ??= ChooseEntry(shot);
             if(tour.PreloadEnableBit){
-                PreloadStop(stop);
+                wide.PreloadAirport(stop.Entry);
                 if(!await wide.WaitPreload(transition.Token)){
                     planned=stop;
                     nextTour=DateTime.Now.AddSeconds(1);
@@ -332,7 +347,8 @@ internal sealed partial class GeoPreview
             {
                 await wide.WaitDestination(transition.Token);
                 await wide.FadeTo(0,tour.FadeSeconds,transition.Token);
-                nextTour=DateTime.Now.AddSeconds(AirportTourPlanner.StayDurationSeconds(tour.StaySeconds,shot));
+                if (airportStay == null)
+                    nextTour=DateTime.Now.AddSeconds(AirportTourPlanner.StayDurationSeconds(tour.StaySeconds,shot));
             }
         }
         catch(OperationCanceledException){}
@@ -413,6 +429,7 @@ internal sealed partial class GeoPreview
             fixedTour,wide.CameraNames);
         settingsWindow=w;
         w.SolarTestRequested+=StartSolarTest;
+        w.AirportFilmTestRequested+=StartAirportTest;
         w.WeatherRefresh+=()=>UpdateCloudLayers(force:true);
         UpdateCloudLayers();
         w.Closed+=(_,_)=>{
@@ -429,7 +446,7 @@ internal sealed partial class GeoPreview
             }
             settingsWindow=null;
             planned=null;
-            if(!largeOrbitActive)nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
+            if(!largeOrbitActive && airportStay==null)nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
             if(!solarTesting)
             {
                 if(fixedTour.EnableBit){

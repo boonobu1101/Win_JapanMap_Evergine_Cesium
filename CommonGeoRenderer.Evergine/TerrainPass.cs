@@ -60,6 +60,8 @@ public sealed partial class TileRenderer
         terrain.Rasterize = Rasterize;
         terrain.SetPlaces(frame.Places);
         terrain.Aspect=frame.Aspect;terrain.LookUp=frame.LookUp;terrain.FocusHeight=frame.FocusHeight;terrain.Fade=frame.Fade;
+        terrain.CameraOffset=frame.CameraOffset;
+        terrain.CameraRoll=frame.CameraRoll;
         terrain.Configure(frame.Style, frame.SolarTime, frame.Seconds, frame.AnimateSun);
         terrain.BindClouds(cloudLayer);
         long started = frame.Style.AdaptivePreload ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -234,6 +236,8 @@ internal sealed partial class TerrainPass : IDisposable
     private uint size, width, height;
     internal float Aspect=1,LookUp;
     internal float? FocusHeight;
+    internal Vector3 CameraOffset;
+    internal float CameraRoll;
     private ID3D11Texture2D positions = null!;
     private PhotoTexture imagery = null!;
     private float centerHeight, spacing;
@@ -373,12 +377,14 @@ internal sealed partial class TerrainPass : IDisposable
         BindPavement();
         dc.RSSetViewport(0, 0, SceneWidth, SceneHeight);
         var grid = grids[distance > spacing * 760 ? 2 : distance > spacing * 550 ? 1 : 0];
-        var focus = new Vector3(east * spacing, north * spacing, FocusHeight ?? centerHeight * scale);
+        var focus = new Vector3(east * spacing, north * spacing, FocusHeight ?? centerHeight * scale) + CameraOffset;
         if (largeOrbitTargetKey != null) focus = LargeOrbitFocus(focus,scale,seconds);
         var eye = focus + distance * new Vector3(MathF.Sin(yaw)*MathF.Cos(tilt),
             -MathF.Cos(yaw)*MathF.Cos(tilt), MathF.Sin(tilt));
         var direction = new Vector3(-MathF.Sin(yaw)*MathF.Cos(tilt-LookUp),MathF.Cos(yaw)*MathF.Cos(tilt-LookUp),-MathF.Sin(tilt-LookUp));
         var projection = SceneProjection(Aspect, distance * .001f, Math.Max(distance * 24, spacing * 17500), MapQualityEnabled);
+        // Apply the same optical roll to the CPU label and GPU geometry projections.
+        if (CameraRoll != 0) projection = Matrix4x4.CreateRotationZ(CameraRoll) * projection;
         var matrix = Matrix4x4.CreateLookAt(eye,eye+direction*distance,Vector3.UnitZ)
             * projection;
         // Keep the CPU projection for label layout. Geometry evaluates the fractional orbit on the GPU.

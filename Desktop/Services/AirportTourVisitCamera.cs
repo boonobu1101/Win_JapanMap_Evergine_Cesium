@@ -51,7 +51,31 @@ internal sealed record AirportTourVisitCamera(
         IReadOnlyList<RenderedAircraft> aircraft, bool showGround, double maxAgeSeconds, bool showUnrelatedFlights,
         bool preferDeparture = false)
     {
-        var candidates = new List<(string Code, RenderedAircraft Aircraft, bool IsArrival, double RunwayDistance)>();
+        var candidates = Candidates(aircraft,showGround,maxAgeSeconds,showUnrelatedFlights);
+        return candidates.OrderByDescending(item => preferDeparture ? !item.IsArrival : item.IsArrival)
+            .ThenBy(item => item.RunwayDistance)
+            .ThenBy(item => item.Aircraft.Key, StringComparer.OrdinalIgnoreCase)
+            .DistinctBy(item => item.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(item => item.Code, item => item.Aircraft, StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal static (RenderedAircraft? Arrival, RenderedAircraft? Departure) AtAirport(
+        string code, IReadOnlyList<RenderedAircraft> aircraft, bool showGround, double maxAgeSeconds, bool showUnrelatedFlights)
+    {
+        RenderedAircraft? arrival=null, departure=null;
+        foreach(var item in Candidates(aircraft,showGround,maxAgeSeconds,showUnrelatedFlights)
+            .Where(item=>item.Code==code).OrderBy(item=>item.RunwayDistance)
+            .ThenBy(item=>item.Aircraft.Key,StringComparer.OrdinalIgnoreCase))
+        {
+            if (item.IsArrival) arrival ??= item.Aircraft;
+            else departure ??= item.Aircraft;
+        }
+        return (arrival,departure);
+    }
+
+    private static IEnumerable<(string Code, RenderedAircraft Aircraft, bool IsArrival, double RunwayDistance)> Candidates(
+        IReadOnlyList<RenderedAircraft> aircraft, bool showGround, double maxAgeSeconds, bool showUnrelatedFlights)
+    {
         foreach (var plane in aircraft)
         {
             if (plane.DisplayState is not (AircraftDisplayState.FinalApproach or AircraftDisplayState.LandingRoll
@@ -83,15 +107,9 @@ internal sealed record AirportTourVisitCamera(
                 _ => false
             };
             if (!eligible) continue;
-            candidates.Add((airport.Code, plane,
+            yield return (airport.Code, plane,
                 plane.DisplayState is AircraftDisplayState.FinalApproach or AircraftDisplayState.LandingRoll,
-                runwayDistance));
+                runwayDistance);
         }
-
-        return candidates.OrderByDescending(item => preferDeparture ? !item.IsArrival : item.IsArrival)
-            .ThenBy(item => item.RunwayDistance)
-            .ThenBy(item => item.Aircraft.Key, StringComparer.OrdinalIgnoreCase)
-            .DistinctBy(item => item.Code, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(item => item.Code, item => item.Aircraft, StringComparer.OrdinalIgnoreCase);
     }
 }

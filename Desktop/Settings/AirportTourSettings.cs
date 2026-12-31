@@ -1,9 +1,22 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Win_AirMap.Infrastructure;
 using Win_AirMap.Models;
 
 namespace Win_JapanMap.Settings;
+
+public sealed class AirportFilmOption : ObservableObject
+{
+    private bool _enableBit = true;
+    private int _weight = 1;
+    public bool EnableBit { get => _enableBit; set => SetProperty(ref _enableBit, value); }
+    public int Weight
+    {
+        get => _weight;
+        set => SetProperty(ref _weight, Math.Clamp(value, 1, AirportTourSettings.MaximumWeight));
+    }
+}
 
 public sealed class AirportTourSettings : ObservableObject
 {
@@ -126,6 +139,61 @@ public sealed class AirportTourSettings : ObservableObject
         get => _airportApproachEnableBit;
         set => SetProperty(ref _airportApproachEnableBit, value);
     }
+    private bool _airportCinematicApproachEnableBit = true;
+    private bool _airportCinematicStayEnableBit = true;
+    private bool _airportFilmPriorityEnableBit = true;
+    private double _airportFilmApproachSeconds = 60;
+    private double _airportFilmSpeed = 1;
+    private int _airportFilmStayPercent = 50;
+    private int _airportFilmApproachWeight = 2;
+    public bool AirportCinematicApproachEnableBit
+    {
+        get => _airportCinematicApproachEnableBit;
+        set => SetProperty(ref _airportCinematicApproachEnableBit, value);
+    }
+    public bool AirportCinematicStayEnableBit
+    {
+        get => _airportCinematicStayEnableBit;
+        set => SetProperty(ref _airportCinematicStayEnableBit, value);
+    }
+    public bool AirportFilmPriorityEnableBit
+    {
+        get => _airportFilmPriorityEnableBit;
+        set => SetProperty(ref _airportFilmPriorityEnableBit, value);
+    }
+    public double AirportFilmApproachSeconds
+    {
+        get => _airportFilmApproachSeconds;
+        set => SetProperty(ref _airportFilmApproachSeconds, double.IsFinite(value) ? Math.Clamp(value, 10, 180) : 60);
+    }
+    public double AirportFilmSpeed
+    {
+        get => _airportFilmSpeed;
+        set => SetProperty(ref _airportFilmSpeed, double.IsFinite(value) ? Math.Clamp(value, .5, 2) : 1);
+    }
+    public int AirportFilmStayPercent
+    {
+        get => _airportFilmStayPercent;
+        set => SetProperty(ref _airportFilmStayPercent, Math.Clamp(value, 0, 100));
+    }
+    public int AirportFilmApproachWeight
+    {
+        get => _airportFilmApproachWeight;
+        set => SetProperty(ref _airportFilmApproachWeight, Math.Clamp(value, 1, MaximumWeight));
+    }
+
+    // Store settings by name so adding or reordering shots preserves existing profiles.
+    [JsonInclude]
+    internal Dictionary<string, AirportFilmOption> AirportFilms { get; private set; } = [];
+    internal AirportFilmOption Film(AirportFilmMode mode)
+    {
+        AirportFilms ??= [];
+        string key = mode.ToString();
+        if (!AirportFilms.TryGetValue(key, out var option) || option == null)
+            AirportFilms[key] = option = new();
+        return option;
+    }
+
     private bool _fixedAirportEnableBit = true;
     private bool _airportOrbitEnableBit;
     private bool _aircraftOrbitEnableBit;

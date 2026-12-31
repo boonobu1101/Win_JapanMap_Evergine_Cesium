@@ -27,11 +27,9 @@ internal sealed partial class GeoPane
         preloadView=null;
         preloadSource=null;
     }
-    internal void PreloadAirport(AirportTourShot shot, bool approach)
-    {
-        var path=AirportApproachPath.For(shot);
-        PreloadView(approach ? path.Sample(0).View : path.Destination,shot.Airport.Code);
-    }
+    internal Task PrepareAirportSky(AirportTourShot shot) =>
+        PreloadClouds(AirportApproachPath.For(shot).Destination);
+    internal void PreloadAirport(AirportEntry entry) => PreloadView(entry.StartView,entry.Shot.Airport.Code);
     internal void PreloadBookmark(int index)
     {
         var bookmark=(Bookmark)saved.Items[index];
@@ -39,7 +37,7 @@ internal sealed partial class GeoPane
     }
     private void PreloadView(TerrainView target,string name)
     {
-        PreloadClouds(target);
+        _ = PreloadClouds(target);
         if(preloadSource==tiles && preloadView?.Camera==target.Camera && (preloadedFrame!=null || preloadTask is {IsCompleted:false}))return;
         CancelTerrainPreload();
         var source=tiles;

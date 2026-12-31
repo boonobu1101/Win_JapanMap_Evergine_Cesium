@@ -18,15 +18,18 @@ public sealed partial class TileRenderer
     public bool SolarPreview { get; set; }
     public bool AnimateSun { get; set; }
     public float LargeOrbitBaseDistance { get; set; }
+    // Local metres relative to the map centre. Keep sub-cell camera motion off the integer terrain grid.
+    public System.Numerics.Vector3 CameraOffset { get; set; }
+    public float CameraRoll { get; set; }
 
     private sealed record RenderFrame(float Yaw, float Tilt, float Distance, float Scale,
         bool Verify, int East, int North, double Seconds, float Aspect, float LookUp,
-        float? FocusHeight, float Fade, FlightStyle Style, DateTimeOffset SolarTime,
+        float? FocusHeight, System.Numerics.Vector3 CameraOffset, float CameraRoll, float Fade, FlightStyle Style, DateTimeOffset SolarTime,
         IReadOnlyList<MapPlace> Places, AircraftMotion Motion, IReadOnlyList<ScreenOverlay> Overlays, string? LargeOrbitTargetKey, float LargeOrbitBaseDistance, bool AnimateSun, TrackedFlightEffects TrackingEffects);
 
     private RenderFrame CaptureFrame(float yaw, float tilt, float distance, float scale,
         bool verify, int east, int north, double seconds) => new(yaw, tilt, distance, scale,
-        verify, east, north, seconds, Aspect, LookUp, FocusHeight, Fade,
+        verify, east, north, seconds, Aspect, LookUp, FocusHeight, CameraOffset, CameraRoll, Fade,
         SolarPreview && (!Style.Atmosphere || Style.ForceNight) ? Style with { Atmosphere=true, ForceNight=false } : Style,
         SolarTime ?? DateTimeOffset.UtcNow, Places, motion, ScreenOverlays, LargeOrbitTargetKey, LargeOrbitBaseDistance, AnimateSun, TrackingEffects);
 

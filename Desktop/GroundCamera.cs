@@ -74,12 +74,13 @@ internal readonly record struct GroundCamera(double Steps = 0, float SkyPitch = 
         return Math.Max(ground + 2 - pose.Height, float.Lerp(points[center].W * scale, ground, (float)Math.Min(1, Steps / MaxSteps)));
     }
 
-    internal static float SurfaceHeight(Vector4[] points, float radius, int east, int north, float yaw, float scale)
+    internal static float SurfaceHeight(Vector4[] points, float radius, int east, int north, float yaw, float scale,
+        float offsetX = 0, float offsetY = 0)
     {
         const int width = TerrainExtent.Width, mid = width / 2, center = mid * width + mid;
         float spacing = points[center + 1].X - points[center].X;
-        float x = east * spacing + MathF.Sin(yaw) * radius;
-        float y = north * spacing - MathF.Cos(yaw) * radius;
+        float x = east * spacing + MathF.Sin(yaw) * radius + offsetX;
+        float y = north * spacing - MathF.Cos(yaw) * radius + offsetY;
         int row = 0, high = width - 1;
         while (high - row > 1)
         {
@@ -107,7 +108,7 @@ internal sealed partial class GeoPane
     private GroundCamera ground;
     // TerrainPass owns the mesh. Camera bookkeeping must not extend its lifetime.
     private WeakReference<Vector4[]>? groundPoints;
-    private GroundCamera.Pose CameraPose => ground.Resolve(largeOrbitDistance ?? view.Distance, tilt, renderer.LookUp);
+    private GroundCamera.Pose CameraPose => ground.Resolve(largeOrbitDistance ?? airportFilmDistance ?? view.Distance, tilt, renderer.LookUp);
 
     private void AdjustPitch(float delta) =>
         (tilt, renderer.LookUp, ground) = ground.Rotate(tilt, renderer.LookUp, delta);

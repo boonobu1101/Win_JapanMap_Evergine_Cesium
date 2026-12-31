@@ -11,6 +11,59 @@ using Win_JapanMap.Settings;
 
 internal static partial class Program
 {
+    private static void CheckReplayFilms(AirportTourShot shot, IReadOnlyList<RenderedAircraft> visible,
+        AircraftPose[] poses, DateTime now, HashSet<AirportFilmMode> checkedModes, Random random,
+        TileRenderer renderer, float[] dem, byte[] map)
+    {
+        var airport=shot.Airport;
+        var (landing,departure)=AirportTourVisitCamera.AtAirport(airport.Code,visible,true,120,true);
+        var sky=AirportFilmConditions.At(airport,visible,new DateTimeOffset(now),renderer.Style) with { Cloudy=true };
+        foreach (var mode in Enum.GetValues<AirportFilmMode>())
+        {
+            if (mode < AirportFilmMode.Horizontal || checkedModes.Contains(mode) ||
+                !AirportFilmSelection.Available(mode,sky,landing!=null || departure!=null,departure!=null)) continue;
+            var plane=mode switch { AirportFilmMode.Tower=>landing ?? departure,
+                AirportFilmMode.Departure=>departure, _=>null };
+            AirportFilmTarget? target=null;
+            if (plane!=null)
+            {
+                var subject=poses.Single(a=>a.Key==plane.Key);
+                var local=GeoMath.ToLocalMeters(subject.Latitude,subject.Longitude,null,false,airport.Latitude,airport.Longitude,1);
+                target=new(local.X,local.Z,subject.Ground?3:subject.HeightMetres,subject.TrackDegrees);
+                renderer.UpdateAircraft([subject]);
+            }
+            var path=new AirportFilmPath(shot,mode,sky,random);
+            foreach (var t in new[]{.5,.75})
+            {
+                var p=path.Sample(t,target);
+                renderer.Upload(TerrainMesh.Build(AirportEntry.MapFor(airport,p),dem,TerrainExtent.Width,default),map);
+                renderer.LookUp=(float)p.LookUp;
+                renderer.CameraOffset=new((float)p.East,(float)p.North,(float)p.Height);
+                renderer.CameraRoll=(float)p.Roll;
+                renderer.Draw((float)p.Yaw,(float)p.Tilt,(float)p.Distance,1,true);
+                Check(renderer.VerifiedPixels.Length==640*360 && renderer.ColorSignature!=0,"Airport render "+mode);
+                if (plane!=null)
+                {
+                    var c=renderer.AircraftCentre;
+                    Check(renderer.AircraftPixels>0 && Math.Abs(c.X-320)<85 && Math.Abs(c.Y-180)<75,
+                        $"Airport subject {mode} {plane.Key} centre={c} pixels={renderer.AircraftPixels}");
+                }
+                if (mode==AirportFilmMode.Bank && t==.5)
+                {
+                    var banked=renderer.ColorSignature;
+                    renderer.CameraRoll=0;
+                    renderer.Draw((float)p.Yaw,(float)p.Tilt,(float)p.Distance,1,true);
+                    Check(renderer.ColorSignature!=banked,"Bank must rotate the rendered view");
+                }
+            }
+            renderer.CameraRoll=0;
+            renderer.CameraOffset=default;
+            renderer.LookUp=0;
+            if (plane!=null) renderer.UpdateAircraft(poses);
+            checkedModes.Add(mode);
+        }
+    }
+
     // Offline integration probe. The recording supplies aircraft only. Terrain and cloud
     // coverage are deliberately constant so no external services or saved settings are used.
     private static void TestReplayTour(string recording)
@@ -45,6 +98,9 @@ internal static partial class Program
             var schedules = source.LoadScheduleFramesAsync(file,default).GetAwaiter().GetResult();
             var schedule = AirportScheduleSnapshot.Empty;
             var airports = new List<string>();
+            var films = new HashSet<AirportFilmMode>();
+            var filmRandom = new Random(287);
+            AirportTourShot? airportShot = null;
             var largeKeys = new HashSet<string>();
             var cinematic = CinematicExamples().ToArray();
             var kinds = new HashSet<AircraftShotKind>();
@@ -86,6 +142,7 @@ internal static partial class Program
                         var shot=planner.Next(visible,true,enableMajorAirportStandardView:true,
                             automaticSelectionIndex:airports.Count,zoomSettings:tour);
                         if(shot==null) continue;
+                        airportShot=shot;
                         airports.Add(shot.Airport.Code);
                         path=AirportApproachPath.For(shot);
                         start=now;
@@ -112,6 +169,7 @@ internal static partial class Program
                     {
                         var active=AirportTourVisitCamera.FindOrbitTargets(visible,true,settings.MaxAgeSeconds,true);
                         targets+=active.Count;
+                        CheckReplayFilms(airportShot!,visible,poses,now,films,filmRandom,renderer,dem,map);
                         var large=LargeAircraftSelector.Select(visible,settings.MaxAgeSeconds,null,random);
                         if(large!=null)
                         {
@@ -148,7 +206,7 @@ internal static partial class Program
             Check(polls>0 && frames>0,$"No replayable airport traffic in {file}");
             Console.WriteLine($"PASS replay {Path.GetFileName(file)} polls={polls} updates={updates} snapshots={snapshots} aircraftRows={aircraft} " +
                 $"airportFrames={frames} aerialCloudChecks={airports.Count} uniqueAirports={airports.Distinct().Count()} " +
-                $"arrivalDepartureCandidates={targets} largeShots={largeShots} uniqueLarge={largeKeys.Count} cinematicKinds={kinds.Count} airports={string.Join(",",airports)}");
+                $"arrivalDepartureCandidates={targets} largeShots={largeShots} uniqueLarge={largeKeys.Count} cinematicKinds={kinds.Count} airportFilms={films.Count} airports={string.Join(",",airports)}");
         }
         finally { folder.Delete(recursive:true); }
     }
