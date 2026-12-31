@@ -67,7 +67,10 @@ internal sealed partial class TerrainPass
             float3 side = normalize(cross(atmosphereDisc.xyz,up));
             float facing = dot(ray,cross(up,side));
             float down = max(0,atmosphereUp.w-dot(ray,up));
-            float strength = mask * atmosphereFactors.z * smoothstep(.25,.84,facing) * (1-smoothstep(.34,.73,down));
+            // Use the local horizon at any altitude. Keep a faint sky tint after
+            // the direct reflection has faded out, then return to the sea colour.
+            float tint = lerp(.82,.20,smoothstep(0,.37,down)) * (1-smoothstep(.34,.73,down));
+            float strength = mask * atmosphereFactors.z * smoothstep(.25,.84,facing) * tint;
             [branch] if (strength <= 0) return surface;
 
             // Perspective compresses the horizontal ripples near the horizon.
@@ -94,9 +97,10 @@ internal sealed partial class TerrainPass
             // The glitter path fans out towards the viewer and recedes as the
             // disc sinks below the local horizon, leaving the rose sky reflection.
             float radius = max(.004,solarPalette.z);
-            float width = radius*1.55+.24*down;
+            float width = radius*1.38+.13*down;
             float x = (across+.063*swell+.041*ripple+.04*fine)/width;
             float glint = exp2(-x*x)*smoothstep(-radius,radius,solarPalette.y);
+            glint *= 1-smoothstep(.055,.24,down);
             float crest = smoothstep(-.24,.14,slope+.2*fine);
             water = lerp(water,float3(1,.878,.513),glint*(.16+.62*crest));
             return lerp(surface,water,strength);

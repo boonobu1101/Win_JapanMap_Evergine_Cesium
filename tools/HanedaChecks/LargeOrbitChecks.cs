@@ -47,7 +47,11 @@ internal static partial class Program
             if(rising)morningBlue=blue;
             else Check(morningBlue-blue>20,"Distinct rose dawn and vermilion dusk");
             Check(Mean(pixels,120,20,80,30,8)-Mean(pixels,120,182,80,26,8)>55,"Gold to coral sky");
-            Check(Mean(pixels,305,250,30,80,8)-Mean(pixels,120,250,30,80,8)>20,"Solar reflection on sea");
+            double Glint(int top,int height) => Mean(pixels,305,top,30,height,8)-Mean(pixels,120,top,30,height,8);
+            double distant=Glint(240,40), foreground=Glint(320,40);
+            Console.WriteLine($"Sea reflection {sun.Name} distant={distant:F1} foreground={foreground:F1}");
+            Check(Glint(250,80)>20,"Solar reflection on sea");
+            Check(distant>25 && Math.Abs(foreground)<distant*.35,"Glitter path must fade before the foreground");
             int BrightDisc(uint[] image)=>image.Take(w*220).Count(p=>Channel(p,0)>248 &&
                 Channel(p,8)>240 && Channel(p,16)>215);
             Check(BrightDisc(pixels)>100 && BrightDisc(Frame(rising?60:90,true))==0,"Disc visibility at horizon");
