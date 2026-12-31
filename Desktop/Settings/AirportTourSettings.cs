@@ -38,7 +38,7 @@ public sealed class AirportTourSettings : ObservableObject
     }
     private bool _largeAircraftOrbitEnableBit;
     private int _largeAircraftOrbitWeight = 1;
-    private double _largeAircraftOrbitDistance = 12000, _largeAircraftApproachSeconds = 24, _largeAircraftOrbitSpeed = 2;
+    private double _largeAircraftOrbitDistance = 12000, _largeAircraftApproachSeconds = 60, _largeAircraftOrbitSpeed = 1;
     public bool LargeAircraftOrbitEnableBit
     {
         get => _largeAircraftOrbitEnableBit;
@@ -57,12 +57,12 @@ public sealed class AirportTourSettings : ObservableObject
     public double LargeAircraftApproachSeconds
     {
         get => _largeAircraftApproachSeconds;
-        set => SetProperty(ref _largeAircraftApproachSeconds, double.IsFinite(value) ? Math.Clamp(value, 3, 60) : 24);
+        set => SetProperty(ref _largeAircraftApproachSeconds, double.IsFinite(value) ? Math.Clamp(value, 3, 60) : 60);
     }
     public double LargeAircraftOrbitSpeedDegPerSecond
     {
         get => _largeAircraftOrbitSpeed;
-        set => SetProperty(ref _largeAircraftOrbitSpeed, double.IsFinite(value) ? Math.Clamp(value, .5, 15) : 2);
+        set => SetProperty(ref _largeAircraftOrbitSpeed, double.IsFinite(value) ? Math.Clamp(value, .5, 15) : 1);
     }
     private int _majorAirportOverviewWeight = 1;
     public int MajorAirportOverviewWeight

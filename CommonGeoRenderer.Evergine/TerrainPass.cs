@@ -50,7 +50,7 @@ public sealed partial class TileRenderer
     {
         if (terrain == null || chain == null) throw new InvalidOperationException();
         terrain.Motion = frame.Motion;
-        terrain.SetLargeOrbitTarget(frame.LargeOrbitTargetKey);
+        terrain.SetLargeOrbitTarget(frame.LargeOrbitTargetKey,frame.LargeOrbitBaseDistance);
         terrain.Rasterize = Rasterize;
         terrain.SetPlaces(frame.Places);
         terrain.Aspect=frame.Aspect;terrain.LookUp=frame.LookUp;terrain.FocusHeight=frame.FocusHeight;terrain.Fade=frame.Fade;

@@ -41,7 +41,7 @@ internal static partial class Program
             original.MajorAirportZoomWeight==1,"Legacy tour weights");
         tour.Save(path);
         var saved=AirportTourSettings.Load(path);
-        Check(original.LargeAircraftApproachSeconds==24 && original.LargeAircraftOrbitSpeedDegPerSecond==2 &&
+        Check(original.LargeAircraftApproachSeconds==60 && original.LargeAircraftOrbitSpeedDegPerSecond==1 &&
             !original.LargeAircraftOrbitEnableBit && original.LargeAircraftOrbitWeight==1 &&
             saved.LargeAircraftOrbitEnableBit && saved.LargeAircraftOrbitWeight==10 &&
             saved.LargeAircraftOrbitDistanceMeters==15000 && saved.LargeAircraftApproachSeconds==16 &&

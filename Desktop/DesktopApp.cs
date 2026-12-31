@@ -402,7 +402,7 @@ internal sealed partial class GeoPreview
             }
             settingsWindow=null;
             planned=null;
-            nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
+            if(!largeOrbitActive)nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
             if(fixedTour.EnableBit){
                 if(!stopping)StartFixedTour();
             }else if(tour.EnableBit){

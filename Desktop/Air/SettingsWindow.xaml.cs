@@ -283,9 +283,11 @@ public partial class SettingsWindow : Window
         WeightedCamera(nameof(tour.AirportOrbitEnableBit), nameof(tour.AirportOrbitWeight), "空港の周りを旋回");
         WeightedCamera(nameof(tour.AircraftOrbitEnableBit), nameof(tour.AircraftOrbitWeight), "離着陸機 Orbit（飛行機を追従）");
         WeightedCamera(nameof(tour.LargeAircraftOrbitEnableBit), nameof(tour.LargeAircraftOrbitWeight), "大型機 上空からOrbit");
-        Field(tour,nameof(tour.LargeAircraftOrbitDistanceMeters),"大型機の旋回距離（6,000～50,000 m）");
+        Field(tour,nameof(tour.LargeAircraftOrbitDistanceMeters),"側面到達時の距離（6,000～50,000 m）");
         Field(tour,nameof(tour.LargeAircraftApproachSeconds),"上空から側面への移動（3～60秒）");
         Field(tour,nameof(tour.LargeAircraftOrbitSpeedDegPerSecond),"大型機の旋回速度（0.5～15度／秒）");
+        panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
+            Text="大型機は30秒で500 mまで接近し、30秒で6 kmまで離れます。以降も往復し、側面到達後は最低120秒旋回します。" });
         Field(tour,"AirportOrbitSpeedDegPerSecond","旋回速度（度／秒）");
         Field(tour,"AircraftOrbitSpeedDegPerSecond","離着陸機の旋回速度（度／秒）");
         Field(tour,"MinimumPitchDeg","最小俯角（度）");

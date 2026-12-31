@@ -40,7 +40,7 @@ internal sealed partial class GeoPreview
         if(CurrentLarge(plannedPlane.Key) is not {} plane){ nextTour=DateTime.Now; return; }
         StopPlaneOrbit();
         previousLargeKey=plane.Key;
-        approachDuration=Math.Min(tour.LargeAircraftApproachSeconds,tour.StaySeconds*.6);
+        approachDuration=tour.LargeAircraftApproachSeconds;
         StartPlaneOrbit(plane.Key,tour.LargeAircraftOrbitDistanceMeters,5,
             tour.LargeAircraftOrbitSpeedDegPerSecond,"通常旋回",true);
         largeOrbitActive=true;
@@ -61,7 +61,7 @@ internal sealed partial class GeoPreview
         wide.TrackFlight(live,orbitDistance,orbitPitch,orbitRate,0,0,orbitMode,true,GeoPane.Now,approachDuration);
         if(tour.FadeOutBeforeCameraChangeEnableBit) await wide.FadeTo(0,tour.FadeSeconds,ct);
         orbitStarted=GeoPane.Now;
-        nextTour=DateTime.Now.AddSeconds(tour.StaySeconds);
+        nextTour=DateTime.Now.AddSeconds(LargeAircraftOrbitPath.Duration(approachDuration,tour.StaySeconds));
     }
 
     private bool resumeAirportTour;
@@ -139,6 +139,8 @@ internal sealed partial class GeoPreview
 
 internal sealed partial class GeoPane
 {
+    // The map zoom is capped at level 14; the camera may continue toward the aircraft.
+    private float? largeOrbitDistance;
     private double lastFlightTerrain=-10;
     private DateTimeOffset? realSolarTime,orbitSolarTime;
     private double solarLat,solarLon,solarElevation;
@@ -147,6 +149,8 @@ internal sealed partial class GeoPane
     internal void EndFlightOrbit()
     {
         renderer.LargeOrbitTargetKey=null;
+        renderer.LargeOrbitBaseDistance=0;
+        largeOrbitDistance=null;
         renderer.FocusHeight=null;
         orbitSolarTime=null;solarMode=null;
         renderer.SolarTime=realSolarTime;
@@ -192,7 +196,9 @@ internal sealed partial class GeoPane
     internal void StartLargeOrbitView(RenderedAircraft planned,RenderedAircraft current,double distance)
     {
         renderer.LargeOrbitTargetKey=current.Key;
+        renderer.LargeOrbitBaseDistance=(float)distance;
         var start=LargeAircraftOrbitPath.Sample(0,current.TrackDeg??0,distance,0,1);
+        largeOrbitDistance=(float)start.Distance;
         renderer.FocusHeight=(float)((current.AltitudeFt??0)*.3048*renderer.Style.AltitudeScale);
         renderer.LookUp=0;
         yaw=(float)start.Yaw;
@@ -229,6 +235,7 @@ internal sealed partial class GeoPane
                 yaw=(float)path.Yaw;
                 pitchRad=path.Pitch*Math.PI/180;
                 distance=path.Distance;
+                largeOrbitDistance=(float)distance;
             }
             else if(automatic)
             {

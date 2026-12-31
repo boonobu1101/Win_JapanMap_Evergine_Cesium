@@ -13,20 +13,48 @@ internal static partial class Program
         }],true,renderer.Style).Single();
         renderer.UpdateAircraft([plane]);
         renderer.FocusHeight=(float)plane.HeightMetres;
+        renderer.LargeOrbitTargetKey=plane.Key;
+        renderer.LargeOrbitBaseDistance=12000;
         var masks=new HashSet<uint>();
-        foreach(double t in new[]{0d,12,24,50,90,130})
+        foreach(double t in new[]{0d,30,60,90,120,150,180})
         {
-            var p=LargeAircraftOrbitPath.Sample(t,255,12000,2,24);
+            var p=LargeAircraftOrbitPath.Sample(t,255,12000,1,60);
             renderer.Draw((float)p.Yaw,(float)(p.Pitch*Math.PI/180),(float)p.Distance,1,true,seconds:t);
-            Check(renderer.AircraftPixels>5 && Math.Abs(renderer.AircraftCentre.X-384)<12 &&
-                Math.Abs(renderer.AircraftCentre.Y-256)<12,$"Orbit framing t={t} {renderer.AircraftCentre} px={renderer.AircraftPixels}");
+            var centre=renderer.AircraftCentre;
+            if(p.Distance==500)
+            {
+                int left=768,right=0,top=512,bottom=0;
+                var pixels=renderer.VerifiedPixels;
+                for(int i=0;i<pixels.Length;i++)
+                {
+                    if((pixels[i]>>24)!=253) continue;
+                    left=Math.Min(left,i%768);right=Math.Max(right,i%768);
+                    top=Math.Min(top,i/768);bottom=Math.Max(bottom,i/768);
+                }
+                Console.WriteLine($"Orbit 500m t={t}: bounds {left},{top}..{right},{bottom} centre {centre}");
+                Check(left>38 && right<730 && top>26 && bottom<486 &&
+                    left<384 && right>384 && top<256 && bottom>256 &&
+                    Math.Abs(centre.X-384)<(right-left)*.25 && Math.Abs(centre.Y-256)<(bottom-top)*.25,
+                    "Close orbit framing and five percent margin");
+            }
+            else Check(renderer.AircraftPixels>5 && Math.Abs(centre.X-384)<12 &&
+                Math.Abs(centre.Y-256)<12,$"Orbit framing t={t} {centre} px={renderer.AircraftPixels}");
             masks.Add(renderer.AircraftMask);
         }
         Check(masks.Count>=5,"Aircraft aspect must change during orbit");
+        // Hold bearing constant to isolate the visible change in projected size.
+        renderer.Draw(0,.1f,12000,1,true);
+        int outer=renderer.AircraftPixels;
+        renderer.Draw(0,.1f,6000,1,true);
+        int inner=renderer.AircraftPixels;
+        Check(outer>5 && inner>outer*3,"Tracked aircraft must grow during approach");
+        Console.WriteLine($"PASS orbit approach: {outer} to {inner} aircraft pixels");
+        renderer.LargeOrbitTargetKey=null;
+        renderer.LargeOrbitBaseDistance=0;
         var raster=renderer.Rasterize;
         renderer.Rasterize=_=>new(Enumerable.Repeat((byte)255,1024).ToArray(),22);
         renderer.Style=renderer.Style with { Labels=true, Haze=new(0,1000,0,1000) };
-        var subject=plane with { Decoration=new("ANA793",System.Numerics.Vector4.One,null,null,default,0,1,false) };
+        var subject=plane with { Decoration=new("ANA793",new System.Numerics.Vector4(1,0,1,1),null,null,default,0,1,false) };
         renderer.UpdateAircraft([subject,subject with { Key="other", Longitude=139.80 }]);
         void Draw() => renderer.Draw(0,.1f,12000,1,true);
         Draw();
@@ -35,15 +63,30 @@ internal static partial class Program
         Draw();
         Check(renderer.AircraftInstances==1 && renderer.Labels==1 && renderer.AircraftPixels>5 &&
             Math.Abs(renderer.AircraftCentre.X-384)<12,"Only orbit target and label exempt from haze");
+        // Compare actual aircraft coverage and solid glyph pixels, not just draw counts.
+        int Ink() => renderer.VerifiedPixels.ToArray().Count(p => (p & 0xffffff)==0xff00ff);
+        var clearMask=renderer.AircraftMask;
+        int clearInk=Ink();
+        Check(clearInk>50,"Opaque label reference");
+        var deck=new CommonGeoRenderer.HimawariClouds(138,34,142,38,1,1,[153,85,255,255],DateTimeOffset.UnixEpoch);
+        renderer.SetHimawariClouds(deck,1);
+        renderer.UpdateAircraft([subject with { Decoration=subject.Decoration! with { Opacity=.2f } }]);
+        Draw();
+        Console.WriteLine($"Orbit under clouds: mask {clearMask}/{renderer.AircraftMask}, label {clearInk}/{Ink()}");
+        Check(renderer.AircraftMask==clearMask && Ink()==clearInk,"Orbit target faded through cloud or data opacity");
         renderer.LargeOrbitTargetKey=null;
         Draw();
         Check(renderer.AircraftInstances==0 && renderer.Labels==0,"Haze restored after orbit");
+        renderer.Style=renderer.Style with { Haze=original.Haze };
+        Draw();
+        Check(renderer.AircraftMask!=clearMask && Ink()<clearInk,"Non-target cloud attenuation lost");
+        renderer.SetHimawariClouds(null,0);
         renderer.Rasterize=raster;
         Console.WriteLine("PASS orbit target and label isolated from haze, restored on exit");
         renderer.FocusHeight=null;
         renderer.Style=original;
         renderer.UpdateAircraft([]);
-        Console.WriteLine("PASS DX11 large orbit aircraft centred at six camera positions");
+        Console.WriteLine("PASS DX11 large orbit aircraft centred at seven camera positions");
     }
 
     private static void TestLargeOrbit()
@@ -67,7 +110,9 @@ internal static partial class Program
             LargeAircraftSelector.Select([ana,other],60,ana.Key,random)==other &&
             LargeAircraftSelector.Select([ana],60,ana.Key,random)==ana,"Large orbit repeat avoidance");
 
-        const double distance=12000, speed=2, approach=24;
+        const double distance=12000, speed=1, approach=60;
+        Check(LargeAircraftOrbitPath.Duration(approach,75)==180 &&
+            LargeAircraftOrbitPath.Duration(approach,240)==240,"Large orbit duration");
         static (double Distance, double Pitch, double Yaw) Pose(double seconds, double track) =>
             LargeAircraftOrbitPath.Sample(seconds,track,distance,speed,approach);
         foreach(double track in new[]{0d,90,180,255,359.99})
@@ -86,12 +131,18 @@ internal static partial class Program
             double side=Math.Sin(last.Yaw)*Math.Cos(heading)+Math.Cos(last.Yaw)*Math.Sin(heading);
             Check(side>.999999 && last.Distance==distance && last.Pitch is > 0 and < 10,
                 "Large orbit side framing");
-            var ramp=Pose(approach+.1,track);
-            var a=Pose(approach+2,track);
-            var b=Pose(approach+3,track);
-            Check(last.Yaw>ramp.Yaw && last.Yaw-ramp.Yaw<.0001 &&
-                Math.Abs((a.Yaw-b.Yaw)*180/Math.PI-speed)<1e-8 &&
-                b.Distance==last.Distance && b.Pitch==last.Pitch,"Large orbit smooth ramp and steady rate");
+            for(int frame=1;frame<=180*60;frame++)
+            {
+                var p=Pose(approach+frame/60d,track);
+                int phase=frame%(60*60);
+                Check(p.Distance>=500 && p.Distance<=(frame<=1800 ? distance : 6000) &&
+                    (phase>0 && phase<=1800 ? p.Distance<=last.Distance : p.Distance>=last.Distance),
+                    "Orbit inward and outward travel");
+                if(phase==1800) Check(p.Distance==500,"Orbit closest point");
+                if(phase==0) Check(p.Distance==6000,"Orbit return point");
+                Check(Math.Abs((last.Yaw-p.Yaw)*180/Math.PI-speed/60)<1e-8 && p.Pitch==5,"Steady orbit");
+                last=p;
+            }
         }
         Console.WriteLine("PASS large aircraft orbit: ANA793 B763, exclusions, descent, right wing and rotation");
     }

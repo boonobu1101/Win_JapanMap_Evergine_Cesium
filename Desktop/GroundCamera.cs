@@ -101,7 +101,7 @@ internal sealed partial class GeoPane
     private GroundCamera ground;
     // TerrainPass owns the mesh. Camera bookkeeping must not extend its lifetime.
     private WeakReference<Vector4[]>? groundPoints;
-    private GroundCamera.Pose CameraPose => ground.Resolve(view.Distance, tilt, renderer.LookUp);
+    private GroundCamera.Pose CameraPose => ground.Resolve(largeOrbitDistance ?? view.Distance, tilt, renderer.LookUp);
 
     private void AdjustPitch(float delta) =>
         (tilt, renderer.LookUp, ground) = ground.Rotate(tilt, renderer.LookUp, delta);

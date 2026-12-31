@@ -166,9 +166,11 @@ internal sealed partial class TerrainPass
     private float lastScale;
     private bool dirtyAircraft = true;
     private string? largeOrbitTargetKey;
-    internal void SetLargeOrbitTarget(string? key)
+    private float largeOrbitBaseDistance;
+    internal void SetLargeOrbitTarget(string? key, float baseDistance)
     {
-        if (largeOrbitTargetKey == key) return;
+        if (largeOrbitTargetKey == key && largeOrbitBaseDistance == baseDistance) return;
+        largeOrbitBaseDistance = baseDistance;
         largeOrbitTargetKey = key;
         dirtyAircraft = true;
     }
@@ -321,7 +323,14 @@ internal sealed partial class TerrainPass
             local.Z += height;
             clip = Vector4.Transform(new Vector4(local, 1), matrix);
             float realSize=58*(a.Ground?Style.GroundSize:Style.AircraftSize);
-            float factor=Math.Max(realSize,clip.W*1.03f*(a.Ground?10*Style.GroundSize:Style.FarPixels)/size)/a.Model.Length;
+            float length=Math.Max(realSize,clip.W*1.03f*(a.Ground?10*Style.GroundSize:Style.FarPixels)/size);
+            if (!a.Ground && a.Key==largeOrbitTargetKey)
+            {
+                // Limit the enlarged far-view model to fit a 500 m pass, including at low resolutions.
+                float floor=Math.Max(length,largeOrbitBaseDistance*1.03f*Style.FarPixels/size);
+                length=Math.Min(floor,210f+.11f*Math.Max(0,clip.W-500f));
+            }
+            float factor=length/a.Model.Length;
             if (a.Ground) local.Z += Math.Max(0,-a.Model.Bottom) * factor + (a.GroundOffset.HasValue ? 0 : .5f);
             state = new(local, factor);
             return true;
@@ -378,7 +387,6 @@ internal sealed partial class TerrainPass
             // Keep distance fading for trails, altitude lines, lights and shadows.
             bool tracked = largeOrbitTargetKey != null && b.Key == largeOrbitTargetKey;
             if(opacity<=0 && !tracked)continue;
-            float bodyOpacity = tracked ? 1 : opacity;
             var turn = AircraftSegment.Turn(a.TrackDegrees, b.TrackDegrees);
             bool changes = start != end || turn != 0;
             var last = AircraftTransmission(b,eyeMetres,new(end.X-cameraEye.X,end.Y-cameraEye.Y));
@@ -386,7 +394,7 @@ internal sealed partial class TerrainPass
                 ? AircraftTransmission(a,eyeMetres,new(start.X-cameraEye.X,start.Y-cameraEye.Y)) : last;
             if (changes && rate > 0) MovingInstances++;
             var angles = new Vector4((float)(a.TrackDegrees * Math.PI / 180), (float)(turn * Math.PI / 180),
-                changes ? rate : 0, PoseOpacity(bodyOpacity*first.Body,bodyOpacity*last.Body));
+                changes ? rate : 0, tracked ? 1f : PoseOpacity(opacity*first.Body,opacity*last.Body));
             if (b.Decoration is { } info)
             {
                 float alpha=info.Opacity*opacity;
@@ -398,11 +406,9 @@ internal sealed partial class TerrainPass
                 }
                 if(opacity>0 && Style.AltitudeLines && !b.Ground && Project(b with{Ground=true,HeightMetres=0},out var foot,out var baseClip) && baseClip.W>0)
                     tracks.Add(start with{W=0},end with{W=angles.Z},new(.8f,.92f,1,PoseOpacity(.36f*fromAlpha,.36f*toAlpha)),new(0,0,1,0),foot);
+                // The orbit subject stays opaque at both endpoints, even inside clouds.
                 if (Style.Labels)
-                {
-                    float labelOpacity=info.Opacity*bodyOpacity;
-                    AddLabel(b.Key,info,start,end,angles.Z,clipB,labelOpacity*first.Markings,labelOpacity*last.Markings);
-                }
+                    AddLabel(b.Key,info,start,end,angles.Z,clipB,tracked ? 1f : fromAlpha,tracked ? 1f : toAlpha);
                 if (info.LabelOnly) continue;
                 float beacon=PoseOpacity(alpha*first.Beacon,alpha*last.Beacon);
                 info=info with {Opacity=PoseOpacity(alpha*first.Body,alpha*last.Body)};
