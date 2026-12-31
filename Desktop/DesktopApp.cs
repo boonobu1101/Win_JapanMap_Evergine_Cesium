@@ -229,14 +229,16 @@ internal sealed partial class GeoPreview
         {
             var target=shot==null ? null : targets.GetValueOrDefault(shot.Airport.Code);
             var camera=AirportTourVisitCamera.Select(tour,target,Random.Shared,large,shot!=null);
-            if(camera!=null) return new(camera.Mode==AirportTourCameraMode.LargeAircraftOrbit ? null : shot,camera);
+            if(camera?.Mode==AirportTourCameraMode.LargeAircraftOrbit)
+                return new(null,camera,LargeAircraftFollowPath.Choose(Random.Shared));
+            if(camera!=null) return new(shot,camera);
         }
         return shot==null ? null : new(shot);
     }
 
     private void PreloadStop(TourStop stop)
     {
-        if(stop.Large is {} plane) wide.PreloadLargeOrbit(plane,tour.LargeAircraftOrbitDistanceMeters);
+        if(stop.Large is {} plane) wide.PreloadLargeOrbit(plane,tour.LargeAircraftOrbitDistanceMeters,stop.Follow);
         else if(stop.Shot is {} shot) wide.PreloadAirport(shot);
     }
 
@@ -277,7 +279,7 @@ internal sealed partial class GeoPreview
         {
             if(stop.Large is {} large)
             {
-                await ShowLargeOrbit(large,transition.Token);
+                await ShowLargeOrbit(large,stop.Follow,transition.Token);
                 return;
             }
             var shot=stop.Shot!;

@@ -103,7 +103,7 @@ internal sealed partial class GeoPreview
     }
     internal bool IsTourActive => tour?.EnableBit == true;
     private double orbitTime;
-    private sealed record TourStop(AirportTourShot? Shot, AirportTourVisitCamera? Camera = null)
+    private sealed record TourStop(AirportTourShot? Shot, AirportTourVisitCamera? Camera = null, LargeAircraftFollowPath? Follow = null)
     {
         public RenderedAircraft? Large => Camera?.Mode==AirportTourCameraMode.LargeAircraftOrbit ? Camera.Aircraft : null;
     }

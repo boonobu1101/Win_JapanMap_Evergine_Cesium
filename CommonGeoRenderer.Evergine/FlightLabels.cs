@@ -18,7 +18,7 @@ internal sealed partial class TerrainPass
     }
 
     private void AddLabel(string key, AircraftDecoration info, Vector4 start, Vector4 end, float rate, Vector4 clip,
-        float fromAlpha, float toAlpha, bool geographic = false)
+        float fromAlpha, float toAlpha, bool geographic = false, float gap = 14)
     {
         if (Rasterize == null || clip.W <= 0 || string.IsNullOrWhiteSpace(info.Label)) return;
         float x = (clip.X/clip.W+1)*size/2, y = (1-clip.Y/clip.W)*height/2;
@@ -42,8 +42,8 @@ internal sealed partial class TerrainPass
             int slot=(preferred+attempt)%8;
             (dx,dy) = slot switch
             {
-                0 => (-w/2,-h-14), 1 => (-w/2,14f), 2 => (14f,-h/2), 3 => (-w-14,-h/2),
-                4 => (17f,-h-17), 5 => (-w-17,-h-17), 6 => (17f,17f), _ => (-w-17,17f)
+                0 => (-w/2,-h-gap), 1 => (-w/2,gap), 2 => (gap,-h/2), 3 => (-w-gap,-h/2),
+                4 => (gap+3,-h-gap-3), 5 => (-w-gap-3,-h-gap-3), 6 => (gap+3,gap+3), _ => (-w-gap-3,gap+3)
             };
             var box=new Vector4(x+dx-2,y+dy-2,x+dx+w+2,y+dy+h+2);
             if (box.X<0 || box.Y<0 || box.Z>size || box.W>height) continue;

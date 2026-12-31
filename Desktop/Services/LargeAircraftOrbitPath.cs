@@ -7,7 +7,7 @@ internal static class LargeAircraftOrbitPath
         Math.Max(staySeconds, approachSeconds + 4 * LegSeconds);
 
     // Smooth in log distance to keep the apparent zoom gradual near the aircraft.
-    private static double Travel(double from, double to, double fraction)
+    internal static double Travel(double from, double to, double fraction)
     {
         if (fraction <= 0) return from;
         if (fraction >= 1) return to;

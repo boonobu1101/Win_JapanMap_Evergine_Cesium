@@ -261,6 +261,9 @@ internal sealed partial class TerrainPass
         dc.OMSetDepthStencilState(null,0);
         DrawForwardBeams(matrix);
         Paint(tracks,true);
+        // In close tracking views the opaque model must cover labels and leader lines.
+        // Keep text independent of terrain depth so place names remain visible on the map.
+        if (largeOrbitTargetKey != null) Paint(text,false);
         if (liveryView != null) dc.PSSetShaderResource(30, liveryView);
         dc.OMSetDepthStencilState(SceneWriteDepth,0);
         DrawModels(false,false);
@@ -278,7 +281,7 @@ internal sealed partial class TerrainPass
         dc.OMSetDepthStencilState(null,0);
         dc.OMSetBlendState(null);
         Paint(lamps,true);
-        Paint(text,false);
+        if (largeOrbitTargetKey == null) Paint(text,false);
     }
 
     // Camera and model must share the same local frame, including curvature and height gain.
@@ -388,7 +391,13 @@ internal sealed partial class TerrainPass
                 tracks.Add(source with { W=0 },to with { W=speed },color,new(0,0,stroke,0),previous);
         }
 
+        // Allocate the tracked label first, regardless of the input order.
+        if (largeOrbitTargetKey != null && Motion.TryGetSegment(largeOrbitTargetKey,out var subject))
+            AddSegment(subject);
         foreach (var path in Motion.Segments)
+            if (largeOrbitTargetKey == null || path.End.Key != largeOrbitTargetKey) AddSegment(path);
+
+        void AddSegment(in AircraftSegment path)
         {
             var a = path.Start;
             var b = path.End;
@@ -406,12 +415,12 @@ internal sealed partial class TerrainPass
             {
                 if (!Project(a, out start, out clipA)) { start = end; clipA = clipB; }
             }
-            if (!valid || Outside(clipA, clipB)) continue;
+            if (!valid || Outside(clipA, clipB)) return;
             var cameraEye=new Vector3(constants[9].X,constants[9].Y,constants[9].Z);
             float opacity=Style.Haze.Transmission(new Vector3(end.X,end.Y,end.Z) - cameraEye);
             // Keep distance fading for trails, altitude lines, lights and shadows.
             bool tracked = largeOrbitTargetKey != null && b.Key == largeOrbitTargetKey;
-            if(opacity<=0 && !tracked)continue;
+            if(opacity<=0 && !tracked)return;
             var turn = AircraftSegment.Turn(a.TrackDegrees, b.TrackDegrees);
             bool changes = start != end || turn != 0;
             var last = AircraftTransmission(b,eyeMetres,new(end.X-cameraEye.X,end.Y-cameraEye.Y));
@@ -433,8 +442,16 @@ internal sealed partial class TerrainPass
                     tracks.Add(start with{W=0},end with{W=angles.Z},new(.8f,.92f,1,PoseOpacity(.36f*fromAlpha,.36f*toAlpha)),new(0,0,1,0),foot);
                 // The orbit subject stays opaque at both endpoints, even inside clouds.
                 if (Style.Labels)
-                    AddLabel(b.Key,info,start,end,angles.Z,clipB,tracked ? 1f : fromAlpha,tracked ? 1f : toAlpha);
-                if (info.LabelOnly) continue;
+                {
+                    float gap = 14;
+                    if (tracked && Style.Models && !info.LabelOnly && clipB.W > 0)
+                    {
+                        float projectedLength = end.W*b.Model.Length*size/(1.15470054f*clipB.W);
+                        gap = Math.Clamp(10 + .42f*projectedLength,14,height*.34f);
+                    }
+                    AddLabel(b.Key,info,start,end,angles.Z,clipB,tracked ? 1f : fromAlpha,tracked ? 1f : toAlpha, gap:gap);
+                }
+                if (info.LabelOnly) return;
                 float beacon=PoseOpacity(alpha*first.Beacon,alpha*last.Beacon);
                 info=info with {Opacity=PoseOpacity(alpha*first.Body,alpha*last.Body)};
                 if (opacity>0 && Style.Models && Style.Lights) AddLights(info,start,end,angles,b.Model,beacon);

@@ -42,6 +42,27 @@ internal static partial class Program
             masks.Add(renderer.AircraftMask);
         }
         Check(masks.Count>=5,"Aircraft aspect must change during orbit");
+        for(int direction=0;direction<9;direction++)
+        {
+            foreach(double pitch in new[]{0d,17d})
+            {
+                var follow=new LargeAircraftFollowPath(direction,pitch,500);
+                uint mask=0;
+                foreach(double time in new[]{60d,89.99})
+                {
+                    var p=follow.Sample(time,255);
+                    renderer.Draw((float)p.Yaw,(float)(p.Pitch*Math.PI/180),(float)p.Distance,1,true,seconds:time);
+                    Check(renderer.AircraftPixels>100,"Large follow target missing");
+                    var pixels=renderer.VerifiedPixels;
+                    for(int i=0;i<pixels.Length;i++)
+                        if((pixels[i]>>24)==253)
+                            Check(i%768 is > 15 and < 753 && i/768 is > 10 and < 502,"Large follow aircraft clipped");
+                    if(time==60) mask=renderer.AircraftMask;
+                    else Check(mask==renderer.AircraftMask,"Large follow camera moved during hold");
+                }
+            }
+        }
+        Console.WriteLine("PASS DX11 large follow: 9 directions, 0/17 degree pitch at 500m, stable hold");
         // Hold bearing constant to isolate the visible change in projected size.
         renderer.Draw(0,.1f,12000,1,true);
         int outer=renderer.AircraftPixels;
@@ -85,6 +106,41 @@ internal static partial class Program
         renderer.Rasterize=_=>new(Enumerable.Repeat((byte)255,1024).ToArray(),22);
         renderer.Style=renderer.Style with { Labels=true, Haze=new(0,1000,0,1000) };
         var subject=plane with { Decoration=new("ANA793",new System.Numerics.Vector4(1,0,1,1),null,null,default,0,1,false) };
+        // A label-only aircraft behind the tracked jet projects onto the fuselage.
+        renderer.LargeOrbitTargetKey=subject.Key;
+        renderer.LargeOrbitBaseDistance=12000;
+        var nearStyle=renderer.Style;
+        renderer.Style=nearStyle with { Haze=original.Haze };
+        var behind=subject with { Key="behind", Latitude=subject.Latitude+.001,
+            HeightMetres=subject.HeightMetres-22, Decoration=subject.Decoration! with { LabelOnly=true, Label="BACKGROUND" } };
+        renderer.UpdateAircraft([plane]);
+        renderer.Draw(0,.05f,500,1,true);
+        var bare=renderer.VerifiedPixels.ToArray();
+        renderer.UpdateAircraft([behind,subject]);
+        renderer.Draw(0,.05f,500,1,true);
+        var labelled=renderer.VerifiedPixels.ToArray();
+        int covered=Enumerable.Range(0,bare.Length).Count(i=>(bare[i]>>24)==253 && bare[i]!=labelled[i]);
+        Console.WriteLine($"Orbit label overlap: {covered} covered aircraft pixels, {renderer.Labels} labels");
+        Check(covered==0 && renderer.Labels==2,"Orbit text occluded aircraft or lost the subject label");
+        // Align a city behind a low aircraft, leaving enough of the label visible to the right.
+        var low=plane with { HeightMetres=80 };
+        renderer.UpdateAircraft([low]);
+        renderer.FocusHeight=80;
+        renderer.Draw(0,.15f,500,1,true);
+        var noCity=renderer.VerifiedPixels.ToArray();
+        var atlas=new CommonGeoRenderer.Native.CityAtlas(512,40,Enumerable.Repeat((byte)255,512*40*4).ToArray());
+        renderer.Places=[new CommonGeoRenderer.Native.MapPlace("City",low.Latitude+.00477,low.Longitude)
+            { Icon=new(atlas,new(0,0,1,1),0) }];
+        renderer.Draw(0,.15f,500,1,true);
+        var city=renderer.VerifiedPixels.ToArray();
+        int cityCovered=Enumerable.Range(0,city.Length).Count(i=>(noCity[i]>>24)==253 && noCity[i]!=city[i]);
+        Check(renderer.Labels==1 && Different(noCity,city)>50 && cityCovered==0,"City should be behind aircraft");
+        Console.WriteLine($"PASS orbit city label: {cityCovered} covered aircraft pixels");
+        renderer.Places=[];
+        renderer.FocusHeight=(float)plane.HeightMetres;
+        renderer.LargeOrbitTargetKey=null;
+        renderer.LargeOrbitBaseDistance=0;
+        renderer.Style=nearStyle;
         renderer.UpdateAircraft([subject,subject with { Key="other", Longitude=139.80 }]);
         void Draw() => renderer.Draw(0,.1f,12000,1,true);
         Draw();
