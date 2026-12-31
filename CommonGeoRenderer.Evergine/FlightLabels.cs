@@ -17,7 +17,8 @@ internal sealed partial class TerrainPass
         return glyphs[c] = (slot,glyph.Advance);
     }
 
-    private void AddLabel(string key, AircraftDecoration info, Vector4 start, Vector4 end, float rate, Vector4 clip, bool geographic = false)
+    private void AddLabel(string key, AircraftDecoration info, Vector4 start, Vector4 end, float rate, Vector4 clip,
+        float fromAlpha, float toAlpha, bool geographic = false)
     {
         if (Rasterize == null || clip.W <= 0 || string.IsNullOrWhiteSpace(info.Label)) return;
         float x = (clip.X/clip.W+1)*size/2, y = (1-clip.Y/clip.W)*height/2;
@@ -59,9 +60,9 @@ internal sealed partial class TerrainPass
         LabelCount++;
         var b = end with { W=rate };
         if (!geographic)
-            text.Add(start with { W=3 },b,info.Colour with { W=.68f*info.Opacity },
+            text.Add(start with { W=3 },b,info.Colour with { W=PoseOpacity(.68f*fromAlpha,.68f*toAlpha) },
                 new(Math.Clamp(0,dx,dx+w),Math.Clamp(0,dy,dy+h),1,0),default);
-        float rowY=dy;
+        float rowY=dy, alpha=PoseOpacity(fromAlpha,toAlpha);
         for (int i=0;i<rows.Length;i++)
         {
             float unit=Font(i)/22, cursor=dx;
@@ -70,7 +71,7 @@ internal sealed partial class TerrainPass
             {
                 var (slot,advance)=Glyph(ch);
                 if (!char.IsWhiteSpace(ch))
-                    text.Add(start with { W=1 },b,color with { W=info.Opacity },
+                    text.Add(start with { W=1 },b,color with { W=alpha },
                         new(cursor-unit*3,rowY-unit*2,32*unit,32*unit),
                         new((slot%32)/32f,(slot/32)/32f,1/32f,1/32f));
                 cursor+=advance*unit;

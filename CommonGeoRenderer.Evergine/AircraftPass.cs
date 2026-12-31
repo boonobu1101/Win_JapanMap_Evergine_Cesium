@@ -29,7 +29,7 @@ internal sealed partial class TerrainPass
 {
     private const string AircraftShader = """
         cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 gain; float4 night; float4 spread; float4 eye; float4 detail; float4 layers; float4 shadow; float4 balance; float4 sunLight; float4 options; float4 orbit; }
-        """ + OrbitProjection + AtmosphereShader + """
+        """ + OrbitProjection + AtmosphereShader + OpacityShader + """
         cbuffer MotionData : register(b1) { float4 poses[384]; }
         cbuffer Paint : register(b2) { float4 colors[1024]; }
         Texture2D<float4> mesh : register(t2);
@@ -49,11 +49,7 @@ internal sealed partial class TerrainPass
             V v;
             v.local = float3(right*p.x + dir*p.z, p.y) * center.w;
             v.pos = ProjectOrbit(center.xyz + v.local);
-            v.opacity=angles.w;
-            if (angles.w < 0) {
-                uint pair = (uint)(-angles.w-1);
-                v.opacity = lerp((float)(pair & 4095), (float)(pair >> 12), t) / 4095;
-            }
+            v.opacity=MotionOpacity(angles.w,t);
             uint packed = (uint)p.w;
             uint material = packed & 7;
             v.color = colors[instance * 8 + (material==7 ? 5 : material)].rgb;
@@ -323,7 +319,8 @@ internal sealed partial class TerrainPass
             return true;
         }
 
-        void Trail(ITrail? trail, AircraftPose pose, Vector4 source, Vector4 to, float speed, bool connect)
+        void Trail(ITrail? trail, AircraftPose pose, Vector4 source, Vector4 to, float speed, bool connect,
+            float fromAlpha, float toAlpha)
         {
             if (trail == null || trail.Count == 0) return;
             Vector4 previous=default, previousClip=default, color=default;
@@ -337,10 +334,10 @@ internal sealed partial class TerrainPass
                 var sample=pose with { Longitude=p.Longitude, Latitude=p.Latitude, HeightMetres=p.Metres, Ground=p.Ground, RunwayMetres=null };
                 if (!Project(sample,out var pos,out var clip) || clip.W<=0) { have=false; continue; }
                 color=p.Colour;
-                color.W*=pose.Decoration!.Opacity;
+                color.W=PoseOpacity(color.W*fromAlpha,color.W*toAlpha);
                 stroke=(p.Ground ? 1.5f : 2f)*Style.TrailWidth;
                 if (have && !Outside(previousClip,clip))
-                    tracks.Add(pos with { W=0 },pos with { W=0 },color,new(0,0,stroke,0),previous);
+                    tracks.Add(pos with { W=0 },pos with { W=speed },color,new(0,0,stroke,0),previous);
                 previous=pos;
                 previousClip=clip;
                 have=true;
@@ -383,21 +380,21 @@ internal sealed partial class TerrainPass
                 changes ? rate : 0, PoseOpacity(opacity*first.Body,opacity*last.Body));
             if (b.Decoration is { } info)
             {
-                info=info with {Opacity=info.Opacity*opacity};
-                b=b with {Decoration=info};
+                float alpha=info.Opacity*opacity;
+                float fromAlpha=alpha*first.Markings, toAlpha=alpha*last.Markings;
                 if (Style.Trails)
                 {
-                    Trail(info.History,b,start,end,angles.Z,true);
-                    Trail(info.Pattern,b,start,end,angles.Z,false);
+                    Trail(info.History,b,start,end,angles.Z,true,fromAlpha,toAlpha);
+                    Trail(info.Pattern,b,start,end,angles.Z,false,fromAlpha,toAlpha);
                 }
                 if(Style.AltitudeLines && !b.Ground && Project(b with{Ground=true,HeightMetres=0},out var foot,out var baseClip) && baseClip.W>0)
-                    tracks.Add(start with{W=0},end with{W=angles.Z},new(.8f,.92f,1,.36f*info.Opacity),new(0,0,1,0),foot);
-                if (Style.Labels) AddLabel(b.Key,info,start,end,angles.Z,clipB);
+                    tracks.Add(start with{W=0},end with{W=angles.Z},new(.8f,.92f,1,PoseOpacity(.36f*fromAlpha,.36f*toAlpha)),new(0,0,1,0),foot);
+                if (Style.Labels) AddLabel(b.Key,info,start,end,angles.Z,clipB,fromAlpha,toAlpha);
                 if (info.LabelOnly) continue;
-                // Lights follow the aircraft. Keep labels and history readable.
-                if (last.Body < 1) info = info with { Opacity = info.Opacity*last.Body };
-                if (Style.Models && Style.Lights) AddLights(info,start,end,angles,b.Model);
-                if (Style.Models && Style.AircraftHeadlights) AddForwardLights(b,info,start,end,angles);
+                float beacon=PoseOpacity(alpha*first.Beacon,alpha*last.Beacon);
+                info=info with {Opacity=PoseOpacity(alpha*first.Body,alpha*last.Body)};
+                if (Style.Models && Style.Lights) AddLights(info,start,end,angles,b.Model,beacon);
+                if (Style.Models && Style.AircraftHeadlights) AddForwardLights(b,info,start,end,angles,beacon);
             }
             if (Style.Models)
             {

@@ -85,7 +85,9 @@ float4 PS(Vertex v) : SV_Target {
         float t = .5 * (previous + next);
         float dr = span * (next - previous);
         previous = next;
-        float3 pointOnRay = p + dir * (t*span);
+        // Keep the arithmetic order stable when deriving metre-scale heights
+        // and satellite offsets from Earth-centred positions.
+        precise float3 pointOnRay = p + dir * (t*span);
         float h = length(pointOnRay) - R;
         float2 uv = lerp(a,c,t) + bend * (t*(1-t)) + parallax * max(0,h);
         float margin = .5 - max(abs(uv.x-.5), abs(uv.y-.5));
@@ -138,5 +140,19 @@ float4 PS(Vertex v) : SV_Target {
         sum += float4(rgb,1) * alpha;
         if (sum.a > .992) break;
     }
+    #ifdef JAPAN_COAST
+    // The terrain end point is independent of satellite parallax and cloud height.
+    if (sum.a > .001 && z != parameters.x) {
+        float2 ll = (c-bounds.xy)/bounds.zw * 57.2957795 + float2(meridian.w,0);
+        float2 uv = JapanUv(ll);
+        if (all(uv>0) && all(uv<1)) {
+            float footprint = meridian.z*end/(factor*900*max(.1,abs(b+end)/R));
+            float keyline = Coast(uv,footprint,linearClamp).z;
+            float luma = dot(sum.rgb,float3(.21,.72,.07))/sum.a;
+            float3 ink = lerp(float3(.84,.95,1),float3(.06,.21,.32),smoothstep(.37,.62,luma));
+            sum.rgb = lerp(sum.rgb,ink*sum.a,keyline*.40*sum.a*smoothstep(.04,.2,abs(b+end)/R));
+        }
+    }
+    #endif
     return sum;
 }

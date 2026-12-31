@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="HanedaChecks" />
+    <EmbeddedResource Include="SeaAtlas.gz" LogicalName="JapanMap.SeaAtlas.gz" />
     <ProjectReference Include="../CommonGeoRenderer.Abstractions/CommonGeoRenderer.Abstractions.csproj" />
     <ProjectReference Include="../Himawari.Link/Himawari.Link.csproj" />
     <PackageReference Include="Evergine.Cesium" Version="2026.11.12.4" />

@@ -90,7 +90,7 @@ internal sealed partial class TerrainPass : IDisposable
         Texture2D<float4> middle : register(t10);
         Texture2D<float4> farMap : register(t11);
         Texture2D<float4> precipitation : register(t35);
-        """ + "\n" + Himawari.Link.HimawariGpu.SurfaceShader + "\n" + CoverageShader + PavementShader + """
+        """ + "\n" + CoastShader + "\n" + SeaShader + "\n" + Himawari.Link.HimawariGpu.SurfaceShader + "\n" + CoverageShader + PavementShader + """
         struct Vertex {float4 pos:SV_Position; float2 uv:TEXCOORD0; float3 local:POSITION;
                        float2 lonlat:TEXCOORD1; float4 outer:TEXCOORD2; float2 regionalUv:TEXCOORD3; float metres:TEXCOORD4;};
         Vertex VS(uint id:SV_VertexID) {
@@ -136,13 +136,17 @@ internal sealed partial class TerrainPass : IDisposable
                 float4 fine=ReadPhoto(finePhoto,uv,dx*2,dy*2);
                 rgb=lerp(rgb,fine.rgb/max(.001,fine.a),fine.a*(1-smoothstep(.46,.5,r)));
             }
+            float paved=0;
             #ifdef AIRFIELD
+            float3 original=rgb;
             rgb = ApplyPavement(rgb,v.local.xy);
+            paved=any(original!=rgb) ? 1 : 0;
             #endif
             rgb = saturate(rgb*balance.rgb);
             rgb = lerp(dot(rgb,float3(.299,.587,.114)).xxx,rgb,tone.z);
             rgb = saturate((rgb-.5)*tone.y+.5);
-            float3 surface = lerp(float3(.23,.26,.27),pow(saturate(rgb),tone.w)*tone.x,balance.w)*light;
+            float3 surface = lerp(float3(.23,.26,.27),pow(saturate(rgb),tone.w)*tone.x,balance.w);
+            surface = JapanSea(surface,v.lonlat,v.metres,paved)*light;
             surface = AtmosphereSurfaceLight(n, surface);
             // Use the unscaled DEM. The open sea and missing elevations are
             // stored as zero and must not turn into an uninterrupted snow field.
@@ -271,6 +275,7 @@ internal sealed partial class TerrainPass : IDisposable
         imagery = Keep(UploadPhoto(pixels,width,width));
         dc.VSSetShaderResource(0, Keep(device.CreateShaderResourceView(positions)));
         dc.PSSetSampler(0, Keep(device.CreateSamplerState(SamplerDescription.LinearClamp)));
+        BindSeaAtlas();
         var vs = Compiler.Compile(Shader, "VS", "GsiTerrain", "vs_5_0");
         var ps = Compiler.Compile(Shader, "PS", "GsiTerrain", "ps_5_0");
         terrainVs = Keep(device.CreateVertexShader(vs.Span));
@@ -462,6 +467,7 @@ internal sealed partial class TerrainPass : IDisposable
     public void Dispose()
     {
         cloudTexture?.Dispose();
+        cityTexture?.Dispose();
         weatherTexture?.Dispose();
         ReleasePavement();
         ReleaseBackground();

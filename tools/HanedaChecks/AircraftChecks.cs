@@ -6,6 +6,12 @@ using Win_JapanMap.Aircraft;
 
 internal static partial class Program
 {
+    private sealed class CloudTestTrail : ITrail
+    {
+        public int Count => 2;
+        public TrailPoint this[int index] => new(139.73 + index*.1,35.55,7500,false,new(1,0,0,.85f));
+    }
+
     private static void TestAircraftLabels()
     {
         foreach (bool readable in new[] { false, true })
@@ -176,5 +182,34 @@ internal static partial class Program
         Cached(.75);
         Check(renderer.AircraftBatchBuilds>builds,"New cloud observation should refresh aircraft transmission");
         Console.WriteLine($"PASS clouds from below, static refresh and GPU climb interpolation {first}/{mid}/{last}");
+
+        var clearView=new TerrainPass.AircraftVisibility(1,1);
+        var hazy=new TerrainPass.AircraftVisibility(.5f,.3f);
+        var dense=new TerrainPass.AircraftVisibility(0,.3f);
+        Check(clearView.Markings==1 && clearView.Beacon==1 && clearView.Shadow==1 &&
+            dense.Markings==.25f && dense.Markings<hazy.Markings && hazy.Markings<1 &&
+            dense.Shadow<hazy.Shadow && hazy.Shadow<.3f &&
+            dense.Beacon>0 && dense.Beacon<hazy.Beacon && hazy.Beacon>hazy.Body && hazy.Beacon<1,
+            "Cloud fades for flight markings, shadow and red beacons");
+
+        // Only a stationary pattern segment is visible. No moving model or
+        // connector can change the frame signature during the cloud crossing.
+        renderer.Style=airborne with { Models=false, Trails=true, TrailWidth=3 };
+        renderer.SetHimawariClouds(thin,.65f);
+        var marked=jet with { Decoration=new("TEST",System.Numerics.Vector4.One,null,new CloudTestTrail(),default,0,1,false) };
+        renderer.UpdateAircraft([marked with { HeightMetres=7550 }]);
+        renderer.TransitionAircraft([marked with { HeightMetres=8050 }],1,.25);
+        Cached(1);
+        uint faint=Cached(1);
+        builds=renderer.AircraftBatchBuilds;
+        uint partialFade=Cached(1.125), normal=Cached(1.25);
+        Check(renderer.Segments==1 && faint!=partialFade && partialFade!=normal && faint!=normal &&
+            renderer.AircraftBatchBuilds==builds, "GPU trail fade during cloud crossing");
+        renderer.Rasterize=_=>new(Enumerable.Repeat((byte)255,1024).ToArray(),22);
+        renderer.Style=airborne with { Labels=true, Lights=true, GroundShadows=true };
+        renderer.UpdateAircraft([marked with { HeightMetres=7550 }]);
+        Cached(2);
+        Check(renderer.Labels==1 && renderer.Lights==5,"Cloud must retain aircraft labels and lamps");
+        Console.WriteLine("PASS cloud markings, shadows, red beacons and GPU trail fade");
     }
 }

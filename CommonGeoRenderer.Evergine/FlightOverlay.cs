@@ -10,15 +10,17 @@ internal sealed partial class TerrainPass
     // Each quad carries both motion endpoints. Camera time is shared with the aircraft shader.
     private const string OverlayShader = """
         cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings; float4 sky; float4 tone; float4 night; float4 effects; float4 eye,detail,layers,shadow,balance,sunLight,options,orbit; }
-        """ + OrbitProjection + """
+        """ + OrbitProjection + OpacityShader + """
         cbuffer Quads : register(b3) { float4 items[2560]; }
         Texture2D<float> atlas : register(t4);
+        Texture2D<float4> cities : register(t41);
         SamplerState linearClamp : register(s0);
         struct Out { float4 pos:SV_Position; float2 uv:TEXCOORD0; float4 color:COLOR; nointerpolation float kind:TEXCOORD1; };
         Out VS(uint id:SV_VertexID, uint index:SV_InstanceID) {
             uint baseId = index*5;
             float4 a=items[baseId], b=items[baseId+1], c=items[baseId+2], d=items[baseId+3], e=items[baseId+4];
             float t = saturate(settings.w * b.w);
+            c.a = MotionOpacity(c.a,t);
             float2 corner = float2(id==1 || id==4 || id==5, id==2 || id==3 || id==5);
             float3 point3 = lerp(a.xyz,b.xyz,t);
             float4 p = ProjectOrbit(point3);
@@ -40,7 +42,7 @@ internal sealed partial class TerrainPass
                 p = lerp(p,q,corner.x);
                 p.xy += normal*(corner.y-.5)*d.z*pixel*p.w;
                 p.z -= options.z*p.w*.000005;
-            } else if (a.w==1) {
+            } else if (a.w==1 || a.w==1.5) {
                 p.xy += (d.xy+corner*d.zw)*pixel*p.w;
                 o.uv = e.xy+corner*e.zw;
             } else {
@@ -66,6 +68,7 @@ internal sealed partial class TerrainPass
         }
         float4 PS(Out i):SV_Target {
             float4 c = i.color;
+            if (i.kind==1.5) return cities.Sample(linearClamp,i.uv);
             if (i.kind==1) {
                 float ink = atlas.SampleLevel(linearClamp,i.uv,0);
                 float2 d = 1.2/1024.0;
@@ -182,6 +185,7 @@ internal sealed partial class TerrainPass
         dc.OMSetDepthStencilState(depth ? SelectDepth(readDepth) : noDepth,0);
         dc.VSSetShader(overlayVs!);
         dc.PSSetShader(overlayPs);
+        if(list==text && cityTexture!=null)dc.PSSetShaderResource(41,cityTexture);
         for (int i=0; i*512<count; i++)
         {
             dc.VSSetConstantBuffer(3,list.Pages[i]);
@@ -191,7 +195,7 @@ internal sealed partial class TerrainPass
         dc.OMSetDepthStencilState(null!,0);
     }
 
-    private void AddLights(AircraftDecoration info, Vector4 start, Vector4 end, Vector4 angles, AircraftGeometry model)
+    private void AddLights(AircraftDecoration info, Vector4 start, Vector4 end, Vector4 angles, AircraftGeometry model, float beacon)
     {
         var length = model.Length;
         var layout = info.LightLayout;
@@ -209,7 +213,7 @@ internal sealed partial class TerrainPass
                 new(side*wing.X,wing.Z-.006f,wing.Y,20),extra);
         }
         float beaconHeight = detailedLights ? 2.25f : 1.08f;
-        lamps.Add(start with { W=4+(16 << (int)(info.Phase/4)) },target,new(1,.06f,.02f,info.Opacity),
+        lamps.Add(start with { W=4+(16 << (int)(info.Phase/4)) },target,new(1,.06f,.02f,beacon),
             new(0,layout.Z,layout.W*beaconHeight,15),extra);
     }
 }

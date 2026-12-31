@@ -2212,6 +2212,8 @@ public sealed class MainViewModel : ObservableObject
             or nameof(AppSettings.ShowAltitudeReference)
             or nameof(AppSettings.ShowLabels)
             or nameof(AppSettings.EnableGeographicLabels)
+            or nameof(AppSettings.GroundMapLabelsEnableBit)
+            or nameof(AppSettings.GeographicLabelFontSize)
             or nameof(AppSettings.FineMapLabelsEnableBit)
             or nameof(AppSettings.FineMapLabelCount)
             or nameof(AppSettings.FineMapLabelsUpdateIntervalSeconds)

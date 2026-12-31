@@ -102,7 +102,7 @@ internal sealed partial class TerrainPass
     {
         if (cloudVs == null)
         {
-            cloudPs = Keep(device.CreatePixelShader(Compiler.Compile(HimawariGpu.CloudShader, "PS", "Himawari", "ps_5_0").Span));
+            cloudPs = Keep(device.CreatePixelShader(Compiler.Compile(CoastShader+"\n"+HimawariGpu.CloudShader, "PS", "Himawari", "ps_5_0").Span));
             cloudVs = Keep(device.CreateVertexShader(Compiler.Compile(HimawariGpu.CloudShader, "VS", "Himawari", "vs_5_0").Span));
             var blend = BlendDescription.AlphaBlend;
             blend.RenderTarget[0].RenderTargetWriteMask = ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue;
@@ -114,6 +114,7 @@ internal sealed partial class TerrainPass
             surface.View.Longitude, surface.View.Latitude,
             new(patch.West, patch.South, patch.East, patch.North, patch.Width, patch.Height),
             appliedClouds.Opacity, constants[5].W, MapQualityEnabled, (uint)SceneWidth);
+        cloudCamera[6].W = (float)surface.View.Longitude;
         dc.UpdateSubresource(cloudCamera, cloudConstants!);
         dc.OMSetRenderTargets(target, null);
         dc.OMSetBlendState(cloudBlend);

@@ -4,12 +4,20 @@ namespace CommonGeoRenderer.Native;
 
 internal sealed partial class TerrainPass
 {
+    internal readonly record struct AircraftVisibility(float Body, float Ground)
+    {
+        // Keep identifiers readable and red flashes visible through dense cloud.
+        public float Markings => .25f + .75f * Body;
+        public float Beacon => Body + .16f * (1 - Body);
+        public float Shadow => Ground * (.6f + .4f * Body);
+    }
+
     // The cloud image belongs to the cached backdrop. Attenuate moving objects
     // at pose endpoints, without rendering the atmosphere again for each frame.
-    private (float Body, float Shadow) AircraftTransmission(in AircraftPose pose, float eyeMetres, Vector2 horizontal)
+    private AircraftVisibility AircraftTransmission(in AircraftPose pose, float eyeMetres, Vector2 horizontal)
     {
         if (cloudTexture == null || appliedClouds is not { Opacity: > 0 } layer)
-            return (1, 1);
+            return new(1, 1);
         var patch = layer.Patch;
         var lon = pose.Longitude;
         var lat = pose.Latitude;
@@ -48,7 +56,7 @@ internal sealed partial class TerrainPass
             double x = cl*cp*(1+k*dot) - k*sx, y = sl*cp*(1+k*dot) - k*sy;
             observed = Sample(Math.Atan2(y,x)/rad, Math.Atan2(sp*(1+k*dot),Math.Sqrt(x*x+y*y))/rad);
         }
-        if (observed.W < .015f || observed.X <= 0) return (1, 1);
+        if (observed.W < .015f || observed.X <= 0) return new(1, 1);
         float top = observed.X*20000;
         float bottom = Math.Max(0,top-Math.Max(420,observed.Y*12000));
         float column = Math.Clamp(observed.W*(.86f+.39f*observed.Z),0,1);
@@ -63,11 +71,19 @@ internal sealed partial class TerrainPass
         float span = MathF.Sqrt(horizontal.LengthSquared()+dz*dz);
         float path = dz < 1 && plane is > 0 and < 1
             ? span/(top-bottom) : Math.Abs(eye-plane)*span/Math.Max(1,dz);
-        return (MathF.Exp(-tau*Math.Min(2,path)), MathF.Exp(-tau*eye));
+        return new(MathF.Exp(-tau*Math.Min(2,path)), MathF.Exp(-tau*eye));
     }
 
     // Positive values keep the legacy fade unchanged. Negative values carry
     // two exact 12-bit opacities in the existing pose buffer for GPU interpolation.
     private static float PoseOpacity(float start, float end) =>
         start == end ? end : -(1 + (int)MathF.Round(start*4095) + 4096*(int)MathF.Round(end*4095));
+
+    private const string OpacityShader = """
+        float MotionOpacity(float alpha, float t) {
+            if (alpha >= 0) return alpha;
+            uint pair = (uint)(-alpha-1);
+            return lerp((float)(pair & 4095), (float)(pair >> 12), t) / 4095;
+        }
+        """;
 }

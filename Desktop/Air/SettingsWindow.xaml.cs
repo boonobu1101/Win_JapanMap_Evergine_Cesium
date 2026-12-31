@@ -265,9 +265,10 @@ public partial class SettingsWindow : Window
         Heading("固定カメラ巡回（Wide）");
         AddFixedCameraControls(panel, fixedTour ?? new(), fixedCameraLabels ?? []);
         Page("固定カメラ巡回");
-        Heading("駅・川・名所・町名の詳細地名（全国）");
-        Field(settings,"EnableGeographicLabels","地名表示");
-        Field(settings,"FineMapLabelsEnableBit","詳細地名を表示");
+        Heading("Win Hima Air の地名表示（全国220地点）");
+        Field(settings,"EnableGeographicLabels","俯瞰で地名を表示");
+        Field(settings,"GroundMapLabelsEnableBit","水平・地上視点で地名を表示");
+        Field(settings,"FineMapLabelsEnableBit","駅・川・名所・町名の詳細地名を追加");
         void SliderField(string key,string label,double min,double max)
         {
             var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,5,0,5)};
@@ -279,7 +280,7 @@ public partial class SettingsWindow : Window
             value.SetBinding(TextBlock.TextProperty,new Binding("Value"){Source=slider,StringFormat="F0"});
             row.Children.Add(value);panel.Children.Add(row);
         }
-        SliderField("GeographicLabelFontSize","地名の文字サイズ（4～40）",4,40);
+        SliderField("GeographicLabelFontSize","基準文字サイズ（都市名はズーム連動）",4,40);
         SliderField("FineMapLabelCount","画面内の最大表示数（10～1000）",10,1000);
         SliderField("FineMapLabelsUpdateIntervalSeconds","カメラ移動時の更新間隔（1～120秒）",1,120);
         Page("地名");

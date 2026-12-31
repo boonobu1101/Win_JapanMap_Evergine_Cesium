@@ -181,6 +181,10 @@ public static class AppSettingsStore
                 return;
             }
 
+            // Earlier profiles used one switch for all camera angles.
+            if (!root.TryGetProperty(nameof(AppSettings.GroundMapLabelsEnableBit),out _))
+                settings.GroundMapLabelsEnableBit = settings.EnableGeographicLabels;
+
             ApplyLegacyMapStyleValue(root, "MapGain", "WideMapGain", "AirportMapGain", value =>
             {
                 settings.WideMapGain = value;

@@ -15,7 +15,7 @@ internal sealed partial class TerrainPass
     private ID3D11Buffer beamCamera = null!;
     private ID3D11BlendState beamBlend = null!;
 
-    private void AddForwardLights(AircraftPose pose, AircraftDecoration info, Vector4 start, Vector4 end, Vector4 angles)
+    private void AddForwardLights(AircraftPose pose, AircraftDecoration info, Vector4 start, Vector4 end, Vector4 angles, float beacon)
     {
         var model = pose.Model;
         var motion = new Vector4(angles.X, angles.Y, start.W * model.Length, end.W * model.Length);
@@ -45,7 +45,7 @@ internal sealed partial class TerrainPass
         {
             // The ventral and dorsal red beacons share the same 1.2 second clock.
             uint group = info.Phase/4;
-            var red = new Vector4(1,.055f,.012f,info.Opacity);
+            var red = new Vector4(1,.055f,.012f,beacon);
             var belly = new Vector3(0,-.002f,info.LightLayout.Z);
             lamps.Add(start with { W = 4+(16 << (int)group) },target,red,new(0,belly.Z,belly.Y,17),motion);
             if (pose.Ground)
@@ -68,7 +68,7 @@ internal sealed partial class TerrainPass
 
     private const string BeamShader = """
         cbuffer Camera : register(b0) { row_major float4x4 vp; float4 settings,sky,tone,night,effects,eye,detail,layers,shadow,balance,sunLight,options,orbit; }
-        """ + OrbitProjection + """
+        """ + OrbitProjection + OpacityShader + """
         cbuffer Instances : register(b3) { float4 items[2560]; }
         cbuffer Reconstruction : register(b4) { row_major float4x4 inverseVP; }
         Texture2D<float> sceneDepth : register(t31);
@@ -119,6 +119,7 @@ internal sealed partial class TerrainPass
             o.origin=float4(origin,lens.w);
             o.aim=float4(dir,reach,spread);
             o.color=items[k+4];
+            o.color.a=MotionOpacity(o.color.a,t);
             return o;
         }
         float4 PS(Out i):SV_Target {

@@ -59,8 +59,9 @@ public sealed class AppSettings : ObservableObject
     private bool _hideGroundTest;
     private bool _showLabels = true;
     private bool _enableGeographicLabels = true;
-    private bool _fineMapLabelsEnableBit = true;
-    private int _geographicLabelFontSize = 13;
+    private bool _groundMapLabelsEnableBit = true;
+    private bool _fineMapLabelsEnableBit;
+    private int _geographicLabelFontSize = 18;
     private int _fineMapLabelCount = 100;
     private int _fineMapLabelsUpdateIntervalSeconds = 1;
     private bool _showAircraft3DModels = true;
@@ -585,6 +586,12 @@ public sealed class AppSettings : ObservableObject
     {
         get => _fineMapLabelsEnableBit;
         set => SetProperty(ref _fineMapLabelsEnableBit, value);
+    }
+
+    public bool GroundMapLabelsEnableBit
+    {
+        get => _groundMapLabelsEnableBit;
+        set => SetProperty(ref _groundMapLabelsEnableBit, value);
     }
 
     public int FineMapLabelCount

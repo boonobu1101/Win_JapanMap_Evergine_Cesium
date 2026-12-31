@@ -33,6 +33,7 @@ internal static partial class Program
                 return;
             }
             TestSettings(folder.FullName);
+            TestSeaAtlas();
             TestFallingWeather();
             TestCitySkyline(folder.FullName);
             TestLayers();

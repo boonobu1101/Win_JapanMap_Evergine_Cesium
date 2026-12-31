@@ -308,6 +308,7 @@ internal sealed partial class GeoPane : UserControl
     private void Draw(bool verify = false, double? timestamp = null)
     {
         if (closed || !IsVisible || displayed is not { } current) return;
+        if(showingPlaces!=ShowPlaces)UpdatePlaceLabels();
         if(renderer.Style.Night && !renderer.CoverageReady)EnsureCoverage();
         var (east, north) = TerrainExtent.Offset(current, view);
         int limit = current.Level == 4 ? 400 : 960;

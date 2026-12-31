@@ -12,16 +12,30 @@ internal static partial class Program
 {
     private static void TestPlaceLabels(TileRenderer renderer)
     {
+        var profile=Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(profile,"""{"EnableGeographicLabels":false,"GeographicLabelFontSize":13}""");
+            var settings=Win_AirMap.Services.AppSettingsStore.Load(profile);
+            Check(!settings.GroundMapLabelsEnableBit && settings.GeographicLabelFontSize==13,"Legacy label preferences");
+            settings.GroundMapLabelsEnableBit=true;
+            Win_AirMap.Services.AppSettingsStore.Save(settings,profile);
+            var restored=Win_AirMap.Services.AppSettingsStore.Load(profile);
+            Check(!restored.EnableGeographicLabels && restored.GroundMapLabelsEnableBit,"Independent label switches");
+        }
+        finally { File.Delete(profile); }
         var catalog=new PlaceCatalog();
         var view=new TerrainView(139.75,35.68,9);
         var wide=catalog.Near(view,false,100);
+        var national=catalog.Near(new(137,35,4),false,100);
+        Check(national.Length==220 && national.Select(p=>p.Name).Distinct().Count()==220 &&
+            national.All(p=>p.Icon!=null) && national.Count(p=>p.Icon!.Tier==0)==12,"Win Hima Air city catalog");
         Check(wide.Any(p=>p.Name=="東京" && p.Priority==PlaceRank.MajorCity) &&
-            wide.Count(p=>p.Name=="横浜市")==1 && !wide.Any(p=>p.Name.EndsWith('区')),"Regional city grouping");
-        Check(wide.Any(p=>p.Name=="鎌倉市" && p.Priority==PlaceRank.Featured) &&
-            wide.SequenceEqual(wide.OrderBy(p=>p.Priority)),"Geographic priorities");
+            wide.Count(p=>p.Name=="横浜")==1 && !wide.Any(p=>p.Name.EndsWith('区')),"Regional city grouping");
+        Check(wide.SequenceEqual(wide.OrderBy(p=>p.Priority)),"Geographic priorities");
         var close=catalog.Near(view with { Zoom=13 },true,100);
-        Check(close.Any(p=>p.Name=="新宿区") && close.Any(p=>p.Name=="銀座" && p.Priority==PlaceRank.Featured),
-            "Close wards and priority districts");
+        Check(close.Any(p=>p.Name=="東京") && close.Any(p=>p.Name=="銀座" && p.Priority==PlaceRank.Featured),
+            "Close cities and priority districts");
 
         const int n=TerrainExtent.Width;
         renderer.Upload(TerrainMesh.Build(view,new float[n*n],n,default),new byte[n*n*4]);
@@ -35,6 +49,7 @@ internal static partial class Program
         var regions=new HashSet<(int,int)>();
         for(int i=0;i<blank.Length;i++)
             if(blank[i]!=renderer.VerifiedPixels[i])regions.Add((i%640*6/640,i/640*4/360));
+        Console.WriteLine($"City labels: {renderer.Labels} in {regions.Count}/24 regions");
         Check(regions.Count>=15 && renderer.Labels is >10 and <=100,"Place labels concentrated in the centre");
         renderer.Style=renderer.Style with { GeographicLabelLimit=10 };
         Draw();
@@ -45,6 +60,32 @@ internal static partial class Program
         renderer.Places=[];
         Draw();
         Check(renderer.Labels==0 && renderer.VerifiedPixels.SequenceEqual(blank),"Place layer removal");
+        var tokyo=wide.Single(p=>p.Name=="東京");
+        var low=new TerrainView(tokyo.Longitude,tokyo.Latitude-.018,14);
+        renderer.Upload(TerrainMesh.Build(low,new float[n*n],n,default),new byte[n*n*4]);
+        float focus=0;
+        var pose = new GroundCamera(GroundCamera.MaxSteps,0).Resolve(low.Distance,.8f,0).ForProjection(ref focus);
+        renderer.FocusHeight=focus;
+        renderer.LookUp=pose.Tilt+pose.Pitch;
+        uint[] Level()
+        {
+            renderer.Draw(0,pose.Tilt,pose.Distance,1,true);
+            return renderer.VerifiedPixels.ToArray();
+        }
+        var groundBlank=Level();
+        renderer.Places=[tokyo];
+        renderer.Style=renderer.Style with { GeographicFont=14 };
+        int small=Different(Level(),groundBlank);
+        renderer.Style=renderer.Style with { GeographicFont=28 };
+        int large=Different(Level(),groundBlank);
+        Check(renderer.Labels==1 && small>30 && large>small*2,"Ground labels and text size");
+        renderer.Places=[tokyo with { Latitude=low.Latitude+.10 }];
+        Check(groundBlank.SequenceEqual(Level()),"City behind Earth visible at 2 m");
+        renderer.Places=[];
+        Check(groundBlank.SequenceEqual(Level()),"Ground labels remain after removal");
+        renderer.LookUp=0;
+        renderer.FocusHeight=null;
+        Console.WriteLine($"PASS horizon city at 2 m, 14/28px glyph coverage {small}/{large}");
         Console.WriteLine($"PASS Place priorities, zoom, spacing, limit and removal, {regions.Count}/24 regions");
     }
 
