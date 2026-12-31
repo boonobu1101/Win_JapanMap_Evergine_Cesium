@@ -17,6 +17,44 @@ public sealed class AirportTourSettings : ObservableObject
         set => SetProperty(ref _airportCodes, value?.Trim() ?? "");
     }
 
+    internal const int MaximumWeight = 100;
+    private int _fixedAirportWeight = 1;
+    public int FixedAirportWeight
+    {
+        get => _fixedAirportWeight;
+        set => SetProperty(ref _fixedAirportWeight, Math.Clamp(value, 1, MaximumWeight));
+    }
+    private int _airportOrbitWeight = 1;
+    public int AirportOrbitWeight
+    {
+        get => _airportOrbitWeight;
+        set => SetProperty(ref _airportOrbitWeight, Math.Clamp(value, 1, MaximumWeight));
+    }
+    private int _aircraftOrbitWeight = 1;
+    public int AircraftOrbitWeight
+    {
+        get => _aircraftOrbitWeight;
+        set => SetProperty(ref _aircraftOrbitWeight, Math.Clamp(value, 1, MaximumWeight));
+    }
+    private int _majorAirportOverviewWeight = 1;
+    public int MajorAirportOverviewWeight
+    {
+        get => _majorAirportOverviewWeight;
+        set => SetProperty(ref _majorAirportOverviewWeight, Math.Clamp(value, 1, MaximumWeight));
+    }
+    private int _majorAirportStandardViewWeight = 1;
+    public int MajorAirportStandardViewWeight
+    {
+        get => _majorAirportStandardViewWeight;
+        set => SetProperty(ref _majorAirportStandardViewWeight, Math.Clamp(value, 1, MaximumWeight));
+    }
+    private int _majorAirportZoomWeight = 1;
+    public int MajorAirportZoomWeight
+    {
+        get => _majorAirportZoomWeight;
+        set => SetProperty(ref _majorAirportZoomWeight, Math.Clamp(value, 1, MaximumWeight));
+    }
+
     private bool _enableBit;
     private bool _fixedAirportEnableBit = true;
     private bool _airportOrbitEnableBit;

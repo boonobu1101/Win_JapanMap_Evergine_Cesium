@@ -261,23 +261,45 @@ public partial class SettingsWindow : Window
         Field(settings,"ViewpointPlaybackHoldSeconds","到着後の停止時間（秒）");
         Field(settings,"ViewpointMovePitchDownDeg","移動中に加える俯角（度）");
         Field(tour,"EnableBit","空港巡回を有効にする（次回起動時も適用）");
-        Field(tour,"AirportOrbitEnableBit","空港の周りを旋回");
+        void WeightedCamera(string enabled, string weight, string label)
+        {
+            var row = new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(0,4,0,4) };
+            var check = new CheckBox { Content=label, Width=268, VerticalAlignment=VerticalAlignment.Center };
+            check.SetBinding(CheckBox.IsCheckedProperty, new Binding(enabled) { Source=tour, Mode=BindingMode.TwoWay });
+            row.Children.Add(check);
+            row.Children.Add(new TextBlock { Text="重み", Style=(Style)FindResource("SettingLabel"),
+                Width=48, VerticalAlignment=VerticalAlignment.Center });
+            var picker = new ComboBox { Width=100, Style=(Style)FindResource("ReadabilityCombo"),
+                ItemsSource=Enumerable.Range(1,AirportTourSettings.MaximumWeight), MaxDropDownHeight=285 };
+            picker.SetBinding(IsEnabledProperty, new Binding(enabled) { Source=tour });
+            picker.SetBinding(ComboBox.SelectedItemProperty, new Binding(weight) { Source=tour, Mode=BindingMode.TwoWay });
+            row.Children.Add(picker);
+            panel.Children.Add(row);
+        }
+        Heading("空港巡回のカメラ");
+        panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
+            Text="有効なカメラの重みに比例して抽選します。追従できる機体がないときは離着陸機を除きます。" });
+        WeightedCamera(nameof(tour.FixedAirportEnableBit), nameof(tour.FixedAirportWeight), "空港の固定表示");
+        WeightedCamera(nameof(tour.AirportOrbitEnableBit), nameof(tour.AirportOrbitWeight), "空港の周りを旋回");
+        WeightedCamera(nameof(tour.AircraftOrbitEnableBit), nameof(tour.AircraftOrbitWeight), "離着陸機 Orbit（飛行機を追従）");
         Field(tour,"AirportOrbitSpeedDegPerSecond","旋回速度（度／秒）");
-        Field(tour,"AircraftOrbitEnableBit","離着陸機 Orbit（飛行機を追従）");
         Field(tour,"AircraftOrbitSpeedDegPerSecond","離着陸機の旋回速度（度／秒）");
         Field(tour,"MinimumPitchDeg","最小俯角（度）");
         Field(tour,"MaximumPitchDeg","最大俯角（度）");
         Field(tour,"MinimumCameraDistanceMeters","最小距離（m）");
         Field(tour,"MaximumCameraDistanceMeters","最大距離（m）");
-        Field(tour,"FixedAirportEnableBit","空港の固定表示");
         Field(tour,"AirportCodes","巡回空港（指定順・空欄で全国）");
         Field(tour,"StaySeconds","滞在時間（秒）");
         Field(tour,"PrioritizeTraffic","表示回数・未表示時間・航空機の動きを優先");
         Field(tour,"MajorAirportPriorityEnableBit","主要空港を優先");
         Field(tour,"MajorAirportPriorityRegionalInterval","地方空港を挟む間隔（回）");
-        Field(tour,"MajorAirportOverviewEnableBit","主要空港の全景");
-        Field(tour,"MajorAirportStandardViewEnableBit","主要空港の標準視点");
-        Field(tour,"MajorAirportZoomEnableBit","主要空港の拡大視点");
+        Heading("主要空港の視点");
+        panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
+            Text="有効な視点が同じ重みなら従来の順番で表示します。重みに差を付けると、主要空港の視点枠で抽選します。" });
+        WeightedCamera(nameof(tour.MajorAirportOverviewEnableBit), nameof(tour.MajorAirportOverviewWeight), "主要空港の全景");
+        WeightedCamera(nameof(tour.MajorAirportStandardViewEnableBit), nameof(tour.MajorAirportStandardViewWeight), "主要空港の標準視点");
+        WeightedCamera(nameof(tour.MajorAirportZoomEnableBit), nameof(tour.MajorAirportZoomWeight), "主要空港の拡大視点");
+        Heading("巡回の切り替え");
         Field(tour,"FadeSeconds","フェードアウト／イン（秒）");
         Field(tour,"PreloadEnableBit","次の空港の地図を先読み");
         Field(tour,"FadeOutBeforeCameraChangeEnableBit","FadeOut完了後にカメラを変更");

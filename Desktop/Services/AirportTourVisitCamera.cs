@@ -5,6 +5,20 @@ using Win_JapanMap.Settings;
 
 namespace Win_JapanMap.Services;
 
+internal static class TourWeights
+{
+    // An unavailable option contributes no tickets to this draw.
+    internal static T? Draw<T>(Random random, (T Mode, int Weight) first,
+        (T Mode, int Weight) second, (T Mode, int Weight) third) where T : struct, Enum
+    {
+        int total = first.Weight + second.Weight + third.Weight;
+        if (total == 0) return null;
+        int ticket = random.Next(total);
+        if (ticket < first.Weight) return first.Mode;
+        return ticket < first.Weight + second.Weight ? second.Mode : third.Mode;
+    }
+}
+
 internal enum AirportTourCameraMode { FixedAirport, AirportOrbit, AircraftOrbit }
 
 internal sealed record AirportTourVisitCamera(
@@ -16,12 +30,11 @@ internal sealed record AirportTourVisitCamera(
     internal static AirportTourVisitCamera? Select(
         AirportTourSettings settings, RenderedAircraft? target, Random random)
     {
-        var modes = new List<AirportTourCameraMode>(3);
-        if (settings.FixedAirportEnableBit) modes.Add(AirportTourCameraMode.FixedAirport);
-        if (settings.AirportOrbitEnableBit) modes.Add(AirportTourCameraMode.AirportOrbit);
-        if (settings.AircraftOrbitEnableBit && target is not null) modes.Add(AirportTourCameraMode.AircraftOrbit);
-        if (modes.Count == 0) return null;
-        var mode = modes[random.Next(modes.Count)];
+        var selected = TourWeights.Draw(random,
+            (AirportTourCameraMode.FixedAirport, settings.FixedAirportEnableBit ? settings.FixedAirportWeight : 0),
+            (AirportTourCameraMode.AirportOrbit, settings.AirportOrbitEnableBit ? settings.AirportOrbitWeight : 0),
+            (AirportTourCameraMode.AircraftOrbit, settings.AircraftOrbitEnableBit && target != null ? settings.AircraftOrbitWeight : 0));
+        if (selected is not { } mode) return null;
         return mode switch
         {
             AirportTourCameraMode.AirportOrbit => new(mode, OrbitSpeedDegPerSecond: settings.AirportOrbitSpeedDegPerSecond),

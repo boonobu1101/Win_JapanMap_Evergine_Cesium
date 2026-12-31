@@ -100,6 +100,22 @@ internal sealed class AirportTourPlanner
         return JsonSerializer.Deserialize<TourAirport[]>(stream)!;
     }
 
+    private enum MajorView { Overview, Standard, Zoom }
+
+    // Keep the original five-stop schedule for equal weights. Only the view
+    // within an existing major-airport slot is eligible for a weighted draw.
+    private static bool WeightedViews(AirportTourSettings s, bool overview, bool standard) =>
+        (overview && standard && s.MajorAirportOverviewWeight != s.MajorAirportStandardViewWeight)
+        || (s.MajorAirportZoomEnableBit &&
+            ((overview && s.MajorAirportOverviewWeight != s.MajorAirportZoomWeight)
+            || (standard && s.MajorAirportStandardViewWeight != s.MajorAirportZoomWeight)));
+
+    private MajorView? DrawMajorView(AirportTourSettings s, bool overview, bool standard, bool zoom) =>
+        TourWeights.Draw(_random,
+            (MajorView.Overview, overview ? s.MajorAirportOverviewWeight : 0),
+            (MajorView.Standard, standard ? s.MajorAirportStandardViewWeight : 0),
+            (MajorView.Zoom, zoom ? s.MajorAirportZoomWeight : 0));
+
     internal AirportTourShot? Next(
         IReadOnlyList<RenderedAircraft> aircraft,
         bool prioritizeTraffic,
@@ -170,7 +186,9 @@ internal sealed class AirportTourPlanner
         var overviewCandidates = majorVisit && enableMajorAirportOverview || forceMajorAirportOverview
             ? MajorAirports.Where(a => a.Code != _current && CanVisit(a) && majorOverviewAircraft.ContainsKey(a.Code)).ToArray()
             : [];
-        var standardCandidates = automaticMajorVisit && (enableMajorAirportStandardView || zoomSlot)
+        bool weighted = automaticMajorVisit && !forceMajorAirportOverview && zoomSettings != null
+            && WeightedViews(zoomSettings, enableMajorAirportOverview, enableMajorAirportStandardView);
+        var standardCandidates = automaticMajorVisit && (enableMajorAirportStandardView || zoomSlot || weighted && zoomEnabled)
             ? MajorAirports.Where(a => a.Code != _current && CanVisit(a) && nearbyAircraft.ContainsKey(a.Code)).ToArray()
             : [];
         if (forceMajorAirportOverview && overviewCandidates.Length == 0)
@@ -180,6 +198,14 @@ internal sealed class AirportTourPlanner
             overviewCandidates = MajorAirports.Where(a => majorOverviewAircraft.ContainsKey(a.Code)).ToArray();
         }
         if (forceMajorAirportOverview && overviewCandidates.Length == 0) return null;
+        if (weighted)
+        {
+            var view = DrawMajorView(zoomSettings!, overviewCandidates.Length > 0,
+                enableMajorAirportStandardView && standardCandidates.Length > 0,
+                zoomEnabled && standardCandidates.Length > 0);
+            preferOverview = view == MajorView.Overview;
+            zoomSlot = view == MajorView.Zoom;
+        }
         var isMajorAirportOverview = preferOverview
             ? overviewCandidates.Length > 0
             : standardCandidates.Length == 0 && overviewCandidates.Length > 0;
@@ -319,16 +345,22 @@ internal sealed class AirportTourPlanner
         var shot = PlanManualShot(airport, settings) with { AircraftCount = aircraftCount };
         if (!airportCamera || !MajorAirportCodes.Contains(airport.Code)) return shot;
         var slot = cycle % 5;
-        if (settings.MajorAirportZoomEnableBit && slot == 4)
+        bool overview = settings.MajorAirportOverviewEnableBit, standard = settings.MajorAirportStandardViewEnableBit;
+        bool zoom = settings.MajorAirportZoomEnableBit;
+        bool zoomSlot = zoom && slot == 4;
+        bool majorSlot = overview && standard ? slot != 0 : (overview || standard) && slot == (zoom ? 2 : 4);
+        if (!zoomSlot && !majorSlot) return shot;
+        var view = WeightedViews(settings, overview, standard)
+            ? DrawMajorView(settings, overview, standard, zoom)
+            : zoomSlot ? MajorView.Zoom : overview && (!standard || slot is 1 or 3) ? MajorView.Overview : MajorView.Standard;
+        if (view == MajorView.Zoom)
             return CreateDirectShot(airport, settings.MajorAirportZoomMinimumPitchDeg,
                 settings.MajorAirportZoomMaximumPitchDeg, settings.MajorAirportZoomMinimumCameraDistanceMeters,
                 settings.MajorAirportZoomMaximumCameraDistanceMeters, _random, shot.HeadingDeg)
                 with { AircraftCount = aircraftCount, IsMajorAirportZoom = true };
 
-        var both = settings.MajorAirportOverviewEnableBit && settings.MajorAirportStandardViewEnableBit;
-        if (both ? slot == 0 : slot != (settings.MajorAirportZoomEnableBit ? 2 : 4)) return shot;
-        if (!settings.MajorAirportOverviewEnableBit || both && slot is 2 or 4)
-            return shot with { IsMajorAirportStandardView = settings.MajorAirportStandardViewEnableBit };
+        if (view == MajorView.Standard)
+            return shot with { IsMajorAirportStandardView = true };
         var height = settings.MajorAirportOverviewHeightMeters;
         var distance = settings.MajorAirportOverviewDistanceMeters;
         return shot with { IsMajorAirportOverview = true, CameraHeightMeters = height,
