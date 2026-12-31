@@ -135,6 +135,7 @@ internal sealed partial class GeoPreview : Window
             while (!closed && pending is { } next)
             {
                 pending = null;
+                int revision = generation;
                 var start = GeoPane.Now;
                 bool needLocal=airport!.IsVisible;
                 var pair = await Task.Run(() =>
@@ -145,6 +146,7 @@ internal sealed partial class GeoPreview : Window
                     return (poses,ground);
                 });
                 if (closed) break;
+                if (revision != generation) continue;
                 double now = GeoPane.Now;
                 int count = next.Frame.Count;
                 if(wide.IsVisible) wide.Accept(pair.poses,count,next.Wide,now);
@@ -169,6 +171,12 @@ internal sealed partial class GeoPreview : Window
 
 internal sealed partial class GeoPane
 {
+    // A hidden pane can still hold poses from the previous recording.
+    internal void ClearAircraft()
+    {
+        if (sourceCount != 0) Accept([], 0, renderer.Style, Now);
+    }
+
     internal bool Ready => displayed != null && pending == null && receivedFrames > 0;
     internal void ProbeTurn(float delta) => yaw+=delta;
     internal uint Capture(List<string> lines, bool empty=false, double? timestamp=null)

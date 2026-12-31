@@ -131,7 +131,23 @@ internal sealed partial class GeoPreview
         options.ApplySharedDataRequirements(vm.Settings);
         options.PropertyChanged+=(_,_)=>{options.ApplySharedDataRequirements(vm.Settings);Receive(latestInput);};
         vm.RenderedAircraftUpdated+=(_,frame)=>{
-            if (!stopping) UpdateFlightAwareAirportSelection(frame);
+            if (stopping) return;
+            if (frame.Count == 0 && !vm.IsRunning && !vm.IsDataPlaying)
+            {
+                // Invalidate both the pending filter and any conversion of the final frame.
+                generation++;
+                latest=latestInput=[];
+                incoming=null;
+                if(planned?.Large!=null) planned=null;
+                if(orbitKey!=null) EndMissingFlight();
+                pending=null;
+                wide.ClearAircraft();
+                detail?.ClearAircraft();
+                airport?.ClearAircraft();
+                TickLabels();
+                return;
+            }
+            UpdateFlightAwareAirportSelection(frame);
             Receive(frame);
         };
         vm.DataPlaybackFileBrowseRequested+=(_,_)=>Browse();

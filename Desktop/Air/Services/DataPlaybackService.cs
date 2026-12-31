@@ -364,6 +364,7 @@ public sealed class DataPlaybackService
             DetailsText = details,
             SourceText = GetString(element, "SourceText"),
             AgeSeconds = GetDouble(element, "AgeSeconds") ?? 0,
+            PositionAgeSeconds = GetDouble(element, "PositionAgeSeconds") ?? GetDouble(element, "AgeSeconds") ?? 0,
             DistanceNm = GetDouble(element, "DistanceNm"),
             GeoTrackPoints = GetTrackPoints(element, "Track"),
             PatternGeoTrackPoints = GetTrackPoints(element, "PatternTrack"),

@@ -30,6 +30,28 @@ public static class AircraftVisibilityPreFilter
         RegexOptions.CultureInvariant,
         Regex.InfiniteMatchTimeout);
 
+    // One entry per aircraft, protected by the repository's state lock. Rule
+    // edits and identity changes invalidate the result even between polls.
+    internal readonly record struct Inputs(string Flight, string Company, string Type, string Icao,
+        string Registration, bool Military, bool Wildcards, bool Broad,
+        string TypePattern, string Registrations, string StrictPattern, string BroadPattern, string Special);
+
+    internal static AircraftVisibilityPreFilterResult EvaluateSnapshot(
+        AircraftState state, string flight, string company, string icao, AppSettings settings)
+    {
+        var input = new Inputs(flight, company, state.TypeCode, icao, state.Reg,
+            settings.GovernmentMilitaryAircraftBlockEnableBit, settings.EnableHelicopterRegistrationWildcardBlock,
+            settings.EnableBroadHelicopterBlock, settings.HelicopterTypeCodeRegex,
+            settings.HelicopterRegistrationWildcardPatterns, settings.HelicopterBlockRegexStrict,
+            settings.HelicopterBlockRegexBroad, settings.SpecialAircraftRegex);
+        if (state.FilterInputs != input)
+        {
+            state.FilterResult = Evaluate(state, flight, company, state.TypeCode, icao, settings);
+            state.FilterInputs = input;
+        }
+        return state.FilterResult;
+    }
+
     public static AircraftVisibilityPreFilterResult Evaluate(
         AircraftState state,
         string flight,

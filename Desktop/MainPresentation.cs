@@ -20,7 +20,7 @@ internal sealed partial class GeoPreview
     private readonly ComboBox airports=new(){Width=174,DisplayMemberPath="Name",ItemsSource=AirportTourPlanner.Airports};
     private readonly TextBlock metrics=new(){Foreground=Brushes.White,FontSize=11,VerticalAlignment=VerticalAlignment.Center};
     private readonly TextBlock upcoming=new(){Foreground=Brushes.White,FontSize=10,VerticalAlignment=VerticalAlignment.Center};
-    private readonly TextBlock clockText=Caption(22), airportName=Caption(34),english=Caption(17),credit=Caption(12);
+    private readonly TextBlock clockText=Caption(22), airportName=Caption(34),english=Caption(17),credit=Caption(11);
     private const int LocatorMargin=12;
     private Point? locatorPoint;
     private readonly DispatcherTimer orbitTimer=new(){Interval=TimeSpan.FromMilliseconds(40)};
@@ -342,7 +342,7 @@ internal sealed partial class GeoPreview
         wide.ResizeRenderer();
     }
 
-    private static ScreenOverlay RasterizeOverlay(FrameworkElement layer,int w,int h)
+    internal static ScreenOverlay RasterizeOverlay(FrameworkElement layer,int w,int h)
     {
         layer.Arrange(new Rect(0,0,w,h));
         layer.UpdateLayout();
@@ -396,14 +396,29 @@ internal sealed partial class GeoPreview
         return (RasterizeOverlay(layer,width,height),RasterizeOverlay(marker,11,11));
     }
 
+    internal static string CreditLine(string map, string weather)
+    {
+        // Provider credits can contain explicit line breaks, even with NoWrap.
+        string text = string.IsNullOrWhiteSpace(weather) ? map : $"{map} · {weather}";
+        return string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    internal static Viewbox CreditLayer(TextBlock label)
+    {
+        label.TextWrapping=TextWrapping.NoWrap;
+        label.Background=new SolidColorBrush(Color.FromArgb(190,10,18,20));
+        label.Padding=new Thickness(3,0,3,0);
+        // Preserve the complete attribution. Only shrink if the pane is narrow.
+        return new Viewbox { Child=label, Stretch=Stretch.Uniform, StretchDirection=StretchDirection.DownOnly,
+            HorizontalAlignment=HorizontalAlignment.Right, VerticalAlignment=VerticalAlignment.Bottom };
+    }
+
     private void SetupOverlay()
     {
         var (outline,marker)=CreateLocatorOverlays();
         english.TextAlignment=TextAlignment.Right;
         var caption=new StackPanel{Margin=new Thickness(0,40,48,0),VerticalAlignment=VerticalAlignment.Top,Children={clockText,airportName,english}};
-        credit.VerticalAlignment=VerticalAlignment.Bottom;credit.Background=new SolidColorBrush(Color.FromArgb(190,10,18,20));
-        credit.TextWrapping=TextWrapping.Wrap;
-        var layers = new FrameworkElement[] { new Grid { Children = { caption } }, new Grid { Children = { credit } } };
+        var layers = new FrameworkElement[] { new Grid { Children = { caption } }, CreditLayer(credit) };
         // An overlay can outlive the UI tick on the render worker. Reuse immutable pixels,
         // never write into a buffer already handed to the renderer.
         var cache=new (Size Size, string Text, string Title, string Detail, ScreenOverlay? Image)[layers.Length];
@@ -414,7 +429,6 @@ internal sealed partial class GeoPreview
                 if (pane != target) pane.SetScreenOverlays([]);
             if (target is null || target.ActualWidth < 1 || target.ActualHeight < 1) return;
             double width = target.ActualWidth, height = target.ActualHeight;
-            credit.MaxWidth = Math.Min(1100, width);
             var overlays = new List<ScreenOverlay>(layers.Length+2);
             var size = new Size(width,height);
             for (int i = 0; i < layers.Length; i++)
@@ -517,15 +531,15 @@ internal sealed partial class GeoPreview
             if(camera==null || camera.Mode==AirportTourCameraMode.AircraftOrbit && camera.Aircraft?.Key!=target?.Key)
                 camera=AirportTourVisitCamera.Select(tour,target,Random.Shared);
             wide.Orbit=camera?.Mode==AirportTourCameraMode.AirportOrbit;
-            if(camera?.Mode==AirportTourCameraMode.AircraftOrbit && camera.Aircraft is {} aircraft)
+            if(camera?.Mode==AirportTourCameraMode.AircraftOrbit && target!=null)
             {
                 planeTourCount++;
-                StartPlaneOrbit(aircraft.Key,2500,18,camera.OrbitSpeedDegPerSecond??tour.AircraftOrbitSpeedDegPerSecond,"通常旋回",true);
+                StartPlaneOrbit(target,2500,18,camera.OrbitSpeedDegPerSecond??tour.AircraftOrbitSpeedDegPerSecond,"通常旋回",true);
             }
         }
     }
     private void TickLabels(){
-        var tracked=orbitKey==null ? null : latest.FirstOrDefault(a=>a.Key==orbitKey && a.AgeSeconds<=vm.Settings.MaxAgeSeconds);
+        var tracked=orbitKey==null ? null : CurrentFlight(orbitKey);
         if(largeOrbitActive && tracked!=null)
         {
             airportName.Text=FlightName(tracked);
@@ -538,7 +552,7 @@ internal sealed partial class GeoPreview
         metrics.Text=wide.Metrics;
         upcoming.Text=planned?.Large is {} large ? "  次の大型機 "+FlightName(large) :
             planned?.Shot is {} shot ? "  次の空港 "+shot.Airport.Name :tour.EnableBit?"  次の空港: 未選定（切替約15秒前に選定）":"";
-        credit.Text=wide.Credit + CloudCredit();
+        credit.Text=CreditLine(wide.Credit,CloudCredit(compact:true));
         refreshScreenOverlays?.Invoke();
         info.Text=vm.StatusText;
     }
@@ -589,7 +603,7 @@ internal sealed partial class GeoPane
             return $"  高度 {pose.Height:N0}m / 距離 {Math.Max(0,pose.Radius):N0}m / {angle}";
         }
     }
-    internal string Credit=>(useEsri && !sessionReady?sessions.StatusText:attribution.Text)+"　PLATEAU（国土交通省） / NASA Black Marble / © OpenStreetMap contributors";
+    internal string Credit=>(useEsri && !sessionReady?sessions.StatusText:attribution.Text)+" · PLATEAU（国交省） · NASA Black Marble · © OpenStreetMap contributors";
     internal void Turn(double degrees){yaw-=(float)(degrees*Math.PI/180);if(displayed==null)Draw();else{drawPending=true;Subscribe();}}
     internal bool AirportMapReady=>displayed?.Camera==view.Camera;
     private bool airportDescending;

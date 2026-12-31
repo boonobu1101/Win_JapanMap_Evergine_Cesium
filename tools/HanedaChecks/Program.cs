@@ -27,6 +27,9 @@ internal static partial class Program
             if (args is ["--cloud-horizon"]) { TestCloudHorizon(); return; }
             if (args is ["--replay-tour", var recording]) { TestReplayTour(recording); return; }
             if (args is ["--tour-clouds", var name]) { TestCloudSwitches(name); return; }
+            TestPositionFreshness(folder.FullName);
+            TestPlaybackLifecycle(folder.FullName);
+            TestCreditLine();
             TestGroundCamera();
             if (args is ["--himawari", var pipe])
             {
@@ -44,6 +47,7 @@ internal static partial class Program
             HorizonChecks.Run();
             TestFallingWeather();
             TestSwitchResources();
+            TestStaticCloudFrames();
             TestCloudHorizon();
             TestCitySkyline(folder.FullName);
             TestLayers();

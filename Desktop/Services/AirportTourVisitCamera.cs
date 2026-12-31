@@ -58,7 +58,7 @@ internal sealed record AirportTourVisitCamera(
                     or AircraftDisplayState.TakeoffRoll or AircraftDisplayState.ClimbOut)
                 || string.IsNullOrWhiteSpace(plane.Key)
                 || !double.IsFinite(plane.Lat) || !double.IsFinite(plane.Lon)
-                || !double.IsFinite(plane.AgeSeconds) || plane.AgeSeconds > maxAgeSeconds
+                || !plane.IsFresh(maxAgeSeconds)
                 || (plane.IsGround && !showGround)
                 || !JapanAircraftClassifier.ShouldShow(plane)
                 || !JapanFlightVisibility.ShouldShow(plane, showUnrelatedFlights)) continue;

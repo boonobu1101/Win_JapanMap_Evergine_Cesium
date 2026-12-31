@@ -453,13 +453,17 @@ internal sealed class AirportTourPlanner
         var result = new Dictionary<string, List<RenderedAircraft>>(StringComparer.OrdinalIgnoreCase);
         foreach (var plane in aircraft)
         {
-            if (!double.IsFinite(plane.Lat) || !double.IsFinite(plane.Lon) || plane.AgeSeconds > maxAircraftAgeSeconds
+            if (!double.IsFinite(plane.Lat) || !double.IsFinite(plane.Lon) || !plane.IsFresh(maxAircraftAgeSeconds)
+                || plane.GroundSpeedKt is not {} speed || speed < minimumGroundSpeedKt
                 || (!showGroundAircraft && plane.IsGround)
                 || !JapanAircraftClassifier.ShouldShow(plane)) continue;
             TourAirport? nearest = null;
             var nearestDistance = radiusNm;
             foreach (var airport in airportCandidates)
             {
+                // Latitude alone costs at least 60 NM per degree. Skip distant
+                // airports before computing the exact great-circle distance.
+                if (Math.Abs(airport.Latitude - plane.Lat) * 60 > nearestDistance) continue;
                 var distance = GeoMath.DistanceNm(airport.Latitude, airport.Longitude, plane.Lat, plane.Lon);
                 if (distance > nearestDistance) continue;
                 nearest = airport;
@@ -499,7 +503,7 @@ internal sealed class AirportTourPlanner
         double score = 0;
         foreach (var plane in aircraft)
         {
-            if (!double.IsFinite(plane.Lat) || !double.IsFinite(plane.Lon) || plane.AgeSeconds > 45
+            if (!double.IsFinite(plane.Lat) || !double.IsFinite(plane.Lon) || !plane.IsFresh(45)
                 || !IsPresenceEligible(airport, plane)) continue;
             var distance = GeoMath.DistanceNm(airport.Latitude, airport.Longitude, plane.Lat, plane.Lon);
             if (distance > 18) continue;

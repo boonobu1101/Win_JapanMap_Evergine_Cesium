@@ -119,7 +119,7 @@ internal sealed class HimawariLayer(HimawariTransfers transfers, Action<Himawari
         return new(view.Longitude - east, view.Latitude - north, view.Longitude + east, view.Latitude + north, size, size);
     }
 
-    internal string Caption(TerrainView view)
+    internal string Caption(TerrainView view, bool compact = false)
     {
         if (patch is not { } image) return status;
         var jst = image.ObservedAt.ToOffset(TimeSpan.FromHours(9));
@@ -127,25 +127,29 @@ internal sealed class HimawariLayer(HimawariTransfers transfers, Action<Himawari
         int x = (int)Math.Floor((view.Longitude - image.West) * image.Width / (image.East - image.West));
         int y = (int)Math.Floor((image.North - view.Latitude) * image.Height / (image.North - image.South));
         string label = $"{jst:MM/dd HH:mm} JST{stale}";
-        if (includeWeather)
+        if (compact && includeWeather && !weatherAvailable) label += " 降水不明";
+        if (includeWeather && !compact)
             label += !weatherAvailable ? " 降水データなし" : image.Weather == null ? " 降水なし" :
                 windAvailable ? " 雨雪・風" : " 雨雪（風なし）";
         if (view.Latitude < 20 || view.Latitude > 50 || view.Longitude < 118 || view.Longitude > 155 ||
-            x < 0 || x >= image.Width || y < 0 || y >= image.Height) return label + " 中心は範囲外";
+            x < 0 || x >= image.Width || y < 0 || y >= image.Height) return label + (compact ? " 範囲外" : " 中心は範囲外");
         int i = (y * image.Width + x) * 4;
         if (image.Weather is { } weather && weather[i]+weather[i+1] > 0)
         {
-            label += weather[i] == 0 ? " 中心は雪" : weather[i+1] == 0 ? " 中心は雨" : " 中心は雨雪混在";
+            label += compact ? " " : " 中心は";
+            label += weather[i] == 0 ? "雪" : weather[i+1] == 0 ? "雨" : "雨雪混在";
             if (windAvailable)
             {
                 int east = weather[i+2]-128, north = weather[i+3]-128;
                 if (east != 0 || north != 0) label += $" {Math.Sqrt(east*east+north*north)*.25:F1}m/s";
             }
         }
+        else if (compact && includeWeather && weatherAvailable) label += " 降水なし";
         if (opacity == 0) return label;
         string origin = heightMode == "NOAA" ? "NOAA" : "赤外推定";
-        if (image.Rgba[i+3] == 0) return label + " 中心に雲なし";
-        return $"{label} 中心の雲頂 約{image.Rgba[i] * (20.0 / 255):F1} km（{origin}）";
+        if (image.Rgba[i+3] == 0) return label + (compact ? " 雲なし" : " 中心に雲なし");
+        double top = image.Rgba[i] * (20.0 / 255);
+        return compact ? $"{label} 雲頂{top:F1}km({origin})" : $"{label} 中心の雲頂 約{top:F1} km（{origin}）";
     }
 
     internal void Rebind() => publish(patch, opacity * .01f);
@@ -301,7 +305,7 @@ internal sealed partial class GeoPane
     private HimawariLayer? cloudLayer;
     private bool animateWeather;
     private int weatherStrength;
-    internal string CloudCaption => cloudLayer?.Caption(view) ?? "地図を準備中";
+    internal string CloudCaption(bool compact) => cloudLayer?.Caption(view, compact) ?? "地図を準備中";
 
     private bool CloudsEnabled(out bool weather, out int percent)
     {
@@ -377,13 +381,21 @@ internal sealed partial class GeoPreview
             w.WeatherStatus.Text = CloudCredit() is { Length: >0 } caption ? caption.Trim() : "雲・雨雪の表示はオフです。";
     }
 
-    private string CloudCredit()
+    private string CloudCredit(bool compact = false)
     {
         if (!DesktopApp.Rendering.HimawariCloudsEnableBit && !DesktopApp.Rendering.HimawariPrecipitationEnableBit) return "";
         var labels = new List<string>(3);
-        if (wide.IsVisible) labels.Add("Wide " + wide.CloudCaption);
-        if (detail?.IsVisible == true) labels.Add("Detail " + detail.CloudCaption);
-        if (airport?.IsVisible == true) labels.Add("Airport " + airport.CloudCaption);
-        return "\nひまわり（気象庁 加工）　" + string.Join("　", labels);
+        bool multi = views.Columns == 3;
+        void Add(GeoPane? pane, string name)
+        {
+            if (pane?.IsVisible != true) return;
+            string prefix = !compact ? name + " " : multi ? name[0] + ":" : "";
+            labels.Add(prefix + pane.CloudCaption(compact));
+        }
+        Add(wide, "Wide");
+        Add(detail, "Detail");
+        Add(airport, "Airport");
+        return compact ? "ひまわり(気象庁・加工) " + string.Join(" / ", labels)
+            : "ひまわり（気象庁 加工）　" + string.Join("　", labels);
     }
 }

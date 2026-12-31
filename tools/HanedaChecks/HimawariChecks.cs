@@ -11,6 +11,43 @@ using Win_JapanMap.Settings;
 
 internal static partial class Program
 {
+    // Exercise the first uncached frame after both a camera cut and a fresh
+    // upload at the same location, without depending on the satellite feed.
+    private static void TestStaticCloudFrames()
+    {
+        using var window = new HwndSource(new HwndSourceParameters("StaticClouds",960,540) { WindowStyle=0 });
+        using var renderer = new TileRenderer();
+        renderer.Initialize(window.Handle,960,540);
+        renderer.SolarTime = new DateTimeOffset(2026,6,1,3,0,0,TimeSpan.Zero);
+        const int n = TerrainExtent.Width;
+        var terrain = new float[n*n];
+        var pixels = Enumerable.Repeat((byte)95,n*n*4).ToArray();
+        var kansai = new TerrainView(135.24,34.43,12);
+        foreach (var v in new TerrainView[] { new(137,35,5), new(139.78,35.55,10), kansai, kansai })
+        {
+            renderer.Upload(TerrainMesh.Build(v,terrain,n,default),pixels);
+            var area = HimawariLayer.RegionFor(v,null);
+            var cloud = new HimawariClouds(area.West,area.South,area.East,area.North,area.Width,area.Height,
+                Enumerable.Repeat((byte)150,area.Width*area.Height*4).ToArray(),DateTimeOffset.UnixEpoch);
+            void Draw() => renderer.Draw(.1f,v.Level <= 6 ? 1.54f : .45f,v.Distance,1,true);
+            renderer.SetHimawariClouds(null,0);
+            Draw();
+            var clear = renderer.ColorSignature;
+            renderer.SetHimawariClouds(cloud,.65f);
+            Draw();
+            Check(clear != renderer.ColorSignature, $"No synthetic clouds z{v.Level}");
+            var first = renderer.VerifiedPixels.ToArray();
+            var uploads = renderer.HimawariTransfers.Uploads;
+            for (int i=2; i<=3; i++)
+            {
+                Draw();
+                Check(renderer.VerifiedPixels.SequenceEqual(first) && uploads == renderer.HimawariTransfers.Uploads,
+                    $"Static cloud change z{v.Level} frame {i}");
+            }
+        }
+        Console.WriteLine("PASS exact first three cloud frames after camera cuts and re-upload");
+    }
+
     private static void TestCloudSettings(SettingsWindow window, RenderingSettings settings, string directory)
     {
         var page = window.Tabs.Items.OfType<TabItem>().Single(i => i.Header as string == "ひまわり雲");
@@ -123,7 +160,7 @@ internal static partial class Program
                 for (int shift=0; shift<24; shift+=8)
                     peak = Math.Max(peak,Math.Abs((byte)(on[i]>>shift)-(byte)(repeat[i]>>shift)));
             Console.WriteLine($"z{v.Level} repeat delta={Different(on,repeat)}/{Different(repeat,stable)}, first RGB peak={peak}");
-            Check(peak <= 1 && repeat.SequenceEqual(stable), "Static cloud detail flickered");
+            Check(on.SequenceEqual(repeat) && repeat.SequenceEqual(stable), "Static cloud detail flickered");
             int changed = off.Zip(on).Count(p=>p.First!=p.Second);
             total += changed;
             var before = updates;

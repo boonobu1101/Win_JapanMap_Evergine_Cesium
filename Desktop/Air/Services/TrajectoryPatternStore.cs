@@ -78,7 +78,7 @@ public sealed class TrajectoryPatternStore
                 point.GroundRatio = Average(point.GroundRatio, sample.IsGround ? 1.0 : 0.0, point.Count);
             }
 
-            pattern.Points.Sort(static (a, b) => a.Second.CompareTo(b.Second));
+            pattern.PrepareForLookup();
             _renderedTracks.Clear();
             PrunePatternsNoLock();
             SaveNoLock();
@@ -97,10 +97,15 @@ public sealed class TrajectoryPatternStore
             TrajectoryPattern? bestPattern = null;
             var bestScore = double.MaxValue;
 
-            foreach (var pattern in _patterns.Where(p => p.Kind == kind))
+            // Each degree of latitude costs at least 60 NM. All other score
+            // penalties are nonnegative, so distant patterns cannot match.
+            foreach (var pattern in _patterns)
             {
+                if (pattern.Kind != kind || lat < pattern.MinLatitude - MatchScoreLimit / 60
+                    || lat > pattern.MaxLatitude + MatchScoreLimit / 60) continue;
                 foreach (var point in pattern.Points)
                 {
+                    if (Math.Abs(lat - point.Lat) * 60 > Math.Min(bestScore, MatchScoreLimit)) continue;
                     var score = ScorePoint(point, lat, lon, altitudeFt, isGround);
                     if (score < bestScore)
                     {
@@ -312,7 +317,7 @@ public sealed class TrajectoryPatternStore
 
             foreach (var pattern in _patterns)
             {
-                pattern.Points.Sort(static (a, b) => a.Second.CompareTo(b.Second));
+                pattern.PrepareForLookup();
             }
 
             PrunePatternsNoLock();
@@ -346,22 +351,14 @@ public sealed class TrajectoryPatternStore
                 writer.WriteLine("PatternId,Kind,TrajectoryCount,Second,PointCount,Lat,Lon,AltitudeFt,GroundSpeedKt,VRateFtMin,GroundRatio,UpdatedAt");
                 foreach (var pattern in _patterns.OrderBy(p => p.Kind).ThenBy(p => p.Id, StringComparer.OrdinalIgnoreCase))
                 {
-                    foreach (var point in pattern.Points.OrderBy(p => p.Second))
+                    var header = string.Create(CultureInfo.InvariantCulture, $"{pattern.Id},{pattern.Kind},{pattern.TrajectoryCount}");
+                    var updated = pattern.UpdatedAt.ToString("O", CultureInfo.InvariantCulture);
+                    foreach (var point in pattern.Points) // Already ordered in PrepareForLookup.
                     {
-                        writer.WriteLine(string.Join(
-                            ',',
-                            pattern.Id,
-                            pattern.Kind,
-                            pattern.TrajectoryCount.ToString(CultureInfo.InvariantCulture),
-                            point.Second.ToString(CultureInfo.InvariantCulture),
-                            point.Count.ToString(CultureInfo.InvariantCulture),
-                            Format(point.Lat),
-                            Format(point.Lon),
-                            FormatNullable(point.AltitudeFt),
-                            FormatNullable(point.GroundSpeedKt),
-                            FormatNullable(point.VRateFtMin),
-                            Format(point.GroundRatio),
-                            pattern.UpdatedAt.ToString("O", CultureInfo.InvariantCulture)));
+                        writer.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                            $"{header},{point.Second},{point.Count},{point.Lat:0.########},{point.Lon:0.########}," +
+                            $"{point.AltitudeFt:0.########},{point.GroundSpeedKt:0.########},{point.VRateFtMin:0.########}," +
+                            $"{point.GroundRatio:0.########},{updated}"));
                     }
                 }
             }
@@ -395,12 +392,6 @@ public sealed class TrajectoryPatternStore
             ? parsed
             : null;
 
-    private static string Format(double value)
-        => value.ToString("0.########", CultureInfo.InvariantCulture);
-
-    private static string FormatNullable(double? value)
-        => value is null ? "" : Format(value.Value);
-
     private static double Average(double current, double sample, int count)
         => current + (sample - current) / count;
 
@@ -421,6 +412,20 @@ public sealed class TrajectoryPatternStore
         public int TrajectoryCount { get; set; }
         public DateTime UpdatedAt { get; set; } = DateTime.MinValue;
         public List<TrajectoryPatternPoint> Points { get; } = [];
+        public double MinLatitude { get; private set; }
+        public double MaxLatitude { get; private set; }
+
+        public void PrepareForLookup()
+        {
+            Points.Sort(static (a, b) => a.Second.CompareTo(b.Second));
+            MinLatitude = double.PositiveInfinity;
+            MaxLatitude = double.NegativeInfinity;
+            foreach (var point in Points)
+            {
+                MinLatitude = Math.Min(MinLatitude, point.Lat);
+                MaxLatitude = Math.Max(MaxLatitude, point.Lat);
+            }
+        }
     }
 
     private sealed class TrajectoryPatternPoint

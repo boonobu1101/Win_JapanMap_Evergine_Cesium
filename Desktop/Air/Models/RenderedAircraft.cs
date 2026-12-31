@@ -42,6 +42,12 @@ public sealed class RenderedAircraft
     public string DetailsText { get; init; } = "";
     public string SourceText { get; init; } = "";
     public double AgeSeconds { get; init; }
+    public double PositionAgeSeconds { get; init; }
+
+    public bool IsFresh(double maxAgeSeconds) =>
+        double.IsFinite(AgeSeconds) && AgeSeconds >= 0 && AgeSeconds <= maxAgeSeconds
+        && double.IsFinite(PositionAgeSeconds) && PositionAgeSeconds >= 0 && PositionAgeSeconds <= maxAgeSeconds;
+
     public double? DistanceNm { get; init; }
     public IReadOnlyList<Vector3> TrackPoints { get; init; } = [];
     public IReadOnlyList<RenderedTrackPoint> GeoTrackPoints { get; set; } = [];

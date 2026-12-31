@@ -31,7 +31,7 @@ internal static class LargeAircraftSelector
     internal static bool IsEligible(RenderedAircraft plane, double maxAgeSeconds) =>
         !plane.IsGround && !string.IsNullOrWhiteSpace(plane.Key)
         && plane.DisplayOpacity > 0 && double.IsFinite(plane.DisplayOpacity)
-        && double.IsFinite(plane.AgeSeconds) && plane.AgeSeconds >= 0 && plane.AgeSeconds <= maxAgeSeconds
+        && plane.IsFresh(maxAgeSeconds)
         && IsInMap(plane)
         && plane.AltitudeFt is > 0 and < double.PositiveInfinity
         && plane.GroundSpeedKt is > 0 and < double.PositiveInfinity

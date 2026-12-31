@@ -7,13 +7,20 @@ cbuffer CloudCamera : register(b10) {
 Texture2D<float4> field : register(t33);
 Texture2D<float> depth : register(t34);
 SamplerState linearClamp : register(s0);
-struct Vertex { float4 position : SV_Position; float3 ray : TEXCOORD0; };
+struct Vertex {
+    float4 position : SV_Position;
+    float3 ray : TEXCOORD0;
+    // Keep UV scales and radius on the same arithmetic path across draws.
+    // Specializing these constants can shift the first frame after a camera cut.
+    nointerpolation float3 uvScaleAndRadius : TEXCOORD1;
+};
 
 Vertex VS(uint id : SV_VertexID) {
     Vertex o;
     float2 xy = float2(id == 1 ? 3 : -1, id == 2 ? -3 : 1);
     o.position = float4(xy, 0, 1);
     o.ray = forward.xyz + right.xyz * xy.x + up.xyz * xy.y;
+    o.uvScaleAndRadius = float3(bounds.zw, parameters.w);
     return o;
 }
 
@@ -61,7 +68,7 @@ float cloudNoise(float3 p) {
 float4 PS(Vertex v) : SV_Target {
     // Intersect the measured atmosphere, clipped by the actual terrain/building
     // depth. The perspective coefficients cover both normal and reverse Z.
-    float R = parameters.w;
+    float R = v.uvScaleAndRadius.z;
     float factor = length(v.ray);
     float3 dir = v.ray / factor;
     float b = dot(eye.xyz, dir);
@@ -89,7 +96,7 @@ float4 PS(Vertex v) : SV_Target {
     float3 north = cross(n,east);
     float2 sat = float2(dot(float2(-.7738402,.6333818),meridian.xy),
                         dot(float2(.6333818,.7738402),meridian.xy));
-    float2 metresToUv = bounds.zw / (R * float2(max(.25,length(n.xy)),1));
+    float2 metresToUv = v.uvScaleAndRadius.xy / (R * float2(max(.25,length(n.xy)),1));
     float2 parallax = -metresToUv * float2(dot(east.xy,sat),dot(north.xy,sat))
                        / max(.25,dot(n.xy,sat)-.1511);
     float pixelMetres = meridian.z * (start + .5*span) / factor;
@@ -201,7 +208,7 @@ float4 PS(Vertex v) : SV_Target {
     #ifdef JAPAN_COAST
     // The terrain end point is independent of satellite parallax and cloud height.
     if (sum.a > .001 && z != parameters.x) {
-        float2 ll = (c-bounds.xy)/bounds.zw * 57.2957795 + float2(meridian.w,0);
+        float2 ll = (c-bounds.xy)/v.uvScaleAndRadius.xy * 57.2957795 + float2(meridian.w,0);
         float2 uv = JapanUv(ll);
         if (all(uv>0) && all(uv<1)) {
             float footprint = meridian.z*end/(factor*900*max(.1,abs(b+end)/R));

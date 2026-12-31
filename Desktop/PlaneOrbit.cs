@@ -21,9 +21,24 @@ internal sealed partial class GeoPreview
     private static string FlightName(RenderedAircraft plane) =>
         string.IsNullOrWhiteSpace(plane.Flight) ? plane.Key : plane.Flight;
 
+    // Reuse only the index, never the aircraft from an older frame. The
+    // display order can change, so verify the key before using the fast path.
+    private int orbitIndex;
+    private RenderedAircraft? CurrentFlight(string key)
+    {
+        if(orbitIndex>=latest.Count || latest[orbitIndex].Key!=key)
+        {
+            orbitIndex=0;
+            while(orbitIndex<latest.Count && latest[orbitIndex].Key!=key)orbitIndex++;
+            if(orbitIndex==latest.Count)return null;
+        }
+        var plane=latest[orbitIndex];
+        return plane.IsFresh(vm.Settings.MaxAgeSeconds) ? plane : null;
+    }
+
     private RenderedAircraft? CurrentLarge(string key) =>
         (solarTesting || (tour.EnableBit && tour.LargeAircraftOrbitEnableBit)) &&
-        latest.FirstOrDefault(p=>p.Key==key) is {} plane && LargeAircraftSelector.IsEligible(plane,vm.Settings.MaxAgeSeconds)
+        CurrentFlight(key) is {} plane && LargeAircraftSelector.IsEligible(plane,vm.Settings.MaxAgeSeconds)
             ? plane : null;
 
     private async Task ShowLargeOrbit(RenderedAircraft plannedPlane, LargeAircraftFollowPath? follow, CancellationToken ct)
@@ -65,7 +80,7 @@ internal sealed partial class GeoPreview
     {
         largeFollow=follow;
         approachDuration=follow.HasValue ? LargeAircraftFollowPath.ApproachSeconds : tour.LargeAircraftApproachSeconds;
-        StartPlaneOrbit(plane.Key,tour.LargeAircraftOrbitDistanceMeters,5,
+        StartPlaneOrbit(plane,tour.LargeAircraftOrbitDistanceMeters,5,
             tour.LargeAircraftOrbitSpeedDegPerSecond,"通常旋回",true);
         largeOrbitActive=true;
         TickLabels();
@@ -86,7 +101,7 @@ internal sealed partial class GeoPreview
         string.Concat(value.Where(c=>!char.IsWhiteSpace(c)&&c!='-')).ToUpperInvariant();
 
     private IEnumerable<RenderedAircraft> MatchingFlights(string target) =>
-        latest.Where(a=>!a.IsGround && a.AgeSeconds<=vm.Settings.MaxAgeSeconds && target.Length>0
+        latest.Where(a=>!a.IsGround && a.IsFresh(vm.Settings.MaxAgeSeconds) && target.Length>0
             && new[]{a.Key,a.Flight,a.ScheduleFlightNumber,a.Reg,a.ICAO}.Any(s=>NormalizeTarget(s)==target));
 
     private void StartSolarTest(string target, bool rising)
@@ -160,15 +175,14 @@ internal sealed partial class GeoPreview
         bool resume=tour.EnableBit || resumeAirportTour;
         StopViews();
         resumeAirportTour=resume;
-        StartPlaneOrbit(aircraft.Key,distance,pitch,speed,mode,false);
+        StartPlaneOrbit(aircraft,distance,pitch,speed,mode,false);
     }
 
-    private void StartPlaneOrbit(string key,double distance,double pitch,double rate,string mode,bool automatic)
+    private void StartPlaneOrbit(RenderedAircraft aircraft,double distance,double pitch,double rate,string mode,bool automatic)
     {
-        orbitKey=key;orbitDistance=distance;orbitPitch=pitch;orbitRate=rate;orbitMode=mode;automaticOrbit=automatic;orbitStarted=GeoPane.Now;
+        orbitKey=aircraft.Key;orbitDistance=distance;orbitPitch=pitch;orbitRate=rate;orbitMode=mode;automaticOrbit=automatic;orbitStarted=GeoPane.Now;
         wide.Orbit=false;
-        var aircraft=latest.FirstOrDefault(a=>a.Key==key);
-        wide.BeginFlightOrbit(aircraft?.TrackDeg??0);
+        wide.BeginFlightOrbit(aircraft.TrackDeg??0);
     }
 
     private void StopPlaneOrbit()
@@ -190,20 +204,21 @@ internal sealed partial class GeoPreview
         }
     }
 
+    private void EndMissingFlight()
+    {
+        if(solarTesting){FinishSolarTest();return;}
+        if(!automaticOrbit){StopManualPlaneOrbit();return;}
+        StopPlaneOrbit();
+        nextTour=DateTime.Now;
+    }
+
     private void TickPlaneOrbit(double now, double delta)
     {
         if(orbitKey==null || !wide.IsVisible)return;
         if(solarTesting && now-orbitStarted>=LargeAircraftFollowPath.DurationSeconds){FinishSolarTest();return;}
         if(automaticOrbit && !solarTesting && !tour.EnableBit){StopPlaneOrbit();return;}
-        var a=largeOrbitActive ? CurrentLarge(orbitKey) : latest.FirstOrDefault(x=>x.Key==orbitKey);
-        if(largeOrbitActive && a==null)
-        {
-            if(solarTesting){FinishSolarTest();return;}
-            StopPlaneOrbit();
-            nextTour=DateTime.Now;
-            return;
-        }
-        if(a==null || a.AgeSeconds>vm.Settings.MaxAgeSeconds)return;
+        var a=largeOrbitActive ? CurrentLarge(orbitKey) : CurrentFlight(orbitKey);
+        if(a==null){EndMissingFlight();return;}
         wide.TrackFlight(a,orbitDistance,orbitPitch,orbitRate,delta,now-orbitStarted,orbitMode,automaticOrbit,now,largeOrbitActive ? approachDuration : 0,largeFollow);
     }
 }

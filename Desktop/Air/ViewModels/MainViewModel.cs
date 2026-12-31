@@ -55,6 +55,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly string? _settingsPath;
     private CancellationTokenSource? _pollingCts;
     private CancellationTokenSource? _dataPlaybackCts;
+    private Task _playbackTask = Task.CompletedTask;
     private Task[]? _pollingTasks;
     private bool _isRunning;
     private int _aircraftCount;
@@ -122,7 +123,7 @@ public sealed class MainViewModel : ObservableObject
             _endpoints[status.Name] = new EndpointRuntime(status.Name);
         }
 
-        _startCommand = new RelayCommand(Start, () => !IsRunning);
+        _startCommand = new RelayCommand(Start, () => !IsRunning && !IsDataPlaying);
         _stopCommand = new RelayCommand(() => _ = StopAsync(), () => IsRunning);
         _playViewpointsCommand = new RelayCommand(StartViewpointPlayback, CanPlayViewpoints);
         _playSelectedViewpointColumnCommand = new RelayCommand(StartSelectedViewpointColumnPlayback, CanPlaySelectedViewpointColumn);
@@ -138,7 +139,10 @@ public sealed class MainViewModel : ObservableObject
         _browseDataPlaybackFileCommand = new RelayCommand(() => DataPlaybackFileBrowseRequested?.Invoke(this, EventArgs.Empty));
         _browseDataPlaybackFolderCommand = new RelayCommand(() => DataPlaybackFolderBrowseRequested?.Invoke(this, EventArgs.Empty));
         _browseRemoteControlSaveFolderCommand = new RelayCommand(() => RemoteControlSaveFolderBrowseRequested?.Invoke(this, EventArgs.Empty));
-        _playDataCommand = new RelayCommand(() => _ = StartDataPlaybackAsync(), () => !IsDataPlaying);
+        _playDataCommand = new RelayCommand(() =>
+        {
+            if (!IsDataPlaying) _playbackTask = StartDataPlaybackAsync();
+        }, () => !IsDataPlaying);
         _stopDataPlaybackCommand = new RelayCommand(StopDataPlayback, () => IsDataPlaying);
         Settings.PropertyChanged += SettingsOnPropertyChanged;
         _dataRecorder.WriteCompleted += DataRecorderOnWriteCompleted;
@@ -301,6 +305,7 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _isDataPlaying, value))
             {
+                _startCommand.RaiseCanExecuteChanged();
                 _playDataCommand.RaiseCanExecuteChanged();
                 _stopDataPlaybackCommand.RaiseCanExecuteChanged();
             }
@@ -432,12 +437,12 @@ public sealed class MainViewModel : ObservableObject
 
     public void Start()
     {
-        if (IsRunning)
+        // The caller awaits StopAsync before reusing the aircraft repository.
+        if (IsRunning || IsDataPlaying)
         {
             return;
         }
 
-        StopDataPlayback();
         _pollingCts = new CancellationTokenSource();
         IsRunning = true;
         StatusText = "Running";
@@ -466,10 +471,16 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public Task StopAsync()
+    public async Task StopAsync()
     {
-        StopDataPlayback();
-        return StopLiveAsync();
+        if (IsDataPlaying)
+        {
+            // Cancellation alone does not drain the current MergeRange or snapshot.
+            StopDataPlayback();
+            await _playbackTask.ConfigureAwait(true);
+            return;
+        }
+        await StopLiveAsync().ConfigureAwait(true);
     }
 
     private async Task StopLiveAsync()
@@ -510,11 +521,6 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task StartDataPlaybackAsync()
     {
-        if (IsDataPlaying)
-        {
-            return;
-        }
-
         var path = string.IsNullOrWhiteSpace(Settings.DataPlaybackFile)
             ? Settings.DataRecordingFolder
             : Settings.DataPlaybackFile;
@@ -568,9 +574,24 @@ public sealed class MainViewModel : ObservableObject
             _dataPlaybackCts?.Dispose();
             _dataPlaybackCts = null;
             _playbackScheduleSnapshot = AirportScheduleSnapshot.Empty;
-            DataPlaybackTime = null;
-            IsDataPlaying = false;
+            _lastScheduleStats = ScheduleFilterStats.Empty;
+            ClearUpcomingScheduleAircraft();
+            _repository.Clear();
+            // Both raw and legacy playback finish here, including DataStop and errors.
+            // Publish an empty frame before the next source can start. Otherwise
+            // the last recorded ages would remain frozen in the Orbit candidates.
+            if (_dispatcher.CheckAccess()) ClearPlaybackFrame();
+            else await _dispatcher.InvokeAsync(ClearPlaybackFrame);
         }
+    }
+
+    private void ClearPlaybackFrame()
+    {
+        DataPlaybackTime = null;
+        AircraftRows.Clear();
+        AircraftCount = 0;
+        IsDataPlaying = false;
+        RenderedAircraftUpdated?.Invoke(this, []);
     }
 
     private async Task PlayPollingHistoryAsync(
@@ -690,8 +711,10 @@ public sealed class MainViewModel : ObservableObject
 
     private void ApplyDataPlaybackFrame(DataPlaybackFrame frame, bool updateList = true)
     {
+        var source = _dataPlaybackCts;
         void Apply()
         {
+            if (source == null || source != _dataPlaybackCts || source.IsCancellationRequested) return;
             RenderedAircraftUpdated?.Invoke(this, frame.Aircraft);
             AircraftCount = frame.Aircraft.Count;
             var time = frame.DisplayTime;

@@ -12,10 +12,13 @@ public sealed class AircraftState
     internal Services.RunwayLandingCorrection? RunwayLanding { get; set; }
     internal double? RunwaySurfaceAltitudeFt { get; set; }
     internal object SyncRoot { get; } = new();
+    internal Services.AircraftVisibilityPreFilter.Inputs? FilterInputs { get; set; }
+    internal AircraftVisibilityPreFilterResult FilterResult { get; set; }
+    internal (string Flight, string Company, bool Ground, AirlineType Type) Airline { get; set; }
     internal AirportScheduleCandidates? ScheduleCandidates { get; set; }
     internal int CachedTrailCount { get; set; } = -1;
-    internal TrackPoint? CachedTrailFirst { get; set; }
-    internal TrackPoint? CachedTrailLast { get; set; }
+    internal RenderedTrackPoint? CachedTrailFirst { get; set; }
+    internal RenderedTrackPoint? CachedTrailLast { get; set; }
     internal RenderedTrackSnapshot? CachedGeoTrail { get; set; }
     internal AircraftInterpolationFocus? DisplayTrailFocus { get; set; }
     internal double? DisplayTrailOrbitDelaySeconds { get; set; }
@@ -40,13 +43,14 @@ public sealed class AircraftState
     public double? Lon { get; set; }
     public double? DistanceNm { get; set; }
     public bool IsGround { get; set; }
+    // A relay can stamp a new capture time on the same coordinates repeatedly.
+    internal DateTime LastValidFixTime { get; set; }
     public DateTime PositionTime { get; set; } = DateTime.MinValue;
     public DateTime DataTime { get; set; } = DateTime.MinValue;
     public DateTime LastSeen { get; set; } = DateTime.MinValue;
     public Dictionary<string, DateTime> Sources { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<AircraftSample> Samples { get; } = [];
-    public List<TrackPoint> TrackHistory { get; } = [];
-    public List<TrackPoint> DisplayTrackHistory { get; } = [];
+    public List<RenderedTrackPoint> DisplayTrackHistory { get; } = [];
     public HashSet<string> ProcessedTrajectoryTransitions { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public DateTime FlightTime { get; set; } = DateTime.MinValue;

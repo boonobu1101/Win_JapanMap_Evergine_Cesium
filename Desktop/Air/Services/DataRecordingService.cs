@@ -500,6 +500,7 @@ public sealed class DataRecordingService : IAsyncDisposable
             aircraft.DetailsText,
             aircraft.SourceText,
             aircraft.AgeSeconds,
+            aircraft.PositionAgeSeconds,
             aircraft.DistanceNm,
             aircraft.PatternKind,
             Track = aircraft.GeoTrackPoints.Select(ToTrackPoint).ToArray(),
