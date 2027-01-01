@@ -99,7 +99,8 @@ internal sealed partial class GeoAircraftAdapter
             bool ground = a.IsGround || vehicle;
             if (surface == AircraftObjectClassification.GroundObject || (ground && style?.Ground == false) ||
                 !double.IsFinite(a.Lat + a.Lon) || Math.Abs(a.Lat) > 85 || Math.Abs(a.Lon) > 180 ||
-                a.DisplayOpacity <= 0 || (!ground && a.AltitudeFt == null)) continue;
+                a.DisplayOpacity <= 0 || a.PositionOpacity <= 0 || !double.IsFinite(a.PositionOpacity) ||
+                (!ground && a.AltitudeFt == null)) continue;
             double feet = ground ? a.RunwaySurfaceAltitudeFt ?? a.AltitudeFt ?? 0 : a.AltitudeFt!.Value;
             if (!double.IsFinite(feet)) continue;
             // A vehicle and parked aircraft may share the same blank type and
@@ -125,6 +126,7 @@ internal sealed partial class GeoAircraftAdapter
             poses[count++] = new(a.Key, a.Lon, a.Lat, feet * .3048,
                 a.TrackDeg is double track && double.IsFinite(track) ? track : 0, ground, model, palette)
             {
+                PositionOpacity = (float)Math.Min(1, a.PositionOpacity),
                 RunwayMetres = a.RunwaySurfaceAltitudeFt * .3048,
                 Taxiing = ground && a.GroundSpeedKt is >= 1,
                 Livery = paint?.Livery,

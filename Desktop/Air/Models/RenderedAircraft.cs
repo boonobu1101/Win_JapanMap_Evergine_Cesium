@@ -27,6 +27,12 @@ public sealed class RenderedAircraft
     public string DisplayStateText { get; init; } = "";
     public string DisplayColor { get; init; } = "#38d6ff";
     public double DisplayOpacity { get; init; } = 1;
+    // Active runway extrapolation only. IsPositionEstimated also includes recovery.
+    internal bool IsLandingForecast { get; init; }
+    public bool IsPositionEstimated { get; init; }
+    public bool AvoidNewTracking { get; init; }
+    public double PositionOpacity { get; init; } = 1;
+    internal bool CanStartTracking => !AvoidNewTracking && PositionOpacity > 0 && double.IsFinite(PositionOpacity);
     public bool IsScheduleMatched { get; init; }
     public string ScheduleFlightNumber { get; init; } = "";
     public string ScheduleRouteText { get; init; } = "";

@@ -296,6 +296,10 @@ public partial class SettingsWindow : Window
         }
         Heading("航空機の距離減衰は「描画・負荷」の「航空機のかすみの距離」で調整できます");
         Page("航空機表示");
+        ConfigureFlightPrediction(panel, settings, Heading, Note);
+        Page("飛行機補間・予測");
+        ConfigureLandingPrediction(panel, settings, Heading, Note);
+        Page("着陸・滑走予測");
         Heading("巡回の撮影対象");
         Field(tour,"EnableBit","自動巡回を有効にする（次回起動時も適用）");
         var shares = new CameraShares(tour);

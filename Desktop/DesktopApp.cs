@@ -319,7 +319,7 @@ internal sealed partial class GeoPreview
         if(tourTransition!=null)return;
         var stop=planned??PlanNext();
         planned=null;
-        if(stop?.Large is {} candidate && CurrentLarge(candidate.Key)==null ||
+        if(stop?.Large is {} candidate && CurrentLarge(candidate.Key) is not { CanStartTracking:true } ||
             stop?.Camera?.Mode==AirportTourCameraMode.AircraftOrbit &&
             !GetOrbitTargets().ContainsKey(stop.Shot!.Airport.Code)) stop=PlanNext();
         if(stop==null){nextTour=DateTime.Now.AddSeconds(3);return;}

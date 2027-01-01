@@ -30,6 +30,7 @@ internal static class LargeAircraftSelector
 
     internal static bool IsEligible(RenderedAircraft plane, double maxAgeSeconds) =>
         !plane.IsGround && !string.IsNullOrWhiteSpace(plane.Key)
+        && plane.PositionOpacity > 0 && double.IsFinite(plane.PositionOpacity)
         && plane.DisplayOpacity > 0 && double.IsFinite(plane.DisplayOpacity)
         && plane.IsFresh(maxAgeSeconds)
         && IsInMap(plane)
@@ -45,7 +46,7 @@ internal static class LargeAircraftSelector
         int count = 0;
         foreach (var plane in aircraft)
         {
-            if (!IsEligible(plane, maxAgeSeconds)) continue;
+            if (!plane.CanStartTracking || !IsEligible(plane, maxAgeSeconds)) continue;
             if (plane.Key == previousKey)
             {
                 previous = plane;

@@ -604,13 +604,16 @@ internal sealed partial class TerrainPass
             bool tracked = largeOrbitTargetKey != null && b.Key == largeOrbitTargetKey;
             if(opacity<=0 && !tracked)return;
             var turn = AircraftSegment.Turn(a.TrackDegrees, b.TrackDegrees);
-            bool changes = start != end || turn != 0;
+            // A stale position must fade even when geometry and heading no longer move.
+            float fromFix = rate > 0 ? a.PositionOpacity : b.PositionOpacity, toFix = b.PositionOpacity;
+            bool changes = start != end || turn != 0 || fromFix != toFix;
             var last = AircraftTransmission(b,eyeMetres,new(end.X-cameraEye.X,end.Y-cameraEye.Y));
             var first = changes && rate > 0
                 ? AircraftTransmission(a,eyeMetres,new(start.X-cameraEye.X,start.Y-cameraEye.Y)) : last;
             if (changes && rate > 0) MovingInstances++;
             var angles = new Vector4((float)(a.TrackDegrees * Math.PI / 180), (float)(turn * Math.PI / 180),
-                changes ? rate : 0, tracked ? 1f : PoseOpacity(opacity*first.Body,opacity*last.Body));
+                changes ? rate : 0, tracked ? PoseOpacity(fromFix,toFix)
+                    : PoseOpacity(opacity*first.Body*fromFix,opacity*last.Body*toFix));
             // A negative starting scale marks only the tracked body and lamp
             // offsets. Labels, shadows, flight history and camera keep the real pose.
             var displayStart = start;
@@ -626,7 +629,7 @@ internal sealed partial class TerrainPass
             if (b.Decoration is { } info)
             {
                 float alpha=info.Opacity*opacity;
-                float fromAlpha=alpha*first.Markings, toAlpha=alpha*last.Markings;
+                float fromAlpha=alpha*first.Markings*fromFix, toAlpha=alpha*last.Markings*toFix;
                 if (Style.Trails && opacity>0)
                 {
                     Trail(info.History,b,start,end,angles.Z,true,fromAlpha,toAlpha);
@@ -634,7 +637,7 @@ internal sealed partial class TerrainPass
                 }
                 if(opacity>0 && Style.AltitudeLines && !b.Ground && Project(b with{Ground=true,HeightMetres=0},out var foot,out var baseClip) && baseClip.W>0)
                     tracks.Add(start with{W=0},end with{W=angles.Z},new(.8f,.92f,1,PoseOpacity(.36f*fromAlpha,.36f*toAlpha)),new(0,0,1,0),foot);
-                // The orbit subject stays opaque at both endpoints, even inside clouds.
+                // The subject bypasses clouds and distance haze, but not position loss.
                 if (Style.Labels)
                 {
                     float gap = 14;
@@ -657,14 +660,14 @@ internal sealed partial class TerrainPass
                         gap = Math.Clamp(10 + .42f*projectedLength,14,height*.34f);
                     }
                     AddLabel(new(b.Key,info.Label,info.Colour,info.PrimaryRows),labelStart,labelEnd,angles.Z,labelClip,
-                        tracked ? 1f : fromAlpha,tracked ? 1f : toAlpha, gap:gap);
+                        tracked ? fromFix : fromAlpha,tracked ? toFix : toAlpha, gap:gap);
                 }
                 if (info.LabelOnly) return;
                 if (opacity>0 && Style.Models && (Style.Lights || Style.AircraftHeadlights))
                 {
                     // Tracked models override angles.W; their lamps still use the cloud transmission.
-                    float lamp=PoseOpacity(alpha*first.Body,alpha*last.Body);
-                    float beacon=PoseOpacity(alpha*first.Beacon,alpha*last.Beacon);
+                    float lamp=PoseOpacity(alpha*first.Body*fromFix,alpha*last.Body*toFix);
+                    float beacon=PoseOpacity(alpha*first.Beacon*fromFix,alpha*last.Beacon*toFix);
                     if (Style.Lights) AddLights(info,displayStart,displayEnd,angles,b.Model,lamp,beacon);
                     if (Style.AircraftHeadlights) AddForwardLights(b,info,displayStart,displayEnd,angles,lamp,beacon);
                 }
@@ -672,7 +675,7 @@ internal sealed partial class TerrainPass
             if (Style.Models)
             {
                 if (tracked && !b.Ground && b.Model.Exhausts.Length>0)
-                    exhaustSource=new(displayStart with { W=start.W },displayEnd,angles,b.Model,(float)a.HeightMetres,(float)b.HeightMetres);
+                    exhaustSource=new(displayStart with { W=start.W },displayEnd,angles,b.Model,(float)a.HeightMetres,(float)b.HeightMetres,fromFix,toFix);
                 // Changing camera distance selects a shader, never dirties the
                 // instance buffer. Leave the ordinary shader on all-distant batches.
                 bool running = b.Model.Propellers.Length != 0 && (!b.Ground || b.Taxiing);
@@ -691,7 +694,7 @@ internal sealed partial class TerrainPass
                     if(Project(a with{Ground=true,GroundOffset=shadowOffset,HeightMetres=0,Model=shadow},out var from,out _))shadowStart=from;
                     shadowStart.W=start.W*.9f;shadowEnd.W=end.W*.9f;
                     AddInstance(shadow,shadowStart,shadowEnd,
-                        angles with{W=PoseOpacity(opacity*.68f*first.Shadow,opacity*.68f*last.Shadow)},null,null,running,body).VisibleRotor = body.VisibleRotor;
+                        angles with{W=PoseOpacity(opacity*.68f*first.Shadow*fromFix,opacity*.68f*last.Shadow*toFix)},null,null,running,body).VisibleRotor = body.VisibleRotor;
                 }
             }
         }

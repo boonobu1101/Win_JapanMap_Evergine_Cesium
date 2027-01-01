@@ -83,7 +83,7 @@ internal sealed partial class GeoPreview
             if(orbitIndex==latest.Count)return null;
         }
         var plane=latest[orbitIndex];
-        return plane.IsFresh(vm.Settings.MaxAgeSeconds) ? plane : null;
+        return plane.PositionOpacity > 0 && plane.IsFresh(vm.Settings.MaxAgeSeconds) ? plane : null;
     }
 
     private RenderedAircraft? CurrentLarge(string key) =>
@@ -101,18 +101,18 @@ internal sealed partial class GeoPreview
             await wide.WaitPreload(ct);
         }
         ct.ThrowIfCancellationRequested();
-        if(CurrentLarge(plannedPlane.Key)==null){ nextTour=DateTime.Now; return; }
+        if(CurrentLarge(plannedPlane.Key) is not { CanStartTracking:true }){ nextTour=DateTime.Now; return; }
         tourCameraLocked=true;
         if(tour.FadeOutBeforeCameraChangeEnableBit) await wide.FadeTo(1,tour.FadeSeconds,ct);
         ct.ThrowIfCancellationRequested();
-        if(CurrentLarge(plannedPlane.Key) is not {} plane){ nextTour=DateTime.Now; return; }
+        if(CurrentLarge(plannedPlane.Key) is not { CanStartTracking:true } plane){ nextTour=DateTime.Now; return; }
         StopPlaneOrbit();
         previousLargeKey=plane.Key;
         BeginLargeView(plannedPlane,plane,follow);
         await wide.WaitDestination(ct);
         ct.ThrowIfCancellationRequested();
         if(!largeOrbitActive)return;
-        if(CurrentLarge(plane.Key) is not {} live)
+        if(CurrentLarge(plane.Key) is not { CanStartTracking:true } live)
         {
             StopPlaneOrbit();
             nextTour=DateTime.Now;
@@ -145,6 +145,7 @@ internal sealed partial class GeoPreview
             value is double n && double.IsFinite(n) ? $"{n:#,0} {unit}" : "—";
         string arrival=string.IsNullOrWhiteSpace(destination) ? "—" : destination;
         string route=$"{plane.TypeCode}   行先 {arrival}".TrimStart();
+        if (plane.IsPositionEstimated) route += "（位置推定）";
         return $"{route}\n高度 {Value(plane.AltitudeFt,"ft")}   速度 {Value(plane.GroundSpeedKt,"kt")}";
     }
 

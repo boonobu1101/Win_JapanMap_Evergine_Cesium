@@ -11,6 +11,7 @@ public sealed class AircraftState
 {
     internal Win_JapanMap.Aircraft.AircraftObjectClassification SurfaceKind { get; set; }
     internal bool IsAirportVehicle => SurfaceKind == Win_JapanMap.Aircraft.AircraftObjectClassification.AirportVehicle;
+    internal Services.AircraftRepository.ForecastState? Forecast { get; set; }
     internal Services.RunwayLandingCorrection? RunwayLanding { get; set; }
     internal double? RunwaySurfaceAltitudeFt { get; set; }
     internal object SyncRoot { get; } = new();

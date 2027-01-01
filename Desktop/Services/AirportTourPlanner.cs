@@ -480,7 +480,8 @@ internal sealed class AirportTourPlanner
         TourAirport airport,
         RenderedAircraft aircraft,
         double minimumGroundSpeedKt = PresenceMinimumGroundSpeedKt)
-        => aircraft.AltitudeFt - airport.ElevationMeters / 0.3048 is <= PresenceMaximumAltitudeFt
+        => aircraft.CanStartTracking
+            && aircraft.AltitudeFt - airport.ElevationMeters / 0.3048 is <= PresenceMaximumAltitudeFt
             && aircraft.GroundSpeedKt is { } groundSpeedKt
             && groundSpeedKt >= minimumGroundSpeedKt;
 

@@ -18,6 +18,20 @@ public sealed class AppSettings : ObservableObject
         init => _himaPinp = value ?? new();
     }
 
+    private readonly FlightPredictionSettings _flightPrediction = new();
+    public FlightPredictionSettings FlightPrediction
+    {
+        get => _flightPrediction;
+        init => _flightPrediction = value ?? new();
+    }
+
+    private readonly LandingPredictionSettings _landingPrediction = new();
+    public LandingPredictionSettings LandingPrediction
+    {
+        get => _landingPrediction;
+        init => _landingPrediction = value ?? new();
+    }
+
     private double _centerLat = 35.55;
     private double _centerLon = 139.78;
     private double _radiusNm = 25;

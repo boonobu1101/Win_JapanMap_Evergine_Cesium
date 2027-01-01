@@ -24,6 +24,9 @@ internal static partial class Program
         var folder = Directory.CreateTempSubdirectory("HanedaChecks-");
         try
         {
+            if (args is ["--landing-prediction-replay",var day,var hourText]) { TestLandingPredictionReplay(folder.FullName,day,int.Parse(hourText)); return; }
+            if (args is ["--train-landing",var cache,var split,var models]) { TrainLanding(cache,split,models); return; }
+            if (args is ["--flight-prediction-replay",var recordingRoot]) { TestFlightPredictionReplay(folder.FullName,recordingRoot); return; }
             if (args is ["--hima-pinp"]) { TestSettings(folder.FullName); TestPinpPlayback(folder.FullName); return; }
             if (args is ["--puddle-preview", var closeUp]) { ExportRainPreview(closeUp,true); return; }
             if (args is ["--rain-preview", var output]) { ExportRainPreview(output); return; }
@@ -37,6 +40,10 @@ internal static partial class Program
             TestTourBalance(folder.FullName);
             if (args is ["--tour-balance"]) return;
             TestPositionFreshness(folder.FullName);
+            TestPositionOpacity();
+            TestFlightPrediction(folder.FullName);
+            TestLandingPrediction(folder.FullName);
+            if (args is ["--flight-prediction"]) { TestSettings(folder.FullName); return; }
             TestPlaybackLifecycle(folder.FullName);
             TestCreditLine();
             TestGroundCamera();
@@ -94,6 +101,7 @@ internal static partial class Program
         (string Target,string Mode) manual=default;
         window.Configure(aircraft,airportTour,settings,new(),rendering,(target,_,_,_,mode)=>manual=(target,mode),()=>stopped++,fixedTour,["A1","A2","A3","C2"]);
         TestPinpSettings(window, vm.Settings, directory);
+        TestFlightPredictionUi(window, vm.Settings, directory);
         TestOrbitTiming(window,airportTour,directory);
         TestAircraftPreviewButtons(window);
         Check(manual==("flight-JA123A","通常旋回") && stopped==1,"Manual orbit and Stop buttons preserved");

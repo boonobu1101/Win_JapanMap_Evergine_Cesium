@@ -91,7 +91,7 @@ internal sealed partial class GeoAircraftAdapter
     }
 
     private sealed record Label(long Slot, string Source, string Identity, bool Readable, string Text,
-        int PrimaryRows, string? Altitude, string? Speed);
+        int PrimaryRows, string? Altitude, string? Speed, bool Estimated = false);
     private readonly Dictionary<string,Label> labels = new();
 
     private static string StripSource(string value)
@@ -149,7 +149,7 @@ internal sealed partial class GeoAircraftAdapter
         var raw = string.IsNullOrWhiteSpace(a.DetailsText) ? a.Label : a.DetailsText;
         var identity = !string.IsNullOrWhiteSpace(a.Flight) ? a.Flight : !string.IsNullOrWhiteSpace(a.ICAO) ? a.ICAO : a.Key;
         labels.TryGetValue(a.Key,out var old);
-        if (old?.Slot != slot || old.Identity != identity || old.Readable != readable) old = null;
+        if (old?.Slot != slot || old.Identity != identity || old.Readable != readable || old.Estimated != a.IsPositionEstimated) old = null;
         if (old?.Source == raw && old != null) return old;
         string? alt=null, spd=null;
         var source = readable && !string.IsNullOrWhiteSpace(a.DetailsText)
@@ -177,10 +177,11 @@ internal sealed partial class GeoAircraftAdapter
             else if (details.Count==0) details.Add(line);
         }
         if (primary.Count==0) primary.Add(StripSource(identity));
+        if (a.IsPositionEstimated) primary[0] += "（推定）";
         var measurements = alt == null ? spd : spd == null ? alt : $"{alt} {spd}";
         if (measurements != null) (readable ? details : primary).Add(measurements);
         if (labels.Count>=4096) labels.Clear();
-        return labels[a.Key]=new(slot,raw,identity,readable,string.Join('\n',primary.Concat(details)),primary.Count,alt,spd);
+        return labels[a.Key]=new(slot,raw,identity,readable,string.Join('\n',primary.Concat(details)),primary.Count,alt,spd,a.IsPositionEstimated);
     }
     private AircraftDecoration Decorate(RenderedAircraft a, AircraftRenderingPresentation model, FlightStyle style)
     {

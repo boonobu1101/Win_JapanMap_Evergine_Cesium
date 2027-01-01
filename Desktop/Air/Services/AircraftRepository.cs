@@ -4,7 +4,7 @@ using JapanAircraftClassifier = Win_JapanMap.Aircraft.JapanAircraftClassifier;
 
 namespace Win_AirMap.Services;
 
-public sealed class AircraftRepository
+public sealed partial class AircraftRepository
 {
     public bool GenerateLocalTrackPoints { get; set; } = true;
     public Func<string, string, string, DateTime, AircraftLabelMetadata?>? LabelMetadataLookup { get; set; }
@@ -169,14 +169,19 @@ public sealed class AircraftRepository
                 statsBuilder.AdsbAircraftCount++;
                 var dataAge = (now - state.DataTime).TotalSeconds;
                 var positionAge = (now - state.LastValidFixTime).TotalSeconds;
-                if (dataAge > settings.MaxAgeSeconds || positionAge > settings.MaxAgeSeconds
-                    || state.Lat is null || state.Lon is null)
+                bool stale = dataAge > settings.MaxAgeSeconds || positionAge > settings.MaxAgeSeconds;
+                if (state.Lat is null || state.Lon is null || stale &&
+                    (!settings.LandingPrediction.EnableBit || !settings.EnableInterpolation || state.IsAirportVehicle ||
+                        state.GroundSpeedKt is not (>= 30 and <= 230) || state.AltitudeFt > 6000))
                 {
                     continue;
                 }
 
                 var interpolationFocus = FindInterpolationFocus(settings, state.Lat.Value, state.Lon.Value);
-                if (BuildDisplaySample(state, settings, now, interpolationFocus, out var delayedTrailDisplay) is not { } display)
+                if (stale && Math.Max(dataAge, positionAge) > settings.LandingPrediction.MaxSeconds +
+                    settings.LandingPrediction.FadeSeconds + ResolveDisplayDelaySeconds(settings, interpolationFocus)) continue;
+                if (BuildDisplaySample(state, settings, now, interpolationFocus, out var delayedTrailDisplay) is not { } display
+                    || stale && !display.LandingForecast)
                 {
                     continue;
                 }
@@ -293,6 +298,10 @@ public sealed class AircraftRepository
                 rendered.Add(new RenderedAircraft
                 {
                     Key = state.Key,
+                    IsLandingForecast = display.LandingForecast,
+                    IsPositionEstimated = display.Estimated,
+                    PositionOpacity = display.Opacity,
+                    AvoidNewTracking = display.Estimated && (state.Forecast?.Landing == true || settings.FlightPrediction.AvoidStaleTargets),
                     ICAO = icao,
                     Flight = displayFlight,
                     OriginAirportCode = originCode,
@@ -508,9 +517,13 @@ public sealed class AircraftRepository
                 || state.Lat != roundedLat || state.Lon != roundedLon)
             {
                 if (state.LastValidFixTime != default &&
-                    (positionTime - state.LastValidFixTime).TotalSeconds > settings.MaxAgeSeconds)
+                    (positionTime - state.LastValidFixTime).TotalSeconds > settings.MaxAgeSeconds
+                    && !(settings.LandingPrediction.EnableBit && state.Forecast is { Landing: true } active
+                        && (positionTime - active.Anchor).TotalSeconds <= active.Delay +
+                            settings.LandingPrediction.MaxSeconds + settings.LandingPrediction.FadeSeconds))
                 {
                     // Do not interpolate across a lost track or connect its old trail.
+                    state.Forecast = null;
                     state.Samples.Clear();
                     state.GroundSampleCount = 0;
                     ClearDisplayTrail(state);
@@ -582,6 +595,7 @@ public sealed class AircraftRepository
 
             if (!groundTransition && dt > 0.5 && impliedKt > limitKt)
             {
+                state.Forecast = null;
                 state.Samples.Clear();
                 state.GroundSampleCount = 0;
                 state.DisplayTrackHistory.Clear();
@@ -601,7 +615,7 @@ public sealed class AircraftRepository
         if (!appendInOrder)
             state.Samples.Sort(static (a, b) => a.PositionTime.CompareTo(b.PositionTime));
 
-        TrimSamples(state, now.AddSeconds(-Math.Max(settings.MaxAgeSeconds + settings.DisplayDelaySeconds + 30, 300)));
+        TrimSamples(state, SampleCutoff(now, settings));
         TryCaptureTrajectoryPatternNoLock(state, now);
     }
 
@@ -901,7 +915,7 @@ public sealed class AircraftRepository
         state.LandingAltitudeLastUpdate = DateTime.MinValue;
     }
 
-    private static DisplaySample? BuildDisplaySample(
+    private DisplaySample? BuildDisplaySample(
         AircraftState state,
         AppSettings settings,
         DateTime now,
@@ -911,6 +925,7 @@ public sealed class AircraftRepository
         delayedTrailDisplay = null;
         if (!settings.EnableInterpolation || state.Samples.Count == 0)
         {
+            state.Forecast = null;
             ResetEnhancedInterpolation(state);
             ResetFocusedInterpolation(state);
             if (state.Lat is null || state.Lon is null)
@@ -933,14 +948,18 @@ public sealed class AircraftRepository
         var displayDelaySeconds = ResolveDisplayDelaySeconds(settings, interpolationFocus);
         var displayTime = now.AddSeconds(-displayDelaySeconds);
         var allowExtrapolation = displayDelaySeconds <= 0.001;
-        if (BuildBaseDisplaySample(state, displayTime, allowExtrapolation) is not { } baseDisplay)
+        var options = settings.FlightPrediction;
+        bool predict = options.EnableBit && !state.IsAirportVehicle;
+        bool landing = settings.LandingPrediction.EnableBit && !state.IsAirportVehicle;
+        if (state.Forecast?.Landing == true ? !landing : !predict) state.Forecast = null;
+        if (BuildBaseDisplaySample(state, displayTime, !predict && allowExtrapolation, predict ? options : null) is not { } baseDisplay)
         {
             ResetFocusedInterpolation(state);
             return null;
         }
 
         DisplaySample result;
-        if (!settings.EnableEnhancedInterpolation)
+        if (!settings.EnableEnhancedInterpolation || predict && baseDisplay.SampleTime < displayTime && !baseDisplay.IsGround)
         {
             ResetEnhancedInterpolation(state);
             result = NormalizeDisplaySample(baseDisplay);
@@ -948,6 +967,13 @@ public sealed class AircraftRepository
         else
         {
             result = NormalizeDisplaySample(ApplyEnhancedInterpolation(state, baseDisplay, displayTime));
+        }
+
+        if (predict || landing)
+        {
+            result = ApplyFlightPrediction(state, result, options, landing ? settings.LandingPrediction : null,
+                displayTime, displayDelaySeconds);
+            if (result.Opacity <= 0) return null;
         }
 
         if (interpolationFocus is null)
@@ -991,14 +1017,22 @@ public sealed class AircraftRepository
     private static DisplaySample? BuildBaseDisplaySample(
         AircraftState state,
         DateTime displayTime,
-        bool allowExtrapolation = true)
+        bool allowExtrapolation = true, FlightPredictionSettings? prediction = null)
     {
         AircraftSample? before = null;
         AircraftSample? after = null;
         var low = FirstSampleAtOrAfter(state.Samples, displayTime);
+        int left = low - 1;
+        if (prediction is { SkipRepeatedFixes: true })
+        {
+            // Never remove an original observation: OFF, playback, and ground
+            // transitions still need the unmodified history.
+            while (left > 0 && Repeated(state.Samples, left, prediction)) left--;
+            while (low < state.Samples.Count && Repeated(state.Samples, low, prediction)) low++;
+        }
         if (low < state.Samples.Count) after = state.Samples[low];
         if (after?.PositionTime == displayTime) before = after;
-        else if (low > 0) before = state.Samples[low - 1];
+        else if (left >= 0) before = state.Samples[left];
 
         if (before is not null && after is not null)
         {
@@ -1248,7 +1282,7 @@ public sealed class AircraftRepository
         AppSettings settings,
         AirportProximity? nearestAirport)
     {
-        if (display.RunwaySurfaceAltitudeFt is not null || display.IsGround)
+        if (display.Estimated || display.RunwaySurfaceAltitudeFt is not null || display.IsGround)
         {
             return display.IsGround;
         }
@@ -2336,6 +2370,16 @@ public sealed class AircraftRepository
         lock (_gate) return _states.Values.ToArray();
     }
 
+    private static DateTime SampleCutoff(DateTime now, AppSettings settings)
+    {
+        double retention = Math.Max(settings.MaxAgeSeconds + settings.DisplayDelaySeconds + 30, 300);
+        // Preserve the 100 s descent history even near the end of a long forecast.
+        if (settings.LandingPrediction.EnableBit)
+            retention = Math.Max(retention, settings.DisplayDelaySeconds + settings.LandingPrediction.MaxSeconds +
+                settings.LandingPrediction.FadeSeconds + 101);
+        return now.AddSeconds(-retention);
+    }
+
     private static void TrimSamples(AircraftState state, DateTime cutoff)
     {
         var samples = state.Samples;
@@ -2352,7 +2396,7 @@ public sealed class AircraftRepository
 
     private void PruneNoLock(DateTime now, AppSettings settings)
     {
-        var sampleCutoff = now.AddSeconds(-Math.Max(settings.MaxAgeSeconds + settings.DisplayDelaySeconds + 30, 300));
+        var sampleCutoff = SampleCutoff(now, settings);
         var trailCutoff = now.AddSeconds(-settings.TrailRetentionSeconds);
         var removeAfter = TimeSpan.FromSeconds(Math.Max(settings.MaxAgeSeconds * 4, 600));
         foreach (var state in SnapshotStates())
@@ -2443,7 +2487,10 @@ public sealed class AircraftRepository
         double? TrackDeg,
         double? VRateFtMin,
         bool IsGround,
-        double? RunwaySurfaceAltitudeFt = null);
+        double? RunwaySurfaceAltitudeFt = null,
+        bool Estimated = false,
+        double Opacity = 1,
+        bool LandingForecast = false);
 
     private sealed record LandingAltitudeCorrection(double AltitudeFt, bool IsGround);
 

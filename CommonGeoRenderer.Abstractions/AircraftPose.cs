@@ -48,6 +48,8 @@ public enum AircraftForwardLight { Off, Taxi, Landing }
 public readonly record struct AircraftPose(string Key, double Longitude, double Latitude,
     double HeightMetres, double TrackDegrees, bool Ground, AircraftGeometry Model, Vector4[] Palette)
 {
+    // A missing fix fades the entire aircraft, independently of cloud and label styling.
+    public float PositionOpacity { get; init; } = 1;
     public AircraftLivery? Livery { get; init; }
     public double? GroundOffset {get;init;}
     public double? RunwayMetres {get;init;}

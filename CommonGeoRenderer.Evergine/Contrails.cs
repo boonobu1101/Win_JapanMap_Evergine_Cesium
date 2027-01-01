@@ -31,7 +31,7 @@ internal sealed partial class TerrainPass
 {
     internal TrackedFlightEffects TrackingEffects {get;set;}
     private readonly record struct ExhaustSource(Vector4 Start, Vector4 End, Vector4 Angles,
-        AircraftGeometry? Model, float FromAltitude, float ToAltitude);
+        AircraftGeometry? Model, float FromAltitude, float ToAltitude, float FromOpacity, float ToOpacity);
     private ExhaustSource exhaustSource;
     private const string BankShader = """
         float2 BankOffset(float2 xy) {
@@ -164,7 +164,7 @@ internal sealed partial class TerrainPass
         var fx=TrackingEffects;
         if (!fx.Contrail || s.Model==null) return;
         float t=Math.Clamp(constants[4].W*s.Angles.Z,0,1);
-        float density=fx.Density(float.Lerp(s.FromAltitude,s.ToAltitude,t));
+        float density=fx.Density(float.Lerp(s.FromAltitude,s.ToAltitude,t))*float.Lerp(s.FromOpacity,s.ToOpacity,t);
         if (density<=0) return;
         if (wake==null)
         {

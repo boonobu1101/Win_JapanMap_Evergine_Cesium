@@ -380,6 +380,10 @@ internal sealed class RunwayLandingPath
         return new RunwayPosition(x * _east + y * _north, Math.Abs(x * _north - y * _east));
     }
 
+    internal (double Lat, double Lon) Centerline(double alongNm) =>
+        (Entry.Latitude + alongNm * _north / NmPerLatitudeDegree,
+         Entry.Longitude + alongNm * _east / _nmPerLongitudeDegree);
+
     internal double SurfaceAltitudeFt(double alongNm)
         => GeoMath.Lerp(Entry.ElevationFt, _endElevationFt, Math.Clamp(alongNm / LengthNm, 0, 1));
 

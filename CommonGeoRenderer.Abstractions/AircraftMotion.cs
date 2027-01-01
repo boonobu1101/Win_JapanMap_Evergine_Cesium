@@ -14,6 +14,7 @@ public readonly record struct AircraftSegment(AircraftPose Start, AircraftPose E
             Longitude = double.Lerp(Start.Longitude, End.Longitude, fraction),
             Latitude = double.Lerp(Start.Latitude, End.Latitude, fraction),
             HeightMetres = double.Lerp(Start.HeightMetres, End.HeightMetres, fraction),
+            PositionOpacity = float.Lerp(Start.PositionOpacity, End.PositionOpacity, (float)fraction),
             TrackDegrees = Start.TrackDegrees + Turn(Start.TrackDegrees, End.TrackDegrees) * fraction
         };
     }
@@ -75,7 +76,7 @@ public sealed class AircraftMotion
                 start = previous.Sample(fraction);
                 moving |= start.Longitude != next.Longitude || start.Latitude != next.Latitude ||
                     start.HeightMetres != next.HeightMetres || start.TrackDegrees != next.TrackDegrees ||
-                    start.Ground != next.Ground;
+                    start.Ground != next.Ground || start.PositionOpacity != next.PositionOpacity;
             }
             destination[next.Key] = new(start, next);
         }

@@ -151,6 +151,8 @@ public sealed class MainViewModel : ObservableObject
         {
             Interval = TimeSpan.FromMilliseconds(750)
         };
+        Settings.FlightPrediction.PropertyChanged += (_, _) => QueueSettingsSave();
+        Settings.LandingPrediction.PropertyChanged += (_, _) => QueueSettingsSave();
         _settingsSaveTimer.Tick += (_, _) =>
         {
             _settingsSaveTimer.Stop();
@@ -1748,6 +1750,9 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    internal static bool CanRelayAircraftState(RenderedAircraft aircraft) =>
+        !aircraft.IsPositionEstimated && !string.IsNullOrWhiteSpace(aircraft.Key);
+
     private void QueueYouTubeChatRelayAircraftEvents(IReadOnlyList<RenderedAircraft> snapshot, DateTime now)
     {
         if (!Settings.EnableYouTubeChatRelayEvents)
@@ -1779,7 +1784,7 @@ public sealed class MainViewModel : ObservableObject
         {
             foreach (var aircraft in snapshot)
             {
-                if (!string.IsNullOrWhiteSpace(aircraft.Key))
+                if (CanRelayAircraftState(aircraft))
                 {
                     _youTubeRelayAircraftStates[aircraft.Key] = aircraft.DisplayState;
                 }
@@ -1791,10 +1796,9 @@ public sealed class MainViewModel : ObservableObject
 
         foreach (var aircraft in snapshot)
         {
-            if (string.IsNullOrWhiteSpace(aircraft.Key))
-            {
-                continue;
-            }
+            // Keep the last observed phase while an estimate is visible. Only
+            // confirmed fixes may advance the relay or emit an arrival event.
+            if (!CanRelayAircraftState(aircraft)) continue;
 
             _youTubeRelayAircraftStates.TryGetValue(aircraft.Key, out var previousState);
             _youTubeRelayAircraftStates[aircraft.Key] = aircraft.DisplayState;
