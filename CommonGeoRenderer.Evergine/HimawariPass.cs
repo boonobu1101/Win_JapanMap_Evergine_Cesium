@@ -163,7 +163,8 @@ internal sealed partial class TerrainPass
                 if (distant) distantTop = ceiling;
                 else localTop = ceiling;
             }
-            if (pixels == null || (clouds && ceiling == 0))
+            // R/G hold rain/snow. Wind in B/A alone has no visible effect.
+            if (pixels == null || (clouds ? ceiling == 0 : !HasChannel(pixels,0xffffu)))
             {
                 if (surface == null) return false;
                 surface.Dispose();
@@ -195,7 +196,7 @@ internal sealed partial class TerrainPass
         if (weatherTexture != null)
             constants[17] = new((float)patch!.West, (float)patch.North,
                 (float)(1 / (patch.East - patch.West)), (float)(1 / (patch.South - patch.North)));
-        constants[18].X = next?.WeatherStrength ?? 0;
+        constants[18].X = weatherTexture == null ? 0 : next!.WeatherStrength;
         bool modeChanged = appliedClouds?.RealisticRain != next?.RealisticRain;
         if (weatherChanged || moved || modeChanged) apronRain=null;
         if (weatherChanged || modeChanged)
@@ -251,6 +252,7 @@ internal sealed partial class TerrainPass
         if (above && Vector3.Dot(origin,Xyz(cloudCamera[1])) >
             Math.Abs(Vector3.Dot(origin,Xyz(cloudCamera[2]))) + Math.Abs(Vector3.Dot(origin,Xyz(cloudCamera[3]))) + 8)
             return;
+        cloudCamera[8].Z=ceiling;
         cloudCamera[8].W=above ? 1 : 0;
         if (cloudVs == null)
         {

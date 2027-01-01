@@ -31,6 +31,7 @@ public sealed class DataPlaybackService
     public async IAsyncEnumerable<DataPollingBatch> StreamPollingBatchesAsync(
         string path, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        var reader = new RecordingRowReader(shareText: false);
         await foreach (var line in ReadRecordLinesAsync(path, "polling", cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -46,7 +47,7 @@ public sealed class DataPlaybackService
                 var source = GetString(root, "Source");
                 var updates = GetProperty(root, "Updates") is { ValueKind: JsonValueKind.Array } updateArray
                     ? updateArray.EnumerateArray()
-                        .Select(update => ToAircraftUpdate(update, source, pollTime.Value))
+                        .Select(update => reader.ReadUpdate(update, source, pollTime.Value))
                         .Where(update => update is not null)
                         .Cast<AircraftUpdate>()
                         .ToArray()
@@ -66,6 +67,7 @@ public sealed class DataPlaybackService
         string path, CancellationToken cancellationToken)
     {
         var frames = new List<DataScheduleFrame>();
+        var reader = new RecordingRowReader(shareText: true);
         await foreach (var line in ReadRecordLinesAsync(path, "flightaware", cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -79,7 +81,7 @@ public sealed class DataPlaybackService
                 if (recordedAt is null) continue;
                 var updatedAt = GetDateTime(root, "SnapshotUpdatedAt") ?? recordedAt.Value;
                 var entries = GetProperty(root, "Entries") is { ValueKind: JsonValueKind.Array } entryArray
-                    ? entryArray.EnumerateArray().Select(entry => ToScheduleEntry(entry, updatedAt)).ToArray()
+                    ? entryArray.EnumerateArray().Select(entry => reader.ReadEntry(entry, updatedAt)).ToArray()
                     : [];
                 frames.Add(new DataScheduleFrame(recordedAt.Value, new AirportScheduleSnapshot(
                     entries, updatedAt, GetBool(root, "IsFromCache") ?? false, GetString(root, "Message"))));
@@ -228,68 +230,93 @@ public sealed class DataPlaybackService
         }
     }
 
-    private static AircraftUpdate? ToAircraftUpdate(JsonElement element, string batchSource, DateTime pollTime)
+    // One reader per stream. Each board repeats the same flight numbers, airports and match
+    // keys, so the in-memory schedule can share identical strings. Streaming updates do not
+    // keep a history of values and each row always owns its times and match key order.
+    private sealed class RecordingRowReader(bool shareText)
     {
-        var key = GetString(element, "Key");
-        if (string.IsNullOrWhiteSpace(key)) return null;
-        var dataTime = GetDateTime(element, "DataTime") ?? pollTime;
-        return new AircraftUpdate
-        {
-            Key = key,
-            Source = FirstNonBlank(GetString(element, "Source"), batchSource),
-            Flight = GetString(element, "Flight"),
-            OriginAirportCode = GetString(element, "OriginAirportCode"),
-            DestinationAirportCode = GetString(element, "DestinationAirportCode"),
-            DivertedToAirportCode = NullIfBlank(GetString(element, "DivertedToAirportCode")),
-            Reg = GetString(element, "Reg"),
-            TypeCode = GetString(element, "TypeCode"),
-            Category = GetString(element, "Category"),
-            IsMilitary = GetBool(element, "IsMilitary"),
-            Squawk = GetString(element, "Squawk"),
-            AltitudeFt = GetDouble(element, "AltitudeFt"),
-            GroundSpeedKt = GetDouble(element, "GroundSpeedKt"),
-            TrackDeg = GetDouble(element, "TrackDeg"),
-            VRateFtMin = GetDouble(element, "VRateFtMin"),
-            Lat = GetDouble(element, "Lat"),
-            Lon = GetDouble(element, "Lon"),
-            IsGround = GetBool(element, "IsGround"),
-            PositionTime = GetDateTime(element, "PositionTime") ?? dataTime,
-            DataTime = dataTime
-        };
-    }
+        private readonly Dictionary<string, JsonElement> _fields = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string>? _strings = shareText ? new(StringComparer.Ordinal) : null;
 
-    private static AirportScheduleEntry ToScheduleEntry(JsonElement element, DateTime snapshotUpdatedAt)
-    {
-        var directionText = GetString(element, "Direction");
-        var direction = Enum.TryParse<AirportScheduleDirection>(directionText, true, out var parsedDirection)
-            ? parsedDirection : AirportScheduleDirection.Arrival;
-        return new AirportScheduleEntry(
-            GetString(element, "FlightNumber"),
-            GetString(element, "Airline"),
-            GetString(element, "Origin"),
-            GetString(element, "Destination"),
-            GetDateTime(element, "ScheduledTime"),
-            GetDateTime(element, "EstimatedTime"),
-            GetDateTime(element, "ActualTime"),
-            GetString(element, "Status"),
-            GetString(element, "AircraftType"),
-            direction,
-            GetDateTime(element, "SourceUpdatedTime") ?? snapshotUpdatedAt)
+        private void ReadFields(JsonElement element)
         {
-            DetailUrl = GetString(element, "DetailUrl"),
-            AircraftRegistration = GetString(element, "AircraftRegistration"),
-            AircraftIcaoHex = GetString(element, "AircraftIcaoHex"),
-            MatchKeys = GetStringArray(element, "MatchKeys")
-        };
-    }
+            // Read each JSON property name once, preserving the first case-insensitive match.
+            _fields.Clear();
+            foreach (var field in element.EnumerateObject()) _fields.TryAdd(field.Name, field.Value);
+        }
 
-    private static IReadOnlyCollection<string> GetStringArray(JsonElement element, string propertyName)
-    {
-        if (GetProperty(element, propertyName) is not { ValueKind: JsonValueKind.Array } array) return [];
-        return array.EnumerateArray()
-            .Select(item => item.ValueKind == JsonValueKind.String ? item.GetString() ?? "" : "")
-            .Where(value => !string.IsNullOrWhiteSpace(value))
-            .ToArray();
+        internal AircraftUpdate? ReadUpdate(JsonElement element, string batchSource, DateTime pollTime)
+        {
+            ReadFields(element);
+            var key = Text("Key");
+            if (string.IsNullOrWhiteSpace(key)) return null;
+            var dataTime = Time("DataTime") ?? pollTime;
+            return new AircraftUpdate
+            {
+                Key = key,
+                Source = FirstNonBlank(Text("Source"), batchSource),
+                Flight = Text("Flight"),
+                OriginAirportCode = Text("OriginAirportCode"),
+                DestinationAirportCode = Text("DestinationAirportCode"),
+                DivertedToAirportCode = NullIfBlank(Text("DivertedToAirportCode")),
+                Reg = Text("Reg"),
+                TypeCode = Text("TypeCode"),
+                Category = Text("Category"),
+                IsMilitary = Flag("IsMilitary"),
+                Squawk = Text("Squawk"),
+                AltitudeFt = Number("AltitudeFt"),
+                GroundSpeedKt = Number("GroundSpeedKt"),
+                TrackDeg = Number("TrackDeg"),
+                VRateFtMin = Number("VRateFtMin"),
+                Lat = Number("Lat"),
+                Lon = Number("Lon"),
+                IsGround = Flag("IsGround"),
+                PositionTime = Time("PositionTime") ?? dataTime,
+                DataTime = dataTime
+            };
+        }
+
+        internal AirportScheduleEntry ReadEntry(JsonElement element, DateTime snapshotUpdatedAt)
+        {
+            ReadFields(element);
+            var direction = Enum.TryParse<AirportScheduleDirection>(Text("Direction"), true, out var parsedDirection)
+                ? parsedDirection : AirportScheduleDirection.Arrival;
+            return new AirportScheduleEntry(
+                Text("FlightNumber"), Text("Airline"), Text("Origin"), Text("Destination"),
+                Time("ScheduledTime"), Time("EstimatedTime"), Time("ActualTime"),
+                Text("Status"), Text("AircraftType"), direction, Time("SourceUpdatedTime") ?? snapshotUpdatedAt)
+            {
+                DetailUrl = Text("DetailUrl"),
+                AircraftRegistration = Text("AircraftRegistration"),
+                AircraftIcaoHex = Text("AircraftIcaoHex"),
+                MatchKeys = MatchKeys()
+            };
+        }
+
+        private string Text(string name) => Share(StringValue(_fields.GetValueOrDefault(name)));
+        private DateTime? Time(string name) => ParseTime(StringValue(_fields.GetValueOrDefault(name)));
+        private double? Number(string name) => DoubleValue(_fields.GetValueOrDefault(name));
+        private bool? Flag(string name) => BoolValue(_fields.GetValueOrDefault(name));
+
+        private string Share(string value)
+        {
+            if (_strings is null || value.Length == 0) return value;
+            if (_strings.TryGetValue(value, out var existing)) return existing;
+            _strings.Add(value);
+            return value;
+        }
+
+        private string[] MatchKeys()
+        {
+            if (_fields.GetValueOrDefault("MatchKeys") is not { ValueKind: JsonValueKind.Array } array) return [];
+            var keys = new string[array.GetArrayLength()];
+            int count = 0;
+            foreach (var item in array.EnumerateArray())
+                if (item.ValueKind == JsonValueKind.String && item.GetString() is { } key && !string.IsNullOrWhiteSpace(key))
+                    keys[count++] = Share(key);
+            if (count != keys.Length) Array.Resize(ref keys, count);
+            return keys;
+        }
     }
 
     private static string? NullIfBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
@@ -513,12 +540,10 @@ public sealed class DataPlaybackService
     }
 
     private static string GetString(JsonElement element, string propertyName)
-    {
-        if (GetProperty(element, propertyName) is not { } property)
-        {
-            return "";
-        }
+        => StringValue(GetProperty(element, propertyName) ?? default);
 
+    private static string StringValue(JsonElement property)
+    {
         return property.ValueKind switch
         {
             JsonValueKind.String => property.GetString() ?? "",
@@ -530,12 +555,10 @@ public sealed class DataPlaybackService
     }
 
     private static double? GetDouble(JsonElement element, string propertyName)
-    {
-        if (GetProperty(element, propertyName) is not { } property)
-        {
-            return null;
-        }
+        => DoubleValue(GetProperty(element, propertyName) ?? default);
 
+    private static double? DoubleValue(JsonElement property)
+    {
         if (property.ValueKind == JsonValueKind.Number && property.TryGetDouble(out var number))
         {
             return number;
@@ -551,12 +574,10 @@ public sealed class DataPlaybackService
     }
 
     private static bool? GetBool(JsonElement element, string propertyName)
-    {
-        if (GetProperty(element, propertyName) is not { } property)
-        {
-            return null;
-        }
+        => BoolValue(GetProperty(element, propertyName) ?? default);
 
+    private static bool? BoolValue(JsonElement property)
+    {
         return property.ValueKind switch
         {
             JsonValueKind.True => true,
@@ -567,8 +588,10 @@ public sealed class DataPlaybackService
     }
 
     private static DateTime? GetDateTime(JsonElement element, string propertyName)
+        => ParseTime(GetString(element, propertyName));
+
+    private static DateTime? ParseTime(string value)
     {
-        var value = GetString(element, propertyName);
         return DateTime.TryParse(value, null, System.Globalization.DateTimeStyles.RoundtripKind, out var date)
             ? date
             : null;

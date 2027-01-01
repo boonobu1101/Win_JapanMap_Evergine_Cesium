@@ -14,7 +14,7 @@ public sealed partial class TileRenderer
 internal sealed partial class TerrainPass
 {
     private ID3D11Texture2D? gridCoords;
-    private PhotoTexture? midMap,midLargeMap,farMap,farLargeMap,activeMid,activeFar;
+    private PhotoTexture? midMap,farMap;
     private int coverageBits;
     internal bool CoverageReady=>coverageBits==15;
     internal void SetCoverage(int index,byte[] pixels,int w,int h)
@@ -60,18 +60,31 @@ internal sealed partial class TerrainPass
             dc.VSSetShaderResource(9,Keep(device.CreateShaderResourceView(gridCoords)));
         }else dc.UpdateSubresource(coords,gridCoords,0,width*16);
         constants[11].X=0;
-        activeMid=activeFar=null;
-        if(mesh.MidPhoto==null || mesh.FarPhoto==null)return;
-        PhotoTexture Upload(ref PhotoTexture? tex,byte[] data,int side){
-            if(tex==null)tex=Keep(UploadPhoto(data,(uint)side,(uint)side));
-            else tex.Update(dc,data);
-            return tex;
+        // Each slot owns at most one texture. An overview does not need to
+        // keep two previous 3072-square images and their mip chains resident.
+        dc.PSSetShaderResource(10,null!);
+        dc.PSSetShaderResource(11,null!);
+        bool available=mesh.MidPhoto!=null && mesh.FarPhoto!=null;
+        bool shared=middleSize==farSize && ReferenceEquals(mesh.MidPhoto,mesh.FarPhoto);
+        UpdateLayer(ref midMap,available && !shared ? mesh.MidPhoto : null,(uint)middleSize);
+        UpdateLayer(ref farMap,available ? mesh.FarPhoto : null,(uint)farSize);
+        constants[11].X=available ? 1 : 0;
+    }
+
+    private void UpdateLayer(ref PhotoTexture? texture,byte[]? data,uint side)
+    {
+        if (texture != null && (data == null || texture.Width != side))
+        {
+            texture.Dispose();
+            texture = null;
         }
-        activeMid=middleSize>TerrainView.Size ? Upload(ref midLargeMap,mesh.MidPhoto,middleSize)
-            : Upload(ref midMap,mesh.MidPhoto,middleSize);
-        activeFar=farSize>TerrainView.Size ? Upload(ref farLargeMap,mesh.FarPhoto,farSize)
-            : Upload(ref farMap,mesh.FarPhoto,farSize);
-        constants[11].X=1;
+        if (data == null) return;
+        if (texture == null)
+        {
+            using var source=device.CreateTexture2D(PhotoDescription(Format.R8G8B8A8_UNorm,side,side,MapQualityEnabled));
+            texture = new PhotoTexture(device,source);
+        }
+        texture.Update(dc,data);
     }
 
     // HLSL port of JapanMap/night-ground-darkening.js. The source PNGs are north-up.

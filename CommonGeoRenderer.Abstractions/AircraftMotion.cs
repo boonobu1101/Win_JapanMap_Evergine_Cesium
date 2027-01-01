@@ -30,7 +30,7 @@ public readonly record struct AircraftSegment(AircraftPose Start, AircraftPose E
 public sealed class AircraftMotion
 {
     private Dictionary<string,AircraftSegment> active = new(StringComparer.Ordinal);
-    private Dictionary<string,AircraftSegment> spare = new(StringComparer.Ordinal);
+    private Dictionary<string,AircraftSegment>? spare;
     private double started;
     private double duration;
     public int Revision { get; private set; }
@@ -44,27 +44,32 @@ public sealed class AircraftMotion
     // A published motion state is immutable while a render frame is using it.
     public AircraftMotion Retarget(ReadOnlySpan<AircraftPose> frame, double seconds, double interval)
     {
-        var next = new AircraftMotion { active = active, started = started, duration = duration, Revision = Revision };
-        next.Replace(frame, seconds, interval);
-        next.spare = new(StringComparer.Ordinal);
+        var next = new AircraftMotion();
+        next.ReplaceFrom(this,frame,seconds,interval);
         return next;
     }
 
-    public void Replace(ReadOnlySpan<AircraftPose> frame, double seconds, double interval)
+    public void Replace(ReadOnlySpan<AircraftPose> frame, double seconds, double interval) =>
+        ReplaceFrom(this,frame,seconds,interval);
+
+    // Write into an unpublished destination. The source can still be in use
+    // by the render worker. For an in-place update keep the original swap.
+    public void ReplaceFrom(AircraftMotion source, ReadOnlySpan<AircraftPose> frame, double seconds, double interval)
     {
         if (!double.IsFinite(seconds) || !double.IsFinite(interval) || interval < 0)
             throw new ArgumentOutOfRangeException(nameof(interval));
-        bool blend = interval > 0 && seconds >= started && seconds - started <= 1;
-        double fraction = duration > 0 ? Elapsed(seconds) / duration : 1;
+        bool blend = interval > 0 && seconds >= source.started && seconds - source.started <= 1;
+        double fraction = source.duration > 0 ? source.Elapsed(seconds) / source.duration : 1;
         bool moving = false;
-        spare.Clear();
+        var destination = ReferenceEquals(source,this) ? spare ??= new(StringComparer.Ordinal) : active;
+        destination.Clear();
         // Each published frame owns its segments. Avoid copying large segments through
         // multiple dictionary growth steps while the previous frame is still in use.
-        spare.EnsureCapacity(frame.Length);
+        destination.EnsureCapacity(frame.Length);
         foreach (ref readonly var next in frame)
         {
             var start = next;
-            if (blend && active.TryGetValue(next.Key, out var previous) &&
+            if (blend && source.active.TryGetValue(next.Key, out var previous) &&
                 AircraftSegment.IsContinuous(previous.End, next))
             {
                 start = previous.Sample(fraction);
@@ -72,11 +77,11 @@ public sealed class AircraftMotion
                     start.HeightMetres != next.HeightMetres || start.TrackDegrees != next.TrackDegrees ||
                     start.Ground != next.Ground;
             }
-            spare[next.Key] = new(start, next);
+            destination[next.Key] = new(start, next);
         }
-        (active, spare) = (spare, active);
+        if (ReferenceEquals(source,this)) (active, spare) = (destination, active);
         started = seconds;
         duration = moving ? Math.Min(interval, .25) : 0;
-        Revision++;
+        Revision = source.Revision + 1;
     }
 }

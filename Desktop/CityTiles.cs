@@ -13,7 +13,7 @@ namespace Win_JapanMap;
 internal sealed partial class GeoPane
 {
     private CancellationTokenSource? cityRequest;
-    private async void LoadCity(TerrainView target,int version,Vector4[] terrain)
+    private async void LoadCity(TerrainView target,int version,TerrainGrid terrain)
     {
         cityRequest?.Cancel();
         if(target.Level<9)return;
@@ -70,7 +70,7 @@ internal static partial class CityTiles
         }finally{File.Delete(tmp);}
         return data;
     }
-    internal static async Task Load(TerrainView view,Vector4[] terrain,CancellationToken ct,Func<SceneryMesh,int,Task> publish)
+    internal static async Task Load(TerrainView view,TerrainGrid terrain,CancellationToken ct,Func<SceneryMesh,int,Task> publish)
     {
         var config=DesktopApp.Scenery;
         bool maskHaneda=config.EnableBit || (config.HanedaDetailEnableBit && AirportAssets.NearHaneda(view));
@@ -95,25 +95,25 @@ internal static partial class CityTiles
             if (!enabled) continue;
             try{
                 var baseUrl=$"https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/{code}-bldg-";
-                byte[]? catalogData=null;
+                Uri? link=null;
                 var levels=lod.PlateauLod3EnableBit?new[]{"maxlod3","maxlod2","lod1"}:lod.PlateauLod2EnableBit?new[]{"maxlod2","lod1"}:new[]{"lod1"};
                 foreach(var level in levels)
                 {
                     try{
                         var responseData=await Fetch(code,new Uri(baseUrl+level+"-latest/tileset.json"),ct);
                         using var probe=JsonDocument.Parse(responseData);
-                        if(!probe.RootElement.TryGetProperty("root",out _))continue;
-                        catalogData=responseData;break;
+                        if(!probe.RootElement.TryGetProperty("root",out var root))continue;
+                        link=new Uri(root.GetProperty("children")[0].GetProperty("content").GetProperty("uri").GetString()!);
+                        break;
                     }catch(Exception ex) when(!ct.IsCancellationRequested && ex is HttpRequestException or JsonException){}
                 }
-                if(catalogData==null)continue;
-                using var catalog=JsonDocument.Parse(catalogData);
-                var link=new Uri(catalog.RootElement.GetProperty("root").GetProperty("children")[0].GetProperty("content").GetProperty("uri").GetString()!);
+                if(link==null)continue;
                 using var tiles=JsonDocument.Parse(await Fetch(code,link,ct));
                 void Visit(JsonElement node,int depth){
                     var b=node.GetProperty("boundingVolume").GetProperty("region");
                     const double deg=180/Math.PI;
-                    var dist=Range(b[0].GetDouble()*deg,b[1].GetDouble()*deg,b[2].GetDouble()*deg,b[3].GetDouble()*deg);
+                    double west=b[0].GetDouble(),south=b[1].GetDouble(),east=b[2].GetDouble(),north=b[3].GetDouble();
+                    var dist=Range(west*deg,south*deg,east*deg,north*deg);
                     if(dist>42000)return;
                     int start=candidates.Count;
                     Uri? url=null;
@@ -132,8 +132,7 @@ internal static partial class CityTiles
                     }
                     if(!supported)return;
                     var file=CachePath(code,url!);
-                    candidates.Add(new(code,url!,dist,(b[0].GetDouble()+b[2].GetDouble())*deg/2,
-                        (b[1].GetDouble()+b[3].GetDouble())*deg/2,file,File.Exists(file)));
+                    candidates.Add(new(code,url!,dist,(west+east)*deg/2,(south+north)*deg/2,file,File.Exists(file)));
                 }
                 Visit(tiles.RootElement.GetProperty("root"),0);
             }catch(Exception ex) when(!ct.IsCancellationRequested){DesktopApp.Log($"PLATEAU {code} {ex.GetType().Name}");}
@@ -178,7 +177,7 @@ internal static partial class CityTiles
                 bool fresh=tile.Cached && DateTime.UtcNow.Ticks-stamp<TimeSpan.TicksPerDay*14;
                 if(limit<=PreviewBytes && fresh)
                 {
-                    var preview=ReadSkyline(file,stamp,flags);
+                    var preview=ReadSkyline(file,stamp,flags,limit);
                     if(preview!=null)
                     {
                         Interlocked.Increment(ref cached);
@@ -245,24 +244,50 @@ internal static partial class CityTiles
         DesktopApp.Log($"PLATEAU uploaded bytes={totalBudget-budget} previews={cached} per 5km band: "+string.Join(",",loadedBands));
     }
 
-    // Reuse the old Ota municipal polygons which exclude the dedicated airport scenery.
-    private static readonly Lazy<Dictionary<string,double[][]>> hanedaMask=new(()=>{
-        using var stream=typeof(CityTiles).Assembly.GetManifestResourceStream("Win_JapanMap.Data.haneda-city-mask.json")!;
-        return JsonSerializer.Deserialize<Dictionary<string,double[][]>>(stream)!;
-    });
-
-    private static SceneryMesh MaskHanedaCity(SceneryMesh mesh,bool ota,bool includeJonan)
+    private static Dictionary<string,CityPolygon[]> ReadMasks(string name)
     {
-        var polygons=(ota?hanedaMask.Value["ota"]:Array.Empty<double[]>())
-            .Concat(includeJonan?hanedaMask.Value["jonan"]:Array.Empty<double[]>()).ToArray();
-        bool Inside(double lon,double lat,double[] p)
+        using var stream=typeof(CityTiles).Assembly.GetManifestResourceStream("Win_JapanMap.Data."+name+".json")!;
+        return JsonSerializer.Deserialize<Dictionary<string,double[][]>>(stream)!
+            .ToDictionary(p=>p.Key,p=>p.Value.Select(points=>new CityPolygon(points)).ToArray());
+    }
+
+    // A single terminal can have hundreds of edges. Most nearby buildings
+    // are outside its bounds and need no point-in-polygon test.
+    private sealed class CityPolygon
+    {
+        private readonly double[] polygon;
+        private readonly double west=double.PositiveInfinity,south=double.PositiveInfinity;
+        private readonly double east=double.NegativeInfinity,north=double.NegativeInfinity;
+
+        internal CityPolygon(double[] points)
         {
+            polygon=points;
+            for(int i=0;i<points.Length;i+=2)
+            {
+                west=Math.Min(west,points[i]);east=Math.Max(east,points[i]);
+                south=Math.Min(south,points[i+1]);north=Math.Max(north,points[i+1]);
+            }
+        }
+
+        internal bool Contains(double lon,double lat)
+        {
+            if(lon<west||lon>east||lat<south||lat>north)return false;
             bool inside=false;
-            for(int i=0,j=p.Length-2;i<p.Length;j=i,i+=2)
-                if((p[i+1]>lat)!=(p[j+1]>lat) && lon<(p[j]-p[i])*(lat-p[i+1])/(p[j+1]-p[i+1])+p[i])
+            for(int i=0,j=polygon.Length-2;i<polygon.Length;j=i,i+=2)
+                if((polygon[i+1]>lat)!=(polygon[j+1]>lat) &&
+                   lon<(polygon[j]-polygon[i])*(lat-polygon[i+1])/(polygon[j+1]-polygon[i+1])+polygon[i])
                     inside=!inside;
             return inside;
         }
+    }
+
+    // Reuse the old Ota municipal polygons which exclude the dedicated airport scenery.
+    private static readonly Lazy<Dictionary<string,CityPolygon[]>> hanedaMask=new(()=>ReadMasks("haneda-city-mask"));
+
+    private static SceneryMesh MaskHanedaCity(SceneryMesh mesh,bool ota,bool includeJonan)
+    {
+        var polygons=(ota?hanedaMask.Value["ota"]:Array.Empty<CityPolygon>())
+            .Concat(includeJonan?hanedaMask.Value["jonan"]:Array.Empty<CityPolygon>()).ToArray();
         double lonScale=111319.49*Math.Cos(mesh.Lat*Math.PI/180);
         var allowed=new Dictionary<int,bool>();
         var indices=new List<uint>(mesh.Indices.Length);
@@ -274,7 +299,9 @@ internal static partial class CityTiles
             {
                 var center=(mesh.Vertices[a]+mesh.Vertices[b]+mesh.Vertices[c])/3;
                 double lon=mesh.Lon+center.X/lonScale,lat=mesh.Lat+center.Y/111319.49;
-                allowed[id]=keep=polygons.Any(p=>Inside(lon,lat,p));
+                foreach(var polygon in polygons)
+                    if(polygon.Contains(lon,lat)){keep=true;break;}
+                allowed[id]=keep;
             }
             if(keep){indices.Add(mesh.Indices[i]);indices.Add(mesh.Indices[i+1]);indices.Add(mesh.Indices[i+2]);}
         }
@@ -282,47 +309,49 @@ internal static partial class CityTiles
     }
 
     // Translate RTC tile origins into one ENU frame per draw, retaining curvature.
-    private static SceneryMesh Combine(TerrainView view,Vector4[] terrain,List<SceneryMesh> batch,int group)
+    private static SceneryMesh Combine(TerrainView view,TerrainGrid terrain,List<SceneryMesh> batch,int group,bool ownLocal=false)
     {
-        var vertices=new Vector4[(batch.Sum(m=>m.Vertices.Length)+1023)/1024*1024];
-        var indices=new uint[batch.Sum(m=>m.Indices.Length)];
+        // A local airport tile is newly decoded, already aligned and never cached.
+        // Only this path can transform the sole mesh in place.
+        var local=ownLocal ? batch.Single() : null;
+        var vertices=local?.Vertices ?? new Vector4[(batch.Sum(m=>m.Vertices.Length)+1023)/1024*1024];
+        var indices=local?.Indices ?? GC.AllocateUninitializedArray<uint>(batch.Sum(m=>m.Indices.Length));
         var center=TileRenderer.Ecef(view.Camera,0);
         var (sl,cl)=Math.SinCos(view.Longitude*Math.PI/180);
         var (sp,cp)=Math.SinCos(view.Latitude*Math.PI/180);
         // All vertices of a building share the same foundation. Use the DEM near
         // its first vertex, rather than the elevation of the camera target.
         const int width=TerrainExtent.Width;
-        float Ground(float east,float north){
-            int Closest(float target,bool eastAxis){
-                int lo=0,hi=width-1;
-                float Sample(int a)=>eastAxis?terrain[width/2*width+a].X:-terrain[a*width+width/2].Y;
-                while(hi-lo>1){
-                    int mid=(lo+hi)/2;
-                    if(Sample(mid)<target)lo=mid;else hi=mid;
-                }
-                return target-Sample(lo)<Sample(hi)-target?lo:hi;
-            }
-            return terrain[Closest(-north,false)*width+Closest(east,true)].W-terrain[width/2*(width+1)].W;
-        }
+        float centerGround=terrain.Elevation(width/2*(width+1));
+        float Ground(float east,float north)=>terrain.NearestElevation(east,north)-centerGround;
         int v=0,j=0;
+        // Local buildings are emitted contiguously. PLATEAU may revisit an ID
+        // later in the tile, so it also needs a per-tile foundation lookup.
+        var foundations=ownLocal ? null : new Dictionary<int,(float Height,float Seed)>();
         foreach(var m in batch){
             var p=TileRenderer.Ecef(new(m.Lon,m.Lat,view.Level),0);
             double x=p.X-center.X,y=p.Y-center.Y,z=p.Z-center.Z,r=cl*x+sl*y;
             var delta=new Vector4((float)(cl*y-sl*x),(float)(cp*z-sp*r),(float)(cp*r+sp*z),0);
-            foreach(var index in m.Indices)indices[j++]=index+(uint)(v/2);
-            var foundations=new Dictionary<int,(float Height,float Seed)>();
+            if(!ownLocal)
+                foreach(var index in m.Indices)indices[j++]=index+(uint)(v/2);
+            foundations?.Clear();
+            int previousId=-1;
+            (float Height,float Seed) foundation=default;
+            uint seed=unchecked((uint)Math.Round(m.Lon*100000)*73856093u + (uint)Math.Round(m.Lat*100000)*19349663u);
             for(int i=0;i<m.Vertices.Length;i+=2){
                 var pt=m.Vertices[i]+delta;
                 var meta=m.Vertices[i+1];
                 if(meta.Y>0){
                     int id=(int)meta.Y;
-                    if(!foundations.TryGetValue(id,out var foundation))
+                    if(id!=previousId && (foundations==null || !foundations.TryGetValue(id,out foundation)))
                     {
                         // Deterministic seed based on the source tile origin and feature ID.
-                        uint hash=unchecked((uint)Math.Round(m.Lon*100000)*73856093u + (uint)Math.Round(m.Lat*100000)*19349663u + (uint)id*83492791u);
+                        uint hash=unchecked(seed+(uint)id*83492791u);
                         hash^=hash>>16; hash*=0x7feb352d; hash^=hash>>15;
-                        foundations[id]=foundation=(Ground(pt.X,pt.Y),hash%65521+1);
+                        foundation=(Ground(pt.X,pt.Y),hash%65521+1);
+                        if(foundations!=null)foundations[id]=foundation;
                     }
+                    previousId=id;
                     meta.Y=foundation.Height;
                     meta.W=foundation.Seed;
                     pt.Z+=foundation.Height-(meta.X<.05f?.6f:0);
@@ -331,7 +360,7 @@ internal static partial class CityTiles
                 vertices[v++]=meta;
             }
         }
-        return new("city/"+group,view.Longitude,view.Latitude,vertices,indices,[],[new(-1,0,j)]);
+        return new("city/"+group,view.Longitude,view.Latitude,vertices,indices,[],[new(-1,0,indices.Length)]);
     }
     private static readonly Dictionary<(string Id,bool DoubleHeight),(SceneryMesh Mesh,DateTime Time,long Bytes)> decodedCache=[];
     private static readonly Timer cacheExpiry=new(_=>{
@@ -413,17 +442,17 @@ internal static partial class CityTiles
         try{
             int n=checked((int)mesh.numVertices);
             if(n==0||n>500000)throw new InvalidDataException($"vertices={n}");
-            var points=new float[n*3];
+            var points=GC.AllocateUninitializedArray<float>(n*3);
             var attr=mesh.GetAttributeByUniqueId(compressed.GetProperty("attributes").GetProperty("POSITION").GetUInt32());
             if(attr.numComponents!=3||attr.dataType!=Draco.DataType.DT_FLOAT32)throw new InvalidDataException($"attr={attr.dataType}");
             var positions=Draco.GetData(mesh,attr);
             try{Marshal.Copy(positions.data,points,0,points.Length);}finally{Draco.Release(positions);}
-            var triangles=new int[checked((int)mesh.numFaces*3)];
+            var triangles=GC.AllocateUninitializedArray<int>(checked((int)mesh.numFaces*3));
             var faces=mesh.GetIndices();
             try{
                 if(faces.dataType is Draco.DataType.DT_UINT32 or Draco.DataType.DT_INT32)Marshal.Copy(faces.data,triangles,0,triangles.Length);
                 else if(faces.dataType==Draco.DataType.DT_UINT16){
-                    var shorts=new short[triangles.Length];Marshal.Copy(faces.data,shorts,0,shorts.Length);
+                    var shorts=GC.AllocateUninitializedArray<short>(triangles.Length);Marshal.Copy(faces.data,shorts,0,shorts.Length);
                     for(int i=0;i<shorts.Length;i++)triangles[i]=(ushort)shorts[i];
                 }else throw new InvalidDataException($"indices={faces.dataType} bytes={faces.dataSize} faces={mesh.numFaces}");
             }finally{Draco.Release(faces);}
@@ -434,22 +463,30 @@ internal static partial class CityTiles
                 var v=new Vector4((float)(cl*b-sl*a),(float)(cp*c-sp*r),(float)(cp*r+sp*c),0x95979a);
                 vertices[i*2]=v;
             }
-            // Scale each building from its own base, never from the tile's lowest point.
-            var ids=new int[n];
+            // Positions are already transformed. Reuse their staging memory
+            // for per-vertex feature IDs, including zero when none are present.
+            var ids=MemoryMarshal.Cast<float,int>(points.AsSpan(0,n));
+            int maxId=0;
             if(compressed.GetProperty("attributes").TryGetProperty(featureAttribute,out var key)){
                 var batchAttr=mesh.GetAttributeByUniqueId(key.GetUInt32());
                 var values=Draco.GetData(mesh,batchAttr);
                 try{
-                    for(int i=0;i<n;i++)ids[i]=batchAttr.dataType switch{
-                        Draco.DataType.DT_UINT8=>Marshal.ReadByte(values.data,i),
-                        Draco.DataType.DT_INT16=>Marshal.ReadInt16(values.data,2*i),
-                        Draco.DataType.DT_UINT16=>(ushort)Marshal.ReadInt16(values.data,2*i),
-                        Draco.DataType.DT_UINT32 or Draco.DataType.DT_INT32=>Marshal.ReadInt32(values.data,4*i),
-                        _=>0};
+                    for(int i=0;i<n;i++){
+                        int feature=batchAttr.dataType switch{
+                            Draco.DataType.DT_UINT8=>Marshal.ReadByte(values.data,i),
+                            Draco.DataType.DT_INT16=>Marshal.ReadInt16(values.data,2*i),
+                            Draco.DataType.DT_UINT16=>(ushort)Marshal.ReadInt16(values.data,2*i),
+                            Draco.DataType.DT_UINT32 or Draco.DataType.DT_INT32=>Marshal.ReadInt32(values.data,4*i),
+                            _=>0};
+                        if((uint)feature>500000)throw new InvalidDataException("invalid building id");
+                        ids[i]=feature;
+                        maxId=Math.Max(maxId,feature);
+                    }
                 }finally{Draco.Release(values);}
             }
-            if(ids.Min()<0 || ids.Max()>500000)throw new InvalidDataException("invalid building id");
-            var floor=new float[ids.Max()+1];
+            else ids.Clear();
+            // Scale each building from its own base, never from the tile's lowest point.
+            var floor=GC.AllocateUninitializedArray<float>(maxId+1);
             Array.Fill(floor,float.MaxValue);
             for(int i=0;i<n;i++)floor[ids[i]]=Math.Min(floor[ids[i]],vertices[2*i].Z);
             for(int i=0;i<n;i++){

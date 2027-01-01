@@ -1,4 +1,5 @@
 using CommonGeoRenderer;
+using CommonGeoRenderer.Native;
 using System.Numerics;
 
 namespace Win_JapanMap;
@@ -67,14 +68,14 @@ internal readonly record struct GroundCamera(double Steps = 0, float SkyPitch = 
 
     // Use the triangles already uploaded to DirectX, including the curved Earth
     // and the selected terrain scale. The outer rows have non-uniform spacing.
-    internal float Focus(Vector4[] points, Pose pose, int east, int north, float yaw, float scale)
+    internal float Focus(TerrainGrid points, Pose pose, int east, int north, float yaw, float scale)
     {
         const int width = TerrainExtent.Width, center = width / 2 * width + width / 2;
         float ground = SurfaceHeight(points, pose.Radius, east, north, yaw, scale);
-        return Math.Max(ground + 2 - pose.Height, float.Lerp(points[center].W * scale, ground, (float)Math.Min(1, Steps / MaxSteps)));
+        return Math.Max(ground + 2 - pose.Height, float.Lerp(points.Elevation(center) * scale, ground, (float)Math.Min(1, Steps / MaxSteps)));
     }
 
-    internal static float SurfaceHeight(Vector4[] points, float radius, int east, int north, float yaw, float scale,
+    internal static float SurfaceHeight(TerrainGrid points, float radius, int east, int north, float yaw, float scale,
         float offsetX = 0, float offsetY = 0)
     {
         const int width = TerrainExtent.Width, mid = width / 2, center = mid * width + mid;
@@ -106,8 +107,6 @@ internal readonly record struct GroundCamera(double Steps = 0, float SkyPitch = 
 internal sealed partial class GeoPane
 {
     private GroundCamera ground;
-    // TerrainPass owns the mesh. Camera bookkeeping must not extend its lifetime.
-    private WeakReference<Vector4[]>? groundPoints;
     private GroundCamera.Pose CameraPose => ground.Resolve(largeOrbitDistance ?? airportFilmDistance ?? view.Distance, tilt, renderer.LookUp);
 
     private void AdjustPitch(float delta) =>

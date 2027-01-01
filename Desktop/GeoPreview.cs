@@ -277,7 +277,6 @@ internal sealed partial class GeoPane : UserControl
                 if (queued && (Math.Abs(target.Level-view.Level) > 1 || Math.Max(Math.Abs(east),Math.Abs(north)) > 640))
                     continue;
                 renderer.Upload(frame.Mesh, frame.Pixels);
-                groundPoints = new(frame.Mesh.Points);
                 if(prepared!=null)DesktopApp.Log($"Tour upload preloaded camera={target.Camera} detail={detail?.Loaded??0}/64 mapsMissing={frame.MapsMissing} demMissing={frame.DemMissing}");
 
                 bool firstMap = displayed == null;
@@ -286,7 +285,7 @@ internal sealed partial class GeoPane : UserControl
                 uploads++;
                 UpdatePlaceLabels();
                 if(role==GeoRole.Wide){
-                    LoadCity(target,uploads,frame.Mesh.Points);
+                    if (renderer.Ground is {} grid) LoadCity(target,uploads,grid);
                     if(detail is {Loaded:>0} refined)renderer.Refine(refined.Data,refined.X,refined.Y);
                     else LoadDetail(target,uploads);
                 }
@@ -328,18 +327,18 @@ internal sealed partial class GeoPane : UserControl
         var offset = renderer.CameraOffset;
         try
         {
-            if (ground.Steps > 0 && groundPoints != null && groundPoints.TryGetTarget(out var points))
+            if (ground.Steps > 0 && renderer.Ground is {} points)
             {
                 float centre = ground.Focus(points, pose, east, north, yaw, scale);
                 pose = pose.ForProjection(ref centre);
                 renderer.LookUp = pose.Tilt + pose.Pitch;
                 renderer.FocusHeight = centre;
             }
-            if (airportFilmDistance.HasValue && groundPoints != null && groundPoints.TryGetTarget(out var mesh))
+            if (airportFilmDistance.HasValue && renderer.Ground is {} mesh)
             {
                 // Clamp the actual eye against the mesh in this frame, including during a tile swap.
                 float surface=GroundCamera.SurfaceHeight(mesh,pose.Radius,east,north,yaw,scale,offset.X,offset.Y);
-                float floor=surface + 22 - pose.Height - mesh[MiddlePoint].W*scale;
+                float floor=surface + 22 - pose.Height - mesh.Elevation(MiddlePoint)*scale;
                 if (offset.Z<floor) renderer.CameraOffset=offset with { Z=floor };
             }
             if (!verify && timestamp.HasValue && !checkLive)

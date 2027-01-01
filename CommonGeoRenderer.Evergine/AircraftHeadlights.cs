@@ -155,10 +155,11 @@ internal sealed partial class TerrainPass
         }
         """;
 
+    private Matrix4x4? lastBeamCamera;
     private void DrawForwardBeams(Matrix4x4 matrix)
     {
         int count = beams.Data.Count / 5;
-        if (count == 0 || constants[5].W <= 0 || !Matrix4x4.Invert(matrix, out var inverse)) return;
+        if (count == 0 || constants[5].W <= 0) return;
         if (beamVs == null)
         {
             beamVs = Keep(device.CreateVertexShader(Compiler.Compile(BeamShader,"VS","AircraftBeams","vs_5_0").Span));
@@ -170,9 +171,14 @@ internal sealed partial class TerrainPass
             blend.RenderTarget[0].RenderTargetWriteMask = ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue;
             beamBlend = Keep(device.CreateBlendState(blend));
         }
-        var mapped = dc.Map(beamCamera,MapMode.WriteDiscard,Vortice.Direct3D11.MapFlags.None);
-        try { mapped.AsSpan<Matrix4x4>(1)[0] = inverse; }
-        finally { dc.Unmap(beamCamera,0); }
+        if (lastBeamCamera != matrix)
+        {
+            if (!Matrix4x4.Invert(matrix, out var inverse)) return;
+            var mapped = dc.Map(beamCamera,MapMode.WriteDiscard,Vortice.Direct3D11.MapFlags.None);
+            try { mapped.AsSpan<Matrix4x4>(1)[0] = inverse; }
+            finally { dc.Unmap(beamCamera,0); }
+            lastBeamCamera = matrix;
+        }
         dc.OMSetRenderTargets(target,null);
         dc.PSSetShaderResource(31,sceneDepthRead);
         dc.OMSetBlendState(beamBlend);

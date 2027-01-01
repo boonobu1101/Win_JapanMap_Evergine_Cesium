@@ -8,8 +8,11 @@ internal static partial class Program
 {
     private sealed class CloudTestTrail : ITrail
     {
+        public long PositionVersion { get; init; }
+        public System.Numerics.Vector4 Colour { get; init; } = new(1,0,0,.85f);
+        public double Latitude { get; set; } = 35.55;
         public int Count => 2;
-        public TrailPoint this[int index] => new(139.73 + index*.1,35.55,7500,false,new(1,0,0,.85f));
+        public TrailPoint this[int index] => new(139.73 + index*.1,Latitude,7500,false,Colour);
     }
 
     private static void TestAircraftLabels()
@@ -280,6 +283,35 @@ internal static partial class Program
         uint partialFade=Cached(1.125), normal=Cached(1.25);
         Check(renderer.Segments==1 && faint!=partialFade && partialFade!=normal && faint!=normal &&
             renderer.AircraftBatchBuilds==builds, "GPU trail fade during cloud crossing");
+        // Move the camera without changing the snapshot, then publish a new
+        // one using the same history object. Compare against cold projections.
+        var path = new CloudTestTrail();
+        var subject = marked with { Decoration=marked.Decoration! with { Pattern=path } };
+        renderer.UpdateAircraft([subject]);
+        uint Orbit(float yaw) => renderer.CaptureResolved(yaw,1.55f,30000,1,2);
+        uint originalPath=Orbit(.11f);
+        Orbit(.5f);
+        Check(Orbit(.11f)==originalPath && renderer.Segments==1,"Stale trail during camera orbit");
+        path.Latitude+=.025;
+        renderer.UpdateAircraft([subject]);
+        uint movedPath=Orbit(.11f);
+        Check(movedPath!=originalPath && renderer.Segments==1,"Trail reused after snapshot replacement");
+        Orbit(.5f);
+        renderer.Style=renderer.Style with { AltitudeScale=.6f };
+        uint rescaled=Orbit(.11f);
+        renderer.UpdateAircraft([subject]);
+        Check(rescaled==Orbit(.11f) && rescaled!=movedPath,"Trail height scale invalidation");
+        uint Versioned(long version, double latitude, System.Numerics.Vector4 colour)
+        {
+            var trail = new CloudTestTrail { PositionVersion=version, Latitude=latitude, Colour=colour };
+            renderer.UpdateAircraft([marked with { Decoration=marked.Decoration! with { Pattern=trail } }]);
+            return Orbit(.11f);
+        }
+        Check(Versioned(1,path.Latitude,path.Colour)==rescaled &&
+            Versioned(1,path.Latitude,new(0,1,0,.85f))!=rescaled &&
+            Versioned(1,path.Latitude,path.Colour)==rescaled &&
+            Versioned(2,path.Latitude-.025,path.Colour)!=rescaled,"Versioned trail position or colour");
+        Console.WriteLine("PASS DX11 trail projection across camera, snapshot and altitude changes");
         renderer.Rasterize=_=>new(Enumerable.Repeat((byte)255,1024).ToArray(),22);
         renderer.Style=airborne with { Labels=true, Lights=true, GroundShadows=true };
         renderer.UpdateAircraft([marked with { HeightMetres=7550 }]);

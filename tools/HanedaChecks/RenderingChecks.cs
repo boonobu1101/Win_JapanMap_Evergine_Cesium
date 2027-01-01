@@ -177,6 +177,16 @@ internal static partial class Program
             cached.Indices.SequenceEqual(city.Indices) && cached.Ends.SequenceEqual(city.Ends), "Skyline round trip");
         Check(CityTiles.ReadSkyline(file, 43, 3) == null && CityTiles.ReadSkyline(file, 42, 2) == null,
             "Stale city source or height policy reused");
+        const long limit = 2 * (4 * 32 + 6 * 4);
+        var limited = CityTiles.ReadSkyline(file,42,3,limit)?.Select("test",limit);
+        Check(limited != null && limited.Vertices.SequenceEqual(partial!.Vertices) &&
+            limited.Indices.SequenceEqual(partial.Indices), "Partial skyline read differs from full selection");
+        using (var stream = File.OpenWrite(file))
+        {
+            stream.Seek(-4, SeekOrigin.End);
+            stream.Write(BitConverter.GetBytes(uint.MaxValue));
+        }
+        Check(CityTiles.ReadSkyline(file,42,3,1)==null, "Corrupt index in skipped skyline tail");
         using (var stream = File.OpenWrite(file)) stream.SetLength(48);
         Check(CityTiles.ReadSkyline(file, 42, 3) == null, "Truncated skyline cache");
         Console.WriteLine("PASS city block coverage, whole buildings, vertex sharing and cache validation");
@@ -401,7 +411,36 @@ internal static partial class Program
             Check(full!=Lamps(kind,true,.5f,0) && full!=Lamps(kind,true,2.5f,1.5f), "Taxiway spread and dimming");
         }
         Check(Lamps(7,false,1,0)==Lamps(7,true,2,1),"Runway lights affected by taxiway adjustment");
+        TestCachedLamps(renderer,test,pixels);
         Console.WriteLine("PASS 12 culling comparisons, background cache, SSAA, sky and taxiway isolation");
+    }
+
+    private static void TestCachedLamps(TileRenderer renderer, TerrainMesh test, byte[] pixels)
+    {
+        static Vector4 Lamp(float x,int kind) => new(x,0,20,BitConverter.Int32BitsToSingle(0xff00|kind));
+        // Two overlapping lights straddle a flashing one. Reordering the
+        // constant lights, or caching the strobe, must alter this comparison.
+        renderer.Upload(test with { Lamps=[Lamp(-9,10),Lamp(0,13),Lamp(9,8)],LampGround=[4,4,4] },pixels);
+        foreach (bool batch in new[] { true, false })
+        {
+            renderer.Style=new() { Night=true,ForceNight=true,CacheBackground=false,
+                MapQualityPercent=batch ? 100 : 150,BatchGroundLights=batch };
+            uint[] Frame(double seconds)
+            {
+                renderer.CaptureResolved(.3f,.6f,2200,2,seconds);
+                return renderer.VerifiedPixels.ToArray();
+            }
+            var on=Frame(.01);
+            var off=Frame(1.1);
+            Check(!on.AsSpan().SequenceEqual(off),"No approach flash");
+            long hits=renderer.BackgroundHits;
+            renderer.Style=renderer.Style with { CacheBackground=true };
+            Frame(.01);
+            Frame(.01);
+            Check(off.AsSpan().SequenceEqual(Frame(1.1)) && on.AsSpan().SequenceEqual(Frame(2.01)) &&
+                renderer.BackgroundHits>=hits+2,"Cached lights changed the flash phase or blend order");
+        }
+        Console.WriteLine("PASS steady lights, approach flash timing and blend order with background reuse");
     }
 
     private static void TestDepthPrecision(TileRenderer renderer, TerrainMesh terrain)

@@ -35,19 +35,20 @@ internal sealed partial class TerrainPass
     {
         localPlaces.Clear();
         var view=surface.View;
+        var (left,top)=view.Origin();
         var origin=TileRenderer.Ecef(view.Camera,0);
         var (sl,cl)=Math.SinCos(view.Longitude*Math.PI/180);
         var (sp,cp)=Math.SinCos(view.Latitude*Math.PI/180);
         foreach(var label in places)
         {
-            var (east,north)=TerrainExtent.Offset(view,new(label.Longitude,label.Latitude,view.Level));
-            int ix=GridIndex(east),iy=GridIndex(-north);
+            var (x0,y0)=new TerrainView(label.Longitude,label.Latitude,view.Level).Origin();
+            int ix=GridIndex(x0-left),iy=GridIndex(y0-top);
             if(ix<0||iy<0)continue;
             var point=TileRenderer.Ecef(new GeoCamera(label.Longitude,label.Latitude,view.Level),0);
             double x=point.X-origin.X,y=point.Y-origin.Y,z=point.Z-origin.Z;
             double radial=cl*x+sl*y;
             var position=new Vector3((float)(cl*y-sl*x),(float)(cp*z-sp*radial),(float)(cp*radial+sp*z));
-            localPlaces.Add((label,position,surface.Points[iy*surface.Width+ix].W));
+            localPlaces.Add((label,position,surface.Elevation(iy*surface.Width+ix)));
         }
         placesPrepared=true;
     }
@@ -105,7 +106,7 @@ internal sealed partial class TerrainPass
     }
 
     // The dot is exactly at the projected city, not a free-floating text slot.
-    // Aircraft labels have already reserved their rectangles in occupied.
+    // Aircraft labels have already reserved their rectangles in the same bands.
     private bool AddCity(CityIcon icon, Vector3 position, Vector2 anchor, float font)
     {
         float s=font*(1-icon.Tier*.075f)/40;

@@ -44,5 +44,45 @@ internal static partial class Program
         renderer.Draw(0,0,50,1,false);
         Check(renderer.Labels==0,"Synchronous draw replaces queued places");
         Console.WriteLine("PASS DX11 render worker coalesced 100 stale camera updates and retained the final snapshot");
+
+        started.Reset();
+        resume.Reset();
+        finished.Reset();
+        var model=new AircraftGeometry([],1,0);
+        void SetLabel(string label)
+        {
+            var pose=new AircraftPose("queue",139.78,35.57,10,0,true,model,[])
+            {
+                Decoration=new(label,System.Numerics.Vector4.One,null,null,default,0,1,true)
+            };
+            renderer.UpdateAircraft([pose]);
+        }
+        renderer.Rasterize=c=>
+        {
+            if (c=='X')
+            {
+                started.Set();
+                if (!resume.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            }
+            if (c=='Y') finished.Set();
+            if (c=='Z') Interlocked.Increment(ref stale);
+            return new(new byte[1024],22);
+        };
+        SetLabel("X");
+        renderer.QueueDraw(0,0,50,1,0,0,0);
+        try
+        {
+            Check(started.Wait(TimeSpan.FromSeconds(10)),"Worker held first aircraft");
+            SetLabel("Y");
+            renderer.QueueDraw(0,0,50,1,0,0,0);
+            // These publications have no draw. The worker and pending frame
+            // must both retain their own segment dictionaries.
+            for (int i=0;i<100;i++) SetLabel("Z");
+        }
+        finally { resume.Set(); }
+        Check(finished.Wait(TimeSpan.FromSeconds(10)) && stale==0,"Queued aircraft frame overwritten");
+        renderer.Draw(0,0,50,1,false);
+        Check(stale>0 && renderer.SampleAircraft("queue",0)?.Decoration?.Label=="Z","Latest aircraft missing");
+        Console.WriteLine("PASS queued and drawing aircraft remain intact through 100 newer publications");
     }
 }

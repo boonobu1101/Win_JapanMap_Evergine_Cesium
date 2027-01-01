@@ -5,6 +5,9 @@ namespace CommonGeoRenderer;
 public readonly record struct TrailPoint(double Longitude, double Latitude, double Metres, bool Ground, Vector4 Colour);
 public interface ITrail
 {
+    // Nonzero versions identify immutable coordinates and ground flags across
+    // frames. They must be unique within the implementing type. Colour may vary.
+    long PositionVersion => 0;
     int Count { get; }
     TrailPoint this[int index] { get; }
 }

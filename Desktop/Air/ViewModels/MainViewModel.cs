@@ -543,8 +543,10 @@ public sealed class MainViewModel : ObservableObject
                 .GetAsyncEnumerator(cancellationToken);
             if (await pollingBatches.MoveNextAsync())
             {
-                var scheduleFrames = await _dataPlaybackService
-                    .LoadScheduleFramesAsync(path, cancellationToken).ConfigureAwait(true);
+                // Playback is forward-only. Dequeue consumed boards so their flight
+                // indexes can be collected as soon as the next board takes over.
+                var scheduleFrames = new Queue<DataScheduleFrame>(await _dataPlaybackService
+                    .LoadScheduleFramesAsync(path, cancellationToken).ConfigureAwait(true));
                 await PlayPollingHistoryAsync(
                     pollingBatches.Current, pollingBatches, scheduleFrames, cancellationToken).ConfigureAwait(true);
                 return;
@@ -552,8 +554,8 @@ public sealed class MainViewModel : ObservableObject
 
             // Recordings made before raw polling playback was introduced only
             // contain derived frames. Keep those files usable as a legacy path.
-            var frames = await _dataPlaybackService
-                .LoadDerivedFramesAsync(path, Settings, cancellationToken).ConfigureAwait(true);
+            var frames = new Queue<DataPlaybackFrame>(await _dataPlaybackService
+                .LoadDerivedFramesAsync(path, Settings, cancellationToken).ConfigureAwait(true));
             if (frames.Count == 0)
             {
                 DataPlaybackStatus = "no polling or derived frames";
@@ -597,7 +599,7 @@ public sealed class MainViewModel : ObservableObject
     private async Task PlayPollingHistoryAsync(
         DataPollingBatch firstBatch,
         IAsyncEnumerator<DataPollingBatch> batches,
-        IReadOnlyList<DataScheduleFrame> scheduleFrames,
+        Queue<DataScheduleFrame> scheduleFrames,
         CancellationToken cancellationToken)
     {
         const double framesPerSecond = 30;
@@ -606,7 +608,6 @@ public sealed class MainViewModel : ObservableObject
         var nextBatch = firstBatch;
         var hasNextBatch = true;
         var batchCount = 0;
-        var scheduleIndex = 0;
         var frameCount = 0;
         var playbackSchedule = AirportScheduleSnapshot.Empty;
         _repository.Clear();
@@ -624,9 +625,9 @@ public sealed class MainViewModel : ObservableObject
                 if (hasNextBatch) nextBatch = batches.Current;
             }
             var previousSchedule = playbackSchedule;
-            while (scheduleIndex < scheduleFrames.Count && scheduleFrames[scheduleIndex].RecordedAt <= virtualTime)
+            while (scheduleFrames.TryPeek(out var nextSchedule) && nextSchedule.RecordedAt <= virtualTime)
             {
-                playbackSchedule = scheduleFrames[scheduleIndex++].Snapshot;
+                playbackSchedule = scheduleFrames.Dequeue().Snapshot;
             }
             if (!ReferenceEquals(previousSchedule, playbackSchedule) && playbackSchedule.HasEntries)
             {
@@ -662,23 +663,26 @@ public sealed class MainViewModel : ObservableObject
     }
 
     private async Task PlayDerivedHistoryAsync(
-        IReadOnlyList<DataPlaybackFrame> frames,
+        Queue<DataPlaybackFrame> frames,
         CancellationToken cancellationToken)
     {
-        DataPlaybackStatus = $"legacy playback 1/{frames.Count}";
+        var frameCount = frames.Count;
+        DataPlaybackStatus = $"legacy playback 1/{frameCount}";
         var trails = new Dictionary<string, List<RenderedTrackPoint>>();
-        for (var i = 0; i < frames.Count; i++)
+        var previousTime = DateTime.MinValue;
+        for (var i = 0; i < frameCount; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var frame = frames.Dequeue();
             if (i > 0)
             {
-                var deltaSeconds = Math.Max(0, (frames[i].DisplayTime - frames[i - 1].DisplayTime).TotalSeconds);
+                var deltaSeconds = Math.Max(0, (frame.DisplayTime - previousTime).TotalSeconds);
                 var playbackSpeed = Math.Clamp(Settings.DataPlaybackSpeed, 0.1, 20);
                 var delay = TimeSpan.FromSeconds(Math.Min(60, deltaSeconds / playbackSpeed));
                 if (delay > TimeSpan.Zero) await Task.Delay(delay, cancellationToken).ConfigureAwait(true);
             }
 
-            var frame = frames[i];
+            previousTime = frame.DisplayTime;
             var cutoff = frame.DisplayTime.AddSeconds(-90);
             foreach (var key in trails.Keys.ToArray())
             {
@@ -698,10 +702,10 @@ public sealed class MainViewModel : ObservableObject
                 aircraft.GeoTrackPoints = trail.ToArray();
             }
             ApplyDataPlaybackFrame(frame);
-            DataPlaybackStatus = $"legacy playback {i + 1}/{frames.Count} {frames[i].DisplayTime:HH:mm:ss}";
+            DataPlaybackStatus = $"legacy playback {i + 1}/{frameCount} {frame.DisplayTime:HH:mm:ss}";
         }
 
-        DataPlaybackStatus = $"complete legacy {frames.Count} frames";
+        DataPlaybackStatus = $"complete legacy {frameCount} frames";
     }
 
     private void StopDataPlayback()

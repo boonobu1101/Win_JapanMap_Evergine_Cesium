@@ -421,7 +421,7 @@ internal sealed partial class GeoPane
             // The mesh may lag the camera during LOD changes. Sample the loaded
             // terrain at the eye, then recheck after lifting it (radius changes).
             float floor = 0;
-            if (displayed is {} mesh && groundPoints != null && groundPoints.TryGetTarget(out var points))
+            if (displayed is {} mesh && renderer.Ground is {} points)
             {
                 var (east, north) = TerrainExtent.Offset(mesh, targetView);
                 for (int i=0; i<3; i++)

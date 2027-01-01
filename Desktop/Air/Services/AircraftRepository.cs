@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Win_AirMap.Models;
 using JapanAircraftClassifier = Win_JapanMap.Aircraft.JapanAircraftClassifier;
 
@@ -175,8 +176,7 @@ public sealed class AircraftRepository
                 }
 
                 var interpolationFocus = FindInterpolationFocus(settings, state.Lat.Value, state.Lon.Value);
-                var display = BuildDisplaySample(state, settings, now, interpolationFocus, out var delayedTrailDisplay);
-                if (display is null)
+                if (BuildDisplaySample(state, settings, now, interpolationFocus, out var delayedTrailDisplay) is not { } display)
                 {
                     continue;
                 }
@@ -190,7 +190,8 @@ public sealed class AircraftRepository
 
                 var icao = string.IsNullOrWhiteSpace(state.ICAO) ? state.Key : state.ICAO;
                 var flight = state.Flight.Trim();
-                var companyText = BuildCompanyText(flight, icao);
+                var companyText = state.FilterInputs is { } input && input.Flight == flight && input.Icao == icao
+                    ? input.Company : BuildCompanyText(flight, icao);
                 var preFilter = AircraftVisibilityPreFilter.EvaluateSnapshot(state, flight, companyText, icao, settings);
                 if (preFilter == AircraftVisibilityPreFilterResult.Hide)
                 {
@@ -212,7 +213,7 @@ public sealed class AircraftRepository
                     continue;
                 }
 
-                var sourceText = GetActiveSourceText(state.Sources, now, settings.MaxAgeSeconds);
+                var sourceText = GetActiveSourceText(state, now, settings.MaxAgeSeconds);
                 var position = GeoMath.ToLocalMeters(
                     display.Lat,
                     display.Lon,
@@ -284,47 +285,10 @@ public sealed class AircraftRepository
                 }
                 var routeText = BuildRouteText(originCode,
                     string.IsNullOrWhiteSpace(state.DivertedToAirportCode) ? destinationCode : state.DivertedToAirportCode);
-                var altitudeText = effectiveIsGround
-                    ? ""
-                    : display.AltitudeFt is null ? "--" : $"{display.AltitudeFt.Value:0} ft";
-                var speedText = display.GroundSpeedKt is null ? "--" : $"{display.GroundSpeedKt.Value:0} kt";
                 var groundSpeedChangeKt = CalculateGroundSpeedChangeKt(state, display);
                 var labelTitle = string.IsNullOrWhiteSpace(displayFlight) ? icao : displayFlight;
-                var flightNumberText = BuildFlightNumberText(displayFlight);
-                var detailsLines = new List<string>();
-                if (!string.IsNullOrWhiteSpace(flightNumberText))
-                {
-                    detailsLines.Add(flightNumberText);
-                }
-
-                if (!string.IsNullOrWhiteSpace(typeCode))
-                {
-                    detailsLines.Add(typeCode + (typeIsScheduled ? "★" : ""));
-                }
-
-                if (!string.IsNullOrWhiteSpace(classification.LabelLine))
-                {
-                    detailsLines.Add(classification.LabelLine);
-                }
-
-                if (!string.IsNullOrWhiteSpace(routeText))
-                {
-                    detailsLines.Add(routeText);
-                }
-
-                if (!string.IsNullOrWhiteSpace(classification.TimeText))
-                {
-                    detailsLines.Add(classification.TimeText);
-                }
-
-                if (!effectiveIsGround)
-                {
-                    detailsLines.Add($"Alt: {altitudeText}");
-                }
-
-                detailsLines.Add($"Spd: {speedText}");
-                var detailsText = string.Join('\n', detailsLines);
-                var label = $"{labelTitle}\n{detailsText}";
+                var detailsText = BuildDetailsText(displayFlight, typeCode, typeIsScheduled, classification,
+                    routeText, effectiveIsGround, display);
 
                 rendered.Add(new RenderedAircraft
                 {
@@ -371,19 +335,25 @@ public sealed class AircraftRepository
                     GeoTrackPoints = geoTrailPoints,
                     PatternGeoTrackPoints = patternGeoTrailPoints,
                     PatternKind = patternKind?.ToString() ?? "",
-                    Label = label,
+                    LabelTitle = labelTitle,
                     DetailsText = detailsText
                 });
             }
         }
 
         stats = statsBuilder.ToStats();
-        return rendered
-            .OrderByDescending(a => a.IsGround)
-            .ThenBy(a => a.DistanceNm ?? double.MaxValue)
-            .ThenBy(a => a.AgeSeconds)
-            .ThenBy(a => a.ICAO, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        // ICAO is the case-insensitive repository key and uniquely breaks ties.
+        // Sort this frame's own list rather than allocating a sorted copy and key arrays.
+        rendered.Sort(static (a, b) =>
+        {
+            int result = b.IsGround.CompareTo(a.IsGround);
+            if (result != 0) return result;
+            result = (a.DistanceNm ?? double.MaxValue).CompareTo(b.DistanceNm ?? double.MaxValue);
+            if (result != 0) return result;
+            result = a.AgeSeconds.CompareTo(b.AgeSeconds);
+            return result != 0 ? result : StringComparer.OrdinalIgnoreCase.Compare(a.ICAO, b.ICAO);
+        });
+        return rendered;
     }
 
     public void ClearTrailHistory()
@@ -393,6 +363,7 @@ public sealed class AircraftRepository
             lock (state.SyncRoot)
             {
                 state.DisplayTrackHistory.Clear();
+                state.CachedGeoTrail = null;
                 state.DisplayTrailResetTime = DateTime.Now;
             }
         }
@@ -412,7 +383,9 @@ public sealed class AircraftRepository
             state.DataTime = dataTime;
         }
 
+        int sourceCount = state.Sources.Count;
         state.Sources[sourceName] = dataTime;
+        if (state.Sources.Count != sourceCount) state.AllSourcesText = null;
 
         var flight = (update.Flight ?? "").Trim();
         if (flight.Length > 0 && dataTime >= state.FlightTime)
@@ -430,17 +403,17 @@ public sealed class AircraftRepository
             && (!string.IsNullOrWhiteSpace(update.OriginAirportCode) || !string.IsNullOrWhiteSpace(update.DestinationAirportCode)
                 || update.DivertedToAirportCode is not null))
         {
-            UpdateTextIfNotBlank(value => state.OriginAirportCode = value.ToUpperInvariant(), update.OriginAirportCode);
-            UpdateTextIfNotBlank(value => state.DestinationAirportCode = value.ToUpperInvariant(), update.DestinationAirportCode);
+            if (!string.IsNullOrWhiteSpace(update.OriginAirportCode)) state.OriginAirportCode = update.OriginAirportCode.Trim().ToUpperInvariant();
+            if (!string.IsNullOrWhiteSpace(update.DestinationAirportCode)) state.DestinationAirportCode = update.DestinationAirportCode.Trim().ToUpperInvariant();
             if (update.DivertedToAirportCode is not null) state.DivertedToAirportCode = update.DivertedToAirportCode.Trim().ToUpperInvariant();
             state.RouteTime = dataTime;
         }
 
-        UpdateTextIfNotBlank(value => state.Reg = value, update.Reg);
-        UpdateTextIfNotBlank(value => state.TypeCode = value, update.TypeCode);
-        UpdateTextIfNotBlank(value => state.Category = value, update.Category);
+        if (!string.IsNullOrWhiteSpace(update.Reg)) state.Reg = update.Reg.Trim();
+        if (!string.IsNullOrWhiteSpace(update.TypeCode)) state.TypeCode = update.TypeCode.Trim();
+        if (!string.IsNullOrWhiteSpace(update.Category)) state.Category = update.Category.Trim();
         if (update.IsMilitary is not null) state.IsMilitary = update.IsMilitary;
-        UpdateTextIfNotBlank(value => state.Squawk = value, update.Squawk);
+        if (!string.IsNullOrWhiteSpace(update.Squawk)) state.Squawk = update.Squawk.Trim();
         if (settings.E190AircraftBlockEnableBit && IsE190(state.TypeCode))
         {
             lock (_gate)
@@ -539,6 +512,7 @@ public sealed class AircraftRepository
                 {
                     // Do not interpolate across a lost track or connect its old trail.
                     state.Samples.Clear();
+                    state.GroundSampleCount = 0;
                     ClearDisplayTrail(state);
                     ResetEnhancedInterpolation(state);
                     ResetFocusedInterpolation(state);
@@ -609,7 +583,9 @@ public sealed class AircraftRepository
             if (!groundTransition && dt > 0.5 && impliedKt > limitKt)
             {
                 state.Samples.Clear();
+                state.GroundSampleCount = 0;
                 state.DisplayTrackHistory.Clear();
+                state.CachedGeoTrail = null;
             }
 
             if (dt < 0.1 && distNm < 0.001)
@@ -621,10 +597,11 @@ public sealed class AircraftRepository
         // Preserve the old sort for out-of-order and equal timestamps (including tie order).
         var appendInOrder = state.Samples.Count == 0 || sample.PositionTime > state.Samples[^1].PositionTime;
         state.Samples.Add(sample);
+        if (sample.IsGround) state.GroundSampleCount++;
         if (!appendInOrder)
             state.Samples.Sort(static (a, b) => a.PositionTime.CompareTo(b.PositionTime));
 
-        TrimSamples(state.Samples, now.AddSeconds(-Math.Max(settings.MaxAgeSeconds + settings.DisplayDelaySeconds + 30, 300)));
+        TrimSamples(state, now.AddSeconds(-Math.Max(settings.MaxAgeSeconds + settings.DisplayDelaySeconds + 30, 300)));
         TryCaptureTrajectoryPatternNoLock(state, now);
     }
 
@@ -956,8 +933,7 @@ public sealed class AircraftRepository
         var displayDelaySeconds = ResolveDisplayDelaySeconds(settings, interpolationFocus);
         var displayTime = now.AddSeconds(-displayDelaySeconds);
         var allowExtrapolation = displayDelaySeconds <= 0.001;
-        var baseDisplay = BuildBaseDisplaySample(state, displayTime, allowExtrapolation);
-        if (baseDisplay is null)
+        if (BuildBaseDisplaySample(state, displayTime, allowExtrapolation) is not { } baseDisplay)
         {
             ResetFocusedInterpolation(state);
             return null;
@@ -998,6 +974,20 @@ public sealed class AircraftRepository
         return sample with { AltitudeFt = altitude };
     }
 
+    // All sample windows include the first equal timestamp, even after out-of-order updates.
+    private static int FirstSampleAtOrAfter(List<AircraftSample> samples, DateTime time)
+    {
+        var low = 0;
+        var high = samples.Count;
+        while (low < high)
+        {
+            var mid = low + (high - low) / 2;
+            if (samples[mid].PositionTime < time) low = mid + 1;
+            else high = mid;
+        }
+        return low;
+    }
+
     private static DisplaySample? BuildBaseDisplaySample(
         AircraftState state,
         DateTime displayTime,
@@ -1005,16 +995,7 @@ public sealed class AircraftRepository
     {
         AircraftSample? before = null;
         AircraftSample? after = null;
-
-        // Lower bound preserves the original first-equal behavior for duplicate timestamps.
-        var low = 0;
-        var high = state.Samples.Count;
-        while (low < high)
-        {
-            var mid = low + (high - low) / 2;
-            if (state.Samples[mid].PositionTime < displayTime) low = mid + 1;
-            else high = mid;
-        }
+        var low = FirstSampleAtOrAfter(state.Samples, displayTime);
         if (low < state.Samples.Count) after = state.Samples[low];
         if (after?.PositionTime == displayTime) before = after;
         else if (low > 0) before = state.Samples[low - 1];
@@ -1210,8 +1191,7 @@ public sealed class AircraftRepository
     private static EnhancedInterpolationMode GetEnhancedModeFromTwentySecondsAgo(AircraftState state, DateTime displayTime)
     {
         var referenceTime = displayTime.AddSeconds(-20);
-        var reference = BuildBaseDisplaySample(state, referenceTime);
-        if (reference is null)
+        if (BuildBaseDisplaySample(state, referenceTime) is not { } reference)
         {
             return EnhancedInterpolationMode.None;
         }
@@ -1273,8 +1253,8 @@ public sealed class AircraftRepository
             return display.IsGround;
         }
 
-        var effectiveAltitudeFt = nearestAirport is { DistanceNm: <= 5 }
-            ? nearestAirport.RelativeAltitudeFt
+        var effectiveAltitudeFt = nearestAirport is { DistanceNm: <= 5 } nearby
+            ? nearby.RelativeAltitudeFt
             : display.AltitudeFt;
         if (effectiveAltitudeFt is { } altitude
             && altitude <= settings.GroundAltitudeThresholdFt
@@ -1345,19 +1325,25 @@ public sealed class AircraftRepository
             // Even a fast runway inspection is ground traffic, never a departure.
             state.DisplayState = AircraftDisplayState.Ground;
             state.LastDisplayDistanceNm = airportDistanceNm;
-            return new(state.DisplayState, ScheduleMatchResult.None, "", "", "",
+            return new(state.DisplayState, ScheduleMatchResult.None, "", "",
                 AircraftDisplayColors.ColorFor(state.DisplayState), 1);
         }
         var relativeAltitudeFt = nearestAirport?.RelativeAltitudeFt ?? display.AltitudeFt;
         bool transitioned = false;
         var end = display.SampleTime.AddMilliseconds(-100);
-        for (int i = state.Samples.Count - 1; i >= 0; i--)
+        // A delayed or altitude-corrected display need not match the latest ground flag.
+        bool hasOpposite = effectiveIsGround
+            ? state.GroundSampleCount < state.Samples.Count : state.GroundSampleCount > 0;
+        if (hasOpposite)
         {
-            var sample = state.Samples[i];
-            if ((now - sample.PositionTime).TotalSeconds > 180) break;
-            if (sample.PositionTime >= end || sample.IsGround == effectiveIsGround) continue;
-            transitioned = true;
-            break;
+            for (int i = state.Samples.Count - 1; i >= 0; i--)
+            {
+                var sample = state.Samples[i];
+                if ((now - sample.PositionTime).TotalSeconds > 180) break;
+                if (sample.PositionTime >= end || sample.IsGround == effectiveIsGround) continue;
+                transitioned = true;
+                break;
+            }
         }
         var departedGroundRecently = !effectiveIsGround && transitioned;
         var landedRecently = effectiveIsGround && transitioned;
@@ -1426,15 +1412,14 @@ public sealed class AircraftRepository
                 groundState,
                 match,
                 BuildScheduleLabelLine(groundState, match),
-                BuildRouteText(match.Entry, state),
                 BuildScheduleTimeText(match.Entry),
                 AircraftDisplayColors.ColorFor(groundState),
                 1);
         }
 
         var displayState = AircraftDisplayState.UnknownAirborne;
-        var samePhaseAirport = nearestAirport is not null
-            && string.Equals(state.OperationalPhaseAirportCode, nearestAirport.Airport.Code, StringComparison.OrdinalIgnoreCase);
+        var samePhaseAirport = nearestAirport is { } nearest
+            && string.Equals(state.OperationalPhaseAirportCode, nearest.Airport.Code, StringComparison.OrdinalIgnoreCase);
         var keepDeparture = previousState is AircraftDisplayState.DepartureCandidate
                 or AircraftDisplayState.TakeoffRoll
                 or AircraftDisplayState.ClimbOut
@@ -1506,7 +1491,6 @@ public sealed class AircraftRepository
             ? 0.42
             : 1.0;
         var labelLine = BuildScheduleLabelLine(displayState, match);
-        var routeText = BuildRouteText(match.Entry, state);
         var timeText = BuildScheduleTimeText(match.Entry);
         var color = displayState == AircraftDisplayState.UnknownAirborne
             && (forceShow || settings.UnmatchedAirborneMode == UnmatchedAirborneMode.Normal)
@@ -1520,7 +1504,6 @@ public sealed class AircraftRepository
             displayState,
             match,
             labelLine,
-            routeText,
             timeText,
             color,
             opacity);
@@ -1799,17 +1782,6 @@ public sealed class AircraftRepository
         };
     }
 
-    private string BuildRouteText(AirportScheduleEntry? entry, AircraftState state)
-    {
-        var originCode = string.IsNullOrWhiteSpace(entry?.Origin)
-            ? state.OriginAirportCode : entry.Origin;
-        var destinationCode = !string.IsNullOrWhiteSpace(state.DivertedToAirportCode)
-            ? state.DivertedToAirportCode
-            : string.IsNullOrWhiteSpace(entry?.Destination)
-                ? state.DestinationAirportCode : entry.Destination;
-        return BuildRouteText(originCode, destinationCode);
-    }
-
     private string BuildRouteText(string originCode, string destinationCode)
     {
         var origin = AirportDisplayName(originCode);
@@ -1918,6 +1890,47 @@ public sealed class AircraftRepository
         return icaoPrefix.Length >= 2 ? icaoPrefix : "";
     }
 
+    private static string BuildDetailsText(string flight, string typeCode, bool typeIsScheduled,
+        in FlightAwareDisplayClassification classification, string routeText, bool isGround, in DisplaySample display)
+    {
+        // Format directly into one short-lived buffer. Longer metadata can still grow past it.
+        var text = new DefaultInterpolatedStringHandler(20, 7, null, stackalloc char[128]);
+        AppendLine(ref text, BuildFlightNumberText(flight));
+        if (!string.IsNullOrWhiteSpace(typeCode))
+        {
+            text.AppendFormatted(typeCode);
+            text.AppendLiteral(typeIsScheduled ? "★\n" : "\n");
+        }
+        AppendLine(ref text, classification.LabelLine);
+        AppendLine(ref text, routeText);
+        AppendLine(ref text, classification.TimeText);
+        if (!isGround)
+        {
+            text.AppendLiteral("Alt: ");
+            if (display.AltitudeFt is { } altitude)
+            {
+                text.AppendFormatted(altitude, "0");
+                text.AppendLiteral(" ft\n");
+            }
+            else text.AppendLiteral("--\n");
+        }
+        text.AppendLiteral("Spd: ");
+        if (display.GroundSpeedKt is { } speed)
+        {
+            text.AppendFormatted(speed, "0");
+            text.AppendLiteral(" kt");
+        }
+        else text.AppendLiteral("--");
+        return text.ToStringAndClear();
+
+        static void AppendLine(ref DefaultInterpolatedStringHandler target, string line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return;
+            target.AppendFormatted(line);
+            target.AppendLiteral("\n");
+        }
+    }
+
     private static string BuildFlightNumberText(string flight)
     {
         var text = (flight ?? "").Trim().ToUpperInvariant();
@@ -1955,7 +1968,7 @@ public sealed class AircraftRepository
         return false;
     }
 
-    private static double? EstimateTrackDeg(IReadOnlyList<AircraftSample> samples)
+    private static double? EstimateTrackDeg(List<AircraftSample> samples)
     {
         if (samples.Count < 2)
         {
@@ -1966,6 +1979,7 @@ public sealed class AircraftRepository
         {
             var a = samples[i - 1];
             var b = samples[i];
+            if (a.Lat == b.Lat && a.Lon == b.Lon) continue;
             if (GeoMath.DistanceNm(a.Lat, a.Lon, b.Lat, b.Lon) > 0.005)
             {
                 return GeoMath.BearingDeg(a.Lat, a.Lon, b.Lat, b.Lon);
@@ -1980,10 +1994,12 @@ public sealed class AircraftRepository
         if (display.GroundSpeedKt is not { } currentSpeed) return null;
         var windowStart = display.SampleTime.AddSeconds(-30);
         var comparisonEnd = display.SampleTime.AddSeconds(-5);
-        foreach (var sample in state.Samples)
+        var samples = state.Samples;
+        for (int i = FirstSampleAtOrAfter(samples, windowStart); i < samples.Count; i++)
         {
+            var sample = samples[i];
             if (sample.PositionTime > comparisonEnd) break;
-            if (sample.PositionTime >= windowStart && sample.GroundSpeedKt is {} previousSpeed)
+            if (sample.GroundSpeedKt is {} previousSpeed)
                 return currentSpeed - previousSpeed;
         }
         return null;
@@ -2005,13 +2021,14 @@ public sealed class AircraftRepository
         var samples = state.Samples;
         if (samples.Count < 2) return null;
         var last = samples[^1];
-        int start = samples.Count - 1;
-        while (start > 0 && (now - samples[start - 1].PositionTime).TotalSeconds <= 120)
+        int start = FirstSampleAtOrAfter(samples, now.AddSeconds(-120));
+        if (start >= samples.Count - 1) return null;
+        if (state.HasGroundTransition)
         {
-            if (samples[--start].IsGround != last.IsGround)
-                return last.IsGround ? TrajectoryPatternKind.Landing : TrajectoryPatternKind.Takeoff;
+            for (int i = samples.Count - 2; i >= start; i--)
+                if (samples[i].IsGround != last.IsGround)
+                    return last.IsGround ? TrajectoryPatternKind.Landing : TrajectoryPatternKind.Takeoff;
         }
-        if (start == samples.Count - 1) return null;
         var first = samples[start];
         if (first.AltitudeFt is { } firstAltitude && last.AltitudeFt is { } lastAltitude)
         {
@@ -2032,7 +2049,7 @@ public sealed class AircraftRepository
 
     private void TryCaptureTrajectoryPatternNoLock(AircraftState state, DateTime now)
     {
-        if (state.Samples.Count < 4)
+        if (state.Samples.Count < 4 || !state.HasGroundTransition)
         {
             return;
         }
@@ -2097,13 +2114,22 @@ public sealed class AircraftRepository
             return [];
         }
 
-        var points = new List<TrajectoryPatternSamplePoint>();
+        // Targets advance by one second. Keep the first sample at or after each
+        // target instead of rescanning the same history up to 241 times.
+        int next = 0;
+        var points = new List<TrajectoryPatternSamplePoint>(
+            TrajectoryPatternStore.SecondsBeforeTransition + TrajectoryPatternStore.SecondsAfterTransition + 1);
         for (var second = -TrajectoryPatternStore.SecondsBeforeTransition;
              second <= TrajectoryPatternStore.SecondsAfterTransition;
              second++)
         {
             var target = transitionTime.AddSeconds(second);
-            var point = InterpolatePatternSample(samples, target, second);
+            while (next < samples.Count && samples[next].PositionTime < target) next++;
+            if (next == samples.Count) break;
+            var after = samples[next];
+            if (next == 0 && after.PositionTime > target) continue;
+            var before = after.PositionTime == target ? after : samples[next - 1];
+            var point = InterpolatePatternSample(before, after, target, second);
             if (point is not null)
             {
                 points.Add(point);
@@ -2114,32 +2140,11 @@ public sealed class AircraftRepository
     }
 
     private static TrajectoryPatternSamplePoint? InterpolatePatternSample(
-        IReadOnlyList<AircraftSample> samples,
+        AircraftSample before,
+        AircraftSample after,
         DateTime target,
         int second)
     {
-        AircraftSample? before = null;
-        AircraftSample? after = null;
-
-        foreach (var sample in samples)
-        {
-            if (sample.PositionTime <= target)
-            {
-                before = sample;
-            }
-
-            if (sample.PositionTime >= target)
-            {
-                after = sample;
-                break;
-            }
-        }
-
-        if (before is null || after is null)
-        {
-            return null;
-        }
-
         var span = (after.PositionTime - before.PositionTime).TotalSeconds;
         if (span > 45)
         {
@@ -2230,8 +2235,6 @@ public sealed class AircraftRepository
         state.DisplayTrailFocus = null;
         state.DisplayTrailOrbitDelaySeconds = null;
         state.CachedGeoTrail = null;
-        state.CachedTrailCount = -1;
-        state.CachedTrailFirst = state.CachedTrailLast = null;
     }
 
     private void SeedDisplayTrail(AircraftState state, double delay,
@@ -2246,11 +2249,11 @@ public sealed class AircraftRepository
             start = state.DisplayTrailResetTime.AddSeconds(-delay).AddTicks(1);
         var historyState = new AircraftState();
         historyState.Samples.AddRange(state.Samples);
+        historyState.GroundSampleCount = state.GroundSampleCount;
         for (var time = start; time <= end.AddSeconds(-1); time = time.AddSeconds(1))
         {
             if (time > state.Samples[^1].PositionTime) break;
-            var sample = BuildBaseDisplaySample(historyState, time, allowExtrapolation: false);
-            if (sample is null) continue;
+            if (BuildBaseDisplaySample(historyState, time, allowExtrapolation: false) is not { } sample) continue;
             if (settings.EnableEnhancedInterpolation)
                 sample = ApplyEnhancedInterpolation(historyState, sample, time);
             sample = NormalizeDisplaySample(sample);
@@ -2320,16 +2323,11 @@ public sealed class AircraftRepository
         // History is append-only apart from pruning/clearing. Endpoints and count detect
         // every such mutation, including a rolling window whose count stays constant.
         var history = state.DisplayTrackHistory;
-        var first = history.Count == 0 ? null : history[0];
-        var last = history.Count == 0 ? null : history[^1];
-        if (state.CachedGeoTrail is not null && state.CachedTrailCount == history.Count
-            && ReferenceEquals(state.CachedTrailFirst, first) && ReferenceEquals(state.CachedTrailLast, last))
-            return state.CachedGeoTrail;
+        if (state.CachedGeoTrail is { } cached && cached.Count == history.Count
+            && (history.Count == 0 || ReferenceEquals(cached[0], history[0]) && ReferenceEquals(cached[^1], history[^1])))
+            return cached;
         // RenderedTrackPoint is immutable. Copy references into the versioned
         // snapshot so earlier frames stay valid without cloning every point.
-        state.CachedTrailCount = history.Count;
-        state.CachedTrailFirst = first;
-        state.CachedTrailLast = last;
         return state.CachedGeoTrail = new RenderedTrackSnapshot(history);
     }
 
@@ -2338,11 +2336,18 @@ public sealed class AircraftRepository
         lock (_gate) return _states.Values.ToArray();
     }
 
-    private static void TrimSamples(List<AircraftSample> samples, DateTime cutoff)
+    private static void TrimSamples(AircraftState state, DateTime cutoff)
     {
+        var samples = state.Samples;
         int expired = 0;
-        while (expired < samples.Count && samples[expired].PositionTime < cutoff) expired++;
-        if (expired > 0) samples.RemoveRange(0, expired);
+        while (expired < samples.Count && samples[expired].PositionTime < cutoff)
+        {
+            if (samples[expired].IsGround) state.GroundSampleCount--;
+            expired++;
+        }
+        if (expired == 0) return;
+        samples.RemoveRange(0, expired);
+        if (samples.Count == 0) samples.TrimExcess();
     }
 
     private void PruneNoLock(DateTime now, AppSettings settings)
@@ -2363,11 +2368,18 @@ public sealed class AircraftRepository
                             _states.Remove(state.Key);
                     continue;
                 }
-                TrimSamples(state.Samples, sampleCutoff);
+                TrimSamples(state, sampleCutoff);
                 var trail = state.DisplayTrackHistory;
                 int expired = 0;
                 while (expired < trail.Count && trail[expired].Time < trailCutoff) expired++;
-                if (expired > 0) trail.RemoveRange(0, expired);
+                if (expired > 0)
+                {
+                    trail.RemoveRange(0, expired);
+                    // A stale or hidden aircraft may not build another snapshot for minutes.
+                    // Older displayed frames keep their own immutable copy.
+                    state.CachedGeoTrail = null;
+                    if (trail.Count == 0) trail.TrimExcess();
+                }
             }
             finally { Monitor.Exit(state.SyncRoot); }
         }
@@ -2393,35 +2405,36 @@ public sealed class AircraftRepository
         return null;
     }
 
-    private static string GetActiveSourceText(Dictionary<string, DateTime> sources, DateTime now, int maxAgeSeconds)
+    private static string GetActiveSourceText(AircraftState state, DateTime now, int maxAgeSeconds)
     {
+        var sources = state.Sources;
         var threshold = Math.Max(maxAgeSeconds * 2, 120);
-        if (sources.Count == 1)
+        // Sources can expire or become active again between frames, including on replay.
+        // Recheck timestamps every time and reuse only the full, sorted set of names.
+        int count = 0;
+        string last = "";
+        foreach (var source in sources)
         {
-            foreach (var source in sources)
-                return (now - source.Value).TotalSeconds <= threshold ? source.Key : "";
+            if ((now - source.Value).TotalSeconds > threshold) continue;
+            last = source.Key;
+            count++;
         }
-        return string.Join(
-            "+",
-            sources
-                .Where(pair => (now - pair.Value).TotalSeconds <= threshold)
-                .Select(pair => pair.Key)
-                .Order(StringComparer.OrdinalIgnoreCase));
-    }
-
-    private static void UpdateTextIfNotBlank(Action<string> setter, string? value)
-    {
-        var text = (value ?? "").Trim();
-        if (text.Length > 0)
-        {
-            setter(text);
-        }
+        if (count <= 1) return last;
+        if (count == sources.Count && state.AllSourcesText is { } cached) return cached;
+        var names = new string[count];
+        int index = 0;
+        foreach (var source in sources)
+            if ((now - source.Value).TotalSeconds <= threshold) names[index++] = source.Key;
+        Array.Sort(names, StringComparer.OrdinalIgnoreCase);
+        var text = string.Join('+', names);
+        if (count == sources.Count) state.AllSourcesText = text;
+        return text;
     }
 
     private static bool IsE190(string? typeCode)
         => string.Equals((typeCode ?? "").Trim(), "E190", StringComparison.OrdinalIgnoreCase);
 
-    private sealed record DisplaySample(
+    private readonly record struct DisplaySample(
         DateTime SampleTime,
         double Lat,
         double Lon,
@@ -2444,16 +2457,15 @@ public sealed class AircraftRepository
         AirportRunwayPoint NearestRunwayPoint,
         double DistanceNm);
 
-    private sealed record AirportProximity(
+    private readonly record struct AirportProximity(
         AirportReference Airport,
         double DistanceNm,
         double? RelativeAltitudeFt);
 
-    private sealed record FlightAwareDisplayClassification(
+    private readonly record struct FlightAwareDisplayClassification(
         AircraftDisplayState DisplayState,
         ScheduleMatchResult Match,
         string LabelLine,
-        string RouteText,
         string TimeText,
         string Color,
         double Opacity);

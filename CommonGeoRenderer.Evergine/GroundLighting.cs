@@ -1,4 +1,5 @@
 using System.Numerics;
+using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.D3DCompiler;
@@ -14,8 +15,8 @@ public sealed partial class TileRenderer
 internal sealed partial class TerrainPass
 {
     internal int GroundCount {get;private set;}
-    private bool hasApproach;
-    internal bool ApproachActive=>hasApproach && constants[5].W>0 && Style.Airport>0;
+    private int steadyLamps;
+    internal bool ApproachActive=>steadyLamps<GroundCount && constants[5].W>0 && Style.Airport>0;
     private ID3D11ShaderResourceView? lampView,lampGroundView;
     private ID3D11VertexShader? lampVs;
     private ID3D11SamplerState? wetLampSampler;
@@ -29,8 +30,8 @@ internal sealed partial class TerrainPass
         cbuffer MapQuality:register(b9){float4 mapQuality;}
         Texture2D<float4> lampWeather:register(t35);
         SamplerState weatherSampler:register(s0);
-        Texture2D<uint4> lights:register(t7);
-        Texture2D<float> ground:register(t17);
+        Buffer<uint4> lights:register(t7);
+        Buffer<float> ground:register(t17);
         Texture2D<float4> protection:register(t15);
         static const uint palette[23]={0xd9ad68,0xcdb67c,0xddd8ce,0xd2bb85,0xddd8ce,0x6eaec8,0xed718f,
             0xfff8ee,0x69ff9d,0xff5347,0x245bff,0x38ef93,0xffdf9c,0xfff9ef,0x6eaec8,0xed718f,0xcdb67c,
@@ -40,9 +41,9 @@ internal sealed partial class TerrainPass
         struct V {float4 pos:SV_Position;float2 uv:TEXCOORD;float4 color:COLOR; float2 falloff:TEXCOORD1; nointerpolation float wet:TEXCOORD2;};
         V VS(uint id:SV_VertexID,uint instance:SV_InstanceID){
             instance+=lampOffset;
-            uint4 data=lights.Load(int3(instance%1024,instance/1024,0));
+            uint4 data=lights[instance];
             float3 world=asfloat(data.xyz);
-            world.z+=(settings.y-1)*ground.Load(int3(instance%1024,instance/1024,0));
+            if(settings.y!=1)world.z+=(settings.y-1)*ground[instance];
             float4 p=ProjectOrbit(world);
             V v=(V)0;
             if(p.w<=0 || any(abs(p.xy)>p.w*1.06))return v;
@@ -77,7 +78,7 @@ internal sealed partial class TerrainPass
             float minimum=white?2.25:(taxiway && k==11?2.9:2.8);
             float spread=taxiway?taxiwaySpread:(city?effects.x:effects.y);
             float size=clamp(diameter[k]/mpp,minimum,white?5.5:(k==13?11:7))*spread;
-            float2 uv=float2(id==1||id==4||id==5,id==2||id==3||id==5)*2-1;
+            float2 uv=float2(id & 1,id >> 1)*2-1;
             float haloSize=city?min(52.,80*effects.x/mpp):size;
             float halo=city && haloSize>size?.45*(1-smoothstep(6,24,mpp)):0;
             if(halo>0 && layers.y>0){
@@ -147,7 +148,10 @@ internal sealed partial class TerrainPass
     private void UploadGround(Vector4[] points,float[] elevations)
     {
         GroundCount=points.Length;
-        hasApproach=Array.Exists(points,p=>(BitConverter.SingleToUInt32Bits(p.W)&255)==13);
+        // Only the approach sequence (kind 13) depends on time. Bake the
+        // preceding steady lamps into a reusable background in original order.
+        int firstFlash=Array.FindIndex(points,p=>(BitConverter.SingleToUInt32Bits(p.W)&255)==13);
+        steadyLamps=firstFlash<0 ? GroundCount : firstFlash;
         lampGroundView?.Dispose();
         lampGroundView=null;
         dc.VSSetShaderResource(17,null!);
@@ -160,18 +164,22 @@ internal sealed partial class TerrainPass
             lampPs=Keep(device.CreatePixelShader(Compiler.Compile(GroundShader,"PS","NL01","ps_5_0").Span));
             UploadOverlays();
         }
-        Array.Resize(ref points,((points.Length+1023)/1024)*1024);
-        using var tex=device.CreateTexture2D<Vector4>(points,Format.R32G32B32A32_UInt,1024,(uint)(points.Length/1024),1,1);
-        lampView=device.CreateShaderResourceView(tex);
-        Array.Resize(ref elevations,points.Length);
-        using var ground=device.CreateTexture2D<float>(elevations,Format.R32_Float,1024,(uint)(points.Length/1024),1,1);
-        lampGroundView=device.CreateShaderResourceView(ground);
-        dc.VSSetShaderResource(17,lampGroundView);
+        // Typed buffers can use the source arrays directly. No padded 1024-wide
+        // texture copies on a map change. Absent elevations read as zero.
+        using var lights=device.CreateBuffer(points,BindFlags.ShaderResource,ResourceUsage.Immutable);
+        lampView=device.CreateShaderResourceView(lights,new ShaderResourceViewDescription(
+            lights,Format.R32G32B32A32_UInt,0,(uint)points.Length));
+        if(elevations.Length>0){
+            using var ground=device.CreateBuffer(elevations,BindFlags.ShaderResource,ResourceUsage.Immutable);
+            lampGroundView=device.CreateShaderResourceView(ground,new ShaderResourceViewDescription(
+                ground,Format.R32_Float,0,(uint)elevations.Length));
+            dc.VSSetShaderResource(17,lampGroundView);
+        }
     }
 
-    private void DrawGround()
+    private void DrawGround(int first,int end)
     {
-        if(lampView==null)return;
+        if(first>=end || lampView==null)return;
         dc.OMSetBlendState(alpha);
         dc.OMSetDepthStencilState(SelectDepth(readDepth),0);
         dc.VSSetShader(lampVs!);
@@ -186,8 +194,9 @@ internal sealed partial class TerrainPass
         }
         lampBatchOffset??=Keep(device.CreateBuffer(lampOffsetData,BindFlags.ConstantBuffer));
         dc.VSSetConstantBuffer(5,lampBatchOffset);
-        int batch=Style.BatchGroundLights?Math.Max(1,GroundCount):4096;
-        for(int offset=0;offset<GroundCount;offset+=batch)
+        int batch=Style.BatchGroundLights?end-first:4096;
+        dc.IASetPrimitiveTopology(PrimitiveTopology.TriangleStrip);
+        for(int offset=first;offset<end;offset+=batch)
         {
             var data=Style.TaxiwayLights
                 ? new LampBatch((uint)offset,Style.TaxiwaySpread,Style.TaxiwayDimming,1)
@@ -196,8 +205,9 @@ internal sealed partial class TerrainPass
                 lampOffsetData[0]=data;
                 dc.UpdateSubresource(lampOffsetData,lampBatchOffset);
             }
-            dc.DrawInstanced(6,(uint)Math.Min(batch,GroundCount-offset),0,0);
+            dc.DrawInstanced(4,(uint)Math.Min(batch,end-offset),0,0);
         }
+        dc.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
         if(wetLights)dc.VSSetShaderResource(35,null!);
         dc.OMSetBlendState(null!);
         dc.OMSetDepthStencilState(null!,0);

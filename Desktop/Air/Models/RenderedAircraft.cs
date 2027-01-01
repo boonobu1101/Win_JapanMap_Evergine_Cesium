@@ -4,6 +4,7 @@ namespace Win_AirMap.Models;
 
 public sealed class RenderedAircraft
 {
+    private static readonly AircraftVisualProfile DefaultProfile = new("#f4f6f7", "#d6dde1", "#7b8790", "#b6c2c9", "#ffffff");
     public string Key { get; init; } = "";
     public string ICAO { get; init; } = "";
     public string Flight { get; init; } = "";
@@ -19,7 +20,7 @@ public sealed class RenderedAircraft
     public bool? IsMilitary { get; init; }
     public string CompanyText { get; init; } = "";
     public AirlineType AirlineType { get; init; } = AirlineType.Generic;
-    public AircraftVisualProfile VisualProfile { get; init; } = new("#f4f6f7", "#d6dde1", "#7b8790", "#b6c2c9", "#ffffff");
+    public AircraftVisualProfile VisualProfile { get; init; } = DefaultProfile;
     public string AircraftModelKey { get; init; } = "Generic";
     public bool IsForceShown { get; init; }
     public AircraftDisplayState DisplayState { get; init; } = AircraftDisplayState.UnknownAirborne;
@@ -40,7 +41,21 @@ public sealed class RenderedAircraft
     public double? TrackDeg { get; init; }
     public double? VRateFtMin { get; init; }
     public bool IsGround { get; init; }
-    public string Label { get; init; } = "";
+    // Live rendering reads DetailsText. Compose its duplicate multi-line label only
+    // for consumers that need it, such as recording. Preserve labels read from disk.
+    internal string? LabelTitle { get; init; }
+    private string? _label;
+    public string Label
+    {
+        get
+        {
+            if (_label is { } existing) return existing;
+            if (LabelTitle is null) return "";
+            var label = $"{LabelTitle}\n{DetailsText}";
+            return Interlocked.CompareExchange(ref _label, label, null) ?? label;
+        }
+        init => _label = value;
+    }
     public string DetailsText { get; init; } = "";
     public string SourceText { get; init; } = "";
     public double AgeSeconds { get; init; }

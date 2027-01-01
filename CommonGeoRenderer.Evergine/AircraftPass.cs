@@ -10,6 +10,10 @@ namespace CommonGeoRenderer.Native;
 public sealed partial class TileRenderer
 {
     private volatile AircraftMotion motion = new();
+    // Protected by frameGate. A frame may have left the queue but still be
+    // waiting for renderGate. Neither that frame nor a synchronous draw can
+    // lend its dictionary to the next update until it is done.
+    private AircraftMotion? spareMotion, workerMotion, directMotion;
     public uint AircraftMask => terrain?.AircraftMask ?? 0;
     public Vector2 AircraftCentre => terrain?.AircraftCentre ?? default;
     public int MovingInstances => terrain?.MovingInstances ?? 0;
@@ -19,11 +23,24 @@ public sealed partial class TileRenderer
     public long AircraftUploadBytes => terrain?.AircraftUploadBytes ?? 0;
     public long AircraftPaletteBytes => terrain?.AircraftPaletteBytes ?? 0;
     public long AircraftBatchBuilds => terrain?.AircraftBatchBuilds ?? 0;
-    public bool IsInterpolating(double seconds) { var snapshot = motion; return snapshot.Elapsed(seconds) < snapshot.Duration; }
-    public AircraftPose? SampleAircraft(string key,double seconds) => motion.Sample(key,seconds);
-    public void UpdateAircraft(AircraftPose[] snapshot) => motion = motion.Retarget(snapshot, 0, 0);
+    public bool IsInterpolating(double seconds) { lock (frameGate) return motion.Elapsed(seconds) < motion.Duration; }
+    public AircraftPose? SampleAircraft(string key,double seconds) { lock (frameGate) return motion.Sample(key,seconds); }
+    public void UpdateAircraft(AircraftPose[] snapshot) => TransitionAircraft(snapshot, 0, 0);
     public void TransitionAircraft(AircraftPose[] snapshot, double seconds, double interval)
-    => motion = motion.Retarget(snapshot, seconds, interval);
+    {
+        lock (frameGate)
+        {
+            var next = spareMotion;
+            int limit = Math.Max(512, snapshot.Length*4);
+            if (next == null || next == workerMotion || next == directMotion || next == pendingFrame?.Motion ||
+                next.Segments.Count > limit)
+                next = new AircraftMotion();
+            next.ReplaceFrom(motion,snapshot,seconds,interval);
+            // Drop large retired buffers when playback ends or density falls.
+            spareMotion = snapshot.Length == 0 || motion.Segments.Count > limit ? null : motion;
+            motion = next;
+        }
+    }
 }
 
 internal sealed partial class TerrainPass
@@ -206,7 +223,8 @@ internal sealed partial class TerrainPass
 
     private ID3D11VertexShader terrainVs = null!, aircraftVs = null!;
     private ID3D11PixelShader terrainPs = null!, aircraftPs = null!;
-    private TerrainMesh surface = null!;
+    private TerrainGrid surface = null!;
+    internal TerrainGrid Ground => surface;
     private ID3D11VertexShader silhouetteVs=null!;
     private ID3D11VertexShader? propellerVs, propellerShadowVs;
     private ID3D11PixelShader aircraftShadowPs=null!;
@@ -227,6 +245,15 @@ internal sealed partial class TerrainPass
     // observed type on each interpolation frame. Keep the original draw order.
     private readonly List<ModelBatch> visibleBodies = [];
     private readonly List<ModelBatch> visibleShadows = [];
+    // Share only geographic positions. The adapter rebuilds colours and
+    // wrappers on each update, often over the same immutable track history.
+    // Keep version numbers, not old histories. Bound positions to 192 KiB.
+    private const int MaxTrailAnchors = 16384;
+    private readonly record struct TrailRange(int Start, int Count, double? GroundOffset);
+    private readonly List<Vector3> trailAnchors = [];
+    private readonly Dictionary<ITrail,TrailRange> trailRanges = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<(Type,long),TrailRange> immutableRanges = [];
+    private bool anchorsFull;
     private int revision = -1;
     private Matrix4x4 lastCamera;
     private float lastScale;
@@ -260,6 +287,18 @@ internal sealed partial class TerrainPass
             liveryView.Dispose();
             liveryView = null;
         }
+        bool newData = dirtyAircraft || revision != Motion.Revision || lastScale != scale;
+        if (newData)
+        {
+            if (dirtyAircraft || lastScale != scale || anchorsFull || immutableRanges.Count == 0 || Motion.Segments.Count == 0)
+            {
+                immutableRanges.Clear();
+                trailAnchors.Clear();
+                anchorsFull = false;
+            }
+            // Unversioned histories may have been mutated in place.
+            trailRanges.Clear();
+        }
         if (Motion.Segments.Count == 0 && places.Count == 0) { MovingInstances = 0; ResetOverlays(); return; }
         if (aircraftVs == null)
         {
@@ -277,9 +316,9 @@ internal sealed partial class TerrainPass
                 DepthEnable=true,DepthWriteMask=DepthWriteMask.Zero,DepthFunc=ComparisonFunction.LessEqual,
                 StencilEnable=true,StencilReadMask=255,StencilWriteMask=255,FrontFace=shadowOp,BackFace=shadowOp});
         }
-        if (dirtyAircraft || revision != Motion.Revision || lastCamera != matrix || lastScale != scale)
+        if (newData || lastCamera != matrix)
         {
-            BuildBatches(matrix, scale);
+            BuildBatches(matrix, scale, cacheUnversioned: !newData);
             revision = Motion.Revision;
             lastCamera = matrix;
             lastScale = scale;
@@ -316,7 +355,7 @@ internal sealed partial class TerrainPass
                     AircraftDrawCalls++;
                 }
             }
-            if (indexed) dc.IASetIndexBuffer(terrainIndices, Format.R32_UInt, 0);
+            if (indexed) dc.IASetIndexBuffer(terrainIndices, Format.R16_UInt, 0);
         }
         if (visibleShadows.Count != 0)
         {
@@ -347,6 +386,7 @@ internal sealed partial class TerrainPass
     // Camera and model must share the same local frame, including curvature and height gain.
     private readonly struct AircraftFrame(TerrainView view)
     {
+        private readonly (int Left,int Top) gridOrigin = view.Origin();
         private readonly (double X,double Y,double Z) origin = Wgs84Surface.Ecef(view.Longitude, view.Latitude);
         private readonly (double Sin,double Cos) longitude = Math.SinCos(view.Longitude*Math.PI/180);
         private readonly (double Sin,double Cos) latitude = Math.SinCos(view.Latitude*Math.PI/180);
@@ -367,10 +407,10 @@ internal sealed partial class TerrainPass
             float clearance=Math.Max(0,altitude-runway);
             if (a.Ground || clearance<45)
             {
-                var (e,n) = TerrainExtent.Offset(view, new(a.Longitude, a.Latitude, view.Level));
-                int ix = pass.GridIndex(e), iy = pass.GridIndex(-n);
+                var (left,top) = new TerrainView(a.Longitude, a.Latitude, view.Level).Origin();
+                int ix = pass.GridIndex(left-gridOrigin.Left), iy = pass.GridIndex(top-gridOrigin.Top);
                 if (ix < 0 || iy < 0) return false;
-                float ground=scale>0?pass.surface.Points[iy*pass.surface.Width+ix].W*scale+3:8;
+                float ground=scale>0?pass.surface.Elevation(iy*pass.surface.Width+ix)*scale+3:8;
                 height=a.Ground ? ground : clearance*pass.Style.AltitudeScale+
                     float.Lerp(ground,runway*pass.Style.AltitudeScale,FlightLighting.Smooth(clearance/45));
             }
@@ -393,7 +433,7 @@ internal sealed partial class TerrainPass
         return Vector3.Lerp(start,end,t);
     }
 
-    private void BuildBatches(Matrix4x4 matrix, float scale)
+    private void BuildBatches(Matrix4x4 matrix, float scale, bool cacheUnversioned)
     {
         MovingInstances = 0;
         exhaustSource=default;
@@ -420,6 +460,12 @@ internal sealed partial class TerrainPass
         {
             state = clip = default;
             if (!frame.TryPosition(this,a,scale,out var local)) return false;
+            return ProjectLocal(a,local,out state,out clip);
+        }
+
+        bool ProjectLocal(in AircraftPose a, Vector3 local, out Vector4 state, out Vector4 clip)
+        {
+            state = clip = default;
             // Cull by the physical anchor, before screen-space enlargement.
             // This also applies to labels, shadows and individual trail samples.
             if (!horizon.Visible(local)) return false;
@@ -442,16 +488,43 @@ internal sealed partial class TerrainPass
             float fromAlpha, float toAlpha)
         {
             if (trail == null || trail.Count == 0) return;
+            long version = trail.PositionVersion;
+            bool known = version != 0 ? immutableRanges.TryGetValue((trail.GetType(),version),out var range)
+                : trailRanges.TryGetValue(trail,out range);
+            bool cached = known && range.Count == trail.Count && range.GroundOffset == pose.GroundOffset;
+            bool store = (version != 0 || cacheUnversioned) && !known && trail.Count <= MaxTrailAnchors;
+            if (store && (trail.Count > MaxTrailAnchors - trailAnchors.Count || immutableRanges.Count >= 1024))
+            {
+                anchorsFull = true;
+                store = false;
+            }
+            if (store)
+            {
+                range = new(trailAnchors.Count,trail.Count,pose.GroundOffset);
+                if (version != 0) immutableRanges.Add((trail.GetType(),version),range);
+                else trailRanges.Add(trail,range);
+            }
             Vector4 previous=default, previousClip=default, color=default;
             bool have=false;
             float stroke=Style.TrailWidth;
             for (int i=0;i<trail.Count;i++)
             {
                 var p=trail[i];
-                if (!double.IsFinite(p.Latitude+p.Longitude+p.Metres) || Math.Abs(p.Latitude)>85 || Math.Abs(p.Longitude)>180)
+                var sample=pose with { Ground=p.Ground };
+                Vector3 local;
+                if (cached) local=trailAnchors[range.Start+i];
+                else
+                {
+                    sample=sample with { Longitude=p.Longitude, Latitude=p.Latitude, HeightMetres=p.Metres, RunwayMetres=null };
+                    if (!double.IsFinite(p.Latitude+p.Longitude+p.Metres) || Math.Abs(p.Latitude)>85 ||
+                        Math.Abs(p.Longitude)>180 || !frame.TryPosition(this,sample,scale,out local))
+                        local=new(float.NaN);
+                    if (store) trailAnchors.Add(local);
+                }
+                // Reevaluate horizon, clip planes and screen-space ground
+                // clearance even when the geographic anchor was reused.
+                if (float.IsNaN(local.X) || !ProjectLocal(sample,local,out var pos,out var clip) || clip.W<=0)
                 { have=false; continue; }
-                var sample=pose with { Longitude=p.Longitude, Latitude=p.Latitude, HeightMetres=p.Metres, Ground=p.Ground, RunwayMetres=null };
-                if (!Project(sample,out var pos,out var clip) || clip.W<=0) { have=false; continue; }
                 color=p.Colour;
                 color.W=PoseOpacity(color.W*fromAlpha,color.W*toAlpha);
                 stroke=(p.Ground ? 1.5f : 2f)*Style.TrailWidth;
@@ -791,6 +864,9 @@ internal sealed partial class TerrainPass
     private int GridIndex(int offset)
     {
         int lo = 0, hi = surface.Width, pixel = offset + TerrainView.Size / 2;
+        // Between the two curved margins the DEM grid is one-to-one.
+        if ((uint)pixel < TerrainView.Size && hi == TerrainExtent.Width)
+            return pixel + TerrainExtent.Margin;
         while (lo < hi)
         {
             int m = (lo+hi)/2;

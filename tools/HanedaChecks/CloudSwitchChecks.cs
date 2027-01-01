@@ -74,6 +74,25 @@ internal static partial class Program
         Check(Frame()!=clouds && renderer.HimawariTransfers is { Allocations:2, Uploads:3 },"Cloud reuse and new opacity");
         renderer.SetHimawariClouds(null,0);
         Check(Frame()==clear,"Disable cloud and weather");
+        // A dry patch can still contain wind. Snow by itself must keep the
+        // weather texture, and a dry cut must release any preceding showers.
+        var wind = new byte[patch.Rgba.Length];
+        for (int i=2;i<wind.Length;i+=4) { wind[i]=120; wind[i+1]=175; }
+        var dry = patch with { Weather=wind };
+        var snow = wind.ToArray();
+        for (int i=1;i<snow.Length;i+=4) snow[i]=190;
+        renderer.SetHimawariClouds(dry,0,true,1,true);
+        Check(Frame()==clear && !renderer.IsAnimatingWeather && renderer.HimawariTransfers.Uploads==3,
+            "Wind-only weather allocated a texture or altered the map");
+        renderer.SetHimawariClouds(patch with { Weather=snow },0,false,1,true);
+        Check(Frame()!=clear && renderer.HimawariTransfers.Uploads==4,"Snow without rain was skipped");
+        renderer.SetHimawariClouds(dry,0,true,1,true);
+        Check(Frame()==clear && renderer.HimawariTransfers.Uploads==4,"Stale snow on dry terrain");
+        renderer.SetHimawariClouds(patch with { Weather=weather },0,false,1,true);
+        Check(Frame()!=clear && renderer.HimawariTransfers.Uploads==5,"Weather did not resume");
+        renderer.SetHimawariClouds(null,0);
+        Check(Frame()==clear,"Stale rain on clear terrain");
+        Console.WriteLine("PASS DX11 wind-only, snow, dry and rain transitions and transfer counts");
         ScreenOverlay Overlay(byte value)
         {
             var pixels=Enumerable.Repeat(value,64*32*4).ToArray();

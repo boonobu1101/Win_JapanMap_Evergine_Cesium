@@ -19,14 +19,20 @@ internal static partial class CityTiles
 
     private const int PreviewBytes = 128 * 1024;
     internal readonly record struct End(int Vertices, int Indices);
+    private static int SelectedCount(ReadOnlySpan<End> ends,long limit)
+    {
+        // Even a complex landmark should survive a tight per-tile quota.
+        // The caller enforces the hard combined allocation limit.
+        int count=ends.Length;
+        while(count>1 && (long)ends[count-1].Vertices*16 + (long)ends[count-1].Indices*4>limit)count--;
+        return count;
+    }
+
     internal sealed record Skyline(double Lon, double Lat, Vector4[] Vertices, uint[] Indices, End[] Ends)
     {
         internal SceneryMesh? Select(string id, long limit)
         {
-            int count=Ends.Length;
-            // Even a complex landmark should survive a tight per-tile quota.
-            // The caller enforces the hard combined allocation limit.
-            while(count>1 && (long)Ends[count-1].Vertices*16 + (long)Ends[count-1].Indices*4>limit)count--;
+            int count=SelectedCount(Ends,limit);
             if(count==0)return null;
             var end=Ends[count-1];
             return new(id,Lon,Lat,count==Ends.Length?Vertices:Vertices[..end.Vertices],
@@ -37,7 +43,7 @@ internal static partial class CityTiles
     internal static Skyline Reduce(SceneryMesh mesh, int limit)
     {
         var features=new Dictionary<int,Feature>();
-        var next=new int[mesh.Indices.Length/3];
+        var next=GC.AllocateUninitializedArray<int>(mesh.Indices.Length/3);
         for(int i=0;i<mesh.Indices.Length;i+=3)
         {
             int id=(int)mesh.Vertices[2*mesh.Indices[i]+1].Y;
@@ -60,9 +66,12 @@ internal static partial class CityTiles
             .GroupBy(f=>(MathF.Floor((f.Min.X+f.Max.X)/200),MathF.Floor((f.Min.Y+f.Max.Y)/200)))
             .SelectMany(g=>g.Select((f,i)=>(f,i)))
             .OrderByDescending(x=>x.f.Priority/(1+x.i)).Select(x=>x.f);
-        var vertices=new List<Vector4>();
-        var indices=new List<uint>();
-        var ends=new List<End>();
+        // Reserve roughly two thirds of the quota for vertices and one third
+        // for indices. The exact byte count below still governs selection.
+        int capacity=Math.Max(0,limit);
+        var vertices=new List<Vector4>(Math.Min(mesh.Vertices.Length,capacity/24));
+        var indices=new List<uint>(Math.Min(mesh.Indices.Length,capacity/12));
+        var ends=new List<End>(Math.Min(features.Count,capacity/128));
         var map=new Dictionary<Vector4,uint>();
         foreach(var f in order)
         {
@@ -74,14 +83,18 @@ internal static partial class CityTiles
                 {
                     int k=(int)mesh.Indices[j]*2;
                     var point=mesh.Vertices[k];
-                    if(!map.TryGetValue(point,out uint index))
+                    ref uint index=ref CollectionsMarshal.GetValueRefOrAddDefault(map,point,out bool found);
+                    if(!found)
                     {
-                        map.Add(point,index=(uint)(vertices.Count/2));
+                        index=(uint)(vertices.Count/2);
                         vertices.Add(point);
                         vertices.Add(mesh.Vertices[k+1]);
                     }
                     indices.Add(index);
                 }
+                // Adding triangles can only grow a feature. Stop as soon as it
+                // cannot fit, then try the next complete building as before.
+                if(vertices.Count*16L+indices.Count*4L>limit)break;
             }
             if(vertices.Count*16L+indices.Count*4L>limit)
             {
@@ -96,7 +109,7 @@ internal static partial class CityTiles
 
     // Derived, view-independent geometry lives beside the HTTP cache. Check
     // source freshness and mask/height settings before reusing a preview.
-    internal static Skyline? ReadSkyline(string file, long stamp, int flags)
+    internal static Skyline? ReadSkyline(string file, long stamp, int flags, long limit=long.MaxValue)
     {
         if(!File.Exists(file))return null;
         try
@@ -108,21 +121,45 @@ internal static partial class CityTiles
             int v=reader.ReadInt32(),i=reader.ReadInt32(),n=reader.ReadInt32();
             if(!double.IsFinite(lon+lat)||v<0||i<0||n<0||n>i/3||v*16L+i*4L>PreviewBytes||
                 input.Length-input.Position!=v*16L+i*4L+n*8L)return null;
-            var ends=new End[n];
-            var vertices=new Vector4[v];
-            var indices=new uint[i];
+            var ends=GC.AllocateUninitializedArray<End>(n);
             input.ReadExactly(MemoryMarshal.AsBytes(ends.AsSpan()));
-            input.ReadExactly(MemoryMarshal.AsBytes(vertices.AsSpan()));
-            input.ReadExactly(MemoryMarshal.AsBytes(indices.AsSpan()));
             int prev=0;
             foreach(var end in ends)
             {
                 if(end.Vertices<0 || end.Vertices>v || end.Vertices%2!=0 || end.Indices<=prev ||
                     end.Indices>i || end.Indices%3!=0)return null;
-                for(;prev<end.Indices;prev++)if(indices[prev]>=end.Vertices/2)return null;
+                prev=end.Indices;
             }
             if(prev!=i || (n>0 && ends[^1].Vertices!=v))return null;
-            return new(lon,lat,vertices,indices,ends);
+
+            // Skip unused vertices. Verify every index, even in the discarded
+            // suffix, so a corrupt cache falls back to decoding the original.
+            int count=SelectedCount(ends,limit);
+            var selected=count==0 ? new End(v,i) : ends[count-1];
+            var vertices=GC.AllocateUninitializedArray<Vector4>(selected.Vertices);
+            input.ReadExactly(MemoryMarshal.AsBytes(vertices.AsSpan()));
+            if(selected.Vertices<v)input.Seek((v-selected.Vertices)*16L,SeekOrigin.Current);
+            var indices=GC.AllocateUninitializedArray<uint>(selected.Indices);
+            input.ReadExactly(MemoryMarshal.AsBytes(indices.AsSpan()));
+            // Validate the retained prefix first, then stream the discarded
+            // index tail in 4 KiB blocks, preserving each building boundary.
+            Span<uint> scratch=stackalloc uint[1024];
+            int read=0,feature=0;
+            while(read<i)
+            {
+                Span<uint> block=read==0 ? indices : scratch[..Math.Min(i-read,scratch.Length)];
+                if(read!=0)input.ReadExactly(MemoryMarshal.AsBytes(block));
+                int start=0;
+                while(start<block.Length)
+                {
+                    var end=ends[feature];
+                    int stop=Math.Min(end.Indices-read,block.Length);
+                    for(;start<stop;start++)if(block[start]>=end.Vertices/2)return null;
+                    if(start+read==end.Indices)feature++;
+                }
+                read+=block.Length;
+            }
+            return new(lon,lat,vertices,indices,count==n?ends:ends[..count]);
         }
         catch(IOException){return null;}
         catch(UnauthorizedAccessException){return null;}

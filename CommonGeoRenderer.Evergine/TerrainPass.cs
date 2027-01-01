@@ -15,6 +15,7 @@ public sealed partial class TileRenderer
     public float? FocusHeight {get;set;}
     public float Fade {get;set;}
     private TerrainPass? terrain;
+    public TerrainGrid? Ground => terrain?.Ground;
     public ReadOnlySpan<uint> VerifiedPixels => terrain?.Readback;
     public int EdgePixels => terrain?.EdgePixels ?? 0;
     public uint ColorSignature => terrain?.ColorSignature ?? 0;
@@ -36,7 +37,7 @@ public sealed partial class TileRenderer
         lock (renderGate)
         {
             sceneVersion++;
-            return DrawCore(CaptureFrame(yaw,tilt,distance,scale,verify,east,north,seconds));
+            return DrawImmediate(yaw,tilt,distance,scale,verify,east,north,seconds,false);
         }
     }
 
@@ -46,9 +47,21 @@ public sealed partial class TileRenderer
     {
         lock (renderGate)
         {
-            DrawCore(CaptureFrame(yaw, tilt, distance, scale, false, 0, 0, seconds), readResolved:true);
+            DrawImmediate(yaw,tilt,distance,scale,false,0,0,seconds,true);
             return ColorSignature;
         }
+    }
+
+    private int DrawImmediate(float yaw, float tilt, float distance, float scale, bool verify, int east, int north, double seconds, bool readResolved)
+    {
+        RenderFrame frame;
+        lock (frameGate)
+        {
+            frame = CaptureFrame(yaw,tilt,distance,scale,verify,east,north,seconds);
+            directMotion = frame.Motion;
+        }
+        try { return DrawCore(frame,readResolved); }
+        finally { lock (frameGate) directMotion = null; }
     }
 
     private int DrawCore(in RenderFrame frame, bool readResolved = false)
@@ -100,9 +113,12 @@ internal sealed partial class TerrainPass : IDisposable
         """ + "\n" + CoastShader + "\n" + SeaShader + "\n" + Himawari.Link.HimawariGpu.SurfaceShader + "\n" + CoverageShader + PavementShader + "\n" + WetPavementShader + "\n" + """
         struct Vertex {float4 pos:SV_Position; float horizon:SV_CullDistance0; float2 uv:TEXCOORD0; float3 local:POSITION;
                        float2 lonlat:TEXCOORD1; float4 outer:TEXCOORD2; float2 regionalUv:TEXCOORD3; float metres:TEXCOORD4;};
-        Vertex VS(uint id:SV_VertexID) {
+        Vertex VS(uint id:SV_VertexID, uint row:SV_InstanceID) {
             uint w = (uint)settings.x;
-            uint2 xy = uint2(id % w, id / w);
+            // Top/bottom pairs form the same diagonal as the original grid.
+            // The final step at coarser levels may be shorter than the stride.
+            uint2 cell = uint2(id >> 1, row + (id & 1));
+            uint2 xy = min(cell * (uint)detail.w, w - 1);
             float4 p = points.Load(int3(xy,0));
             Vertex v;
             v.local = float3(p.xy, p.z + p.w * settings.y);
@@ -239,6 +255,7 @@ internal sealed partial class TerrainPass : IDisposable
     internal Vector3 CameraOffset;
     internal float CameraRoll;
     private ID3D11Texture2D positions = null!;
+    private ID3D11Buffer terrainIndices = null!;
     private PhotoTexture imagery = null!;
     private float centerHeight, spacing;
 
@@ -246,8 +263,7 @@ internal sealed partial class TerrainPass : IDisposable
     internal void Refine(byte[] data,int x,int y)
     {
         if(data.Length!=2048*2048*4)throw new ArgumentException(nameof(data));
-        if(finePhoto==null)finePhoto=Keep(UploadPhoto(data,2048,2048));
-        else finePhoto.Update(dc,data);
+        UpdateLayer(ref finePhoto,data,2048);
         InvalidateBackground();
         constants[10]=new(x/2048f,y/2048f,1,0);
     }
@@ -256,8 +272,16 @@ internal sealed partial class TerrainPass : IDisposable
     {
         rainPose = null;
         constants[10]=default;
+        // The detail loader starts at level 8. Keep its reusable allocation
+        // during local navigation, release it on return to the national map.
+        if (finePhoto != null && mesh.View.Level < 8)
+        {
+            dc.PSSetShaderResource(8,null!);
+            finePhoto.Dispose();
+            finePhoto = null;
+        }
         SetPavement(mesh);
-        surface = mesh;
+        surface = mesh.CompactGrid ?? new TerrainGrid(mesh.View, mesh.Points, mesh.Width);
         placesPrepared = false;
         dirtyAircraft = true;
         int i = (int)(width / 2 * (width + 1));
@@ -273,8 +297,7 @@ internal sealed partial class TerrainPass : IDisposable
         SetMetrics(mesh);
         UpdatePhotos(mesh);
         UpdateEmission(mesh);
-        SetBuildings(mesh);
-        surface=mesh with{Pavement=null,Scenery=[],Lamps=[],LampGround=[],Emission=null,MidPhoto=null,FarPhoto=null};
+        SetBuildings(mesh.Scenery);
     }
     private readonly Vector4[] constants = new Vector4[22];
 
@@ -293,8 +316,7 @@ internal sealed partial class TerrainPass : IDisposable
         SetMetrics(mesh);
         UpdatePhotos(mesh);
         UpdateEmission(mesh);
-        SetBuildings(mesh);
-        surface=mesh with{Pavement=null,Scenery=[],Lamps=[],LampGround=[],Emission=null,MidPhoto=null,FarPhoto=null};
+        SetBuildings(mesh.Scenery);
         positions = Keep(device.CreateTexture2D<Vector4>(mesh.Points, Format.R32G32B32A32_Float, width, width, 1, 1));
         imagery = Keep(UploadPhoto(pixels,width,width));
         dc.VSSetShaderResource(0, Keep(device.CreateShaderResourceView(positions)));
@@ -309,47 +331,25 @@ internal sealed partial class TerrainPass : IDisposable
         dc.PSSetConstantBuffer(0, camera);
         dc.RSSetState(Keep(device.CreateRasterizerState(RasterizerDescription.CullNone)));
         dc.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
-        CreateGrids();
+        // Share one row of top/bottom vertex pairs across all rows and LODs.
+        // Consecutive indices preserve vertex reuse. Keep the exact triangle
+        // order to avoid changing interpolation near terrain and cloud edges.
+        var indices = new ushort[6 * (width - 1)];
+        for (int x = 0; x < width - 1; x++)
+        {
+            int i = x * 6;
+            ushort a = checked((ushort)(x * 2)), b = (ushort)(a + 2);
+            ushort c = (ushort)(a + 1), d = (ushort)(b + 1);
+            indices[i] = a; indices[i+1] = b; indices[i+2] = c;
+            indices[i+3] = c; indices[i+4] = b; indices[i+5] = d;
+        }
+        terrainIndices = Keep(device.CreateBuffer(indices, BindFlags.IndexBuffer, ResourceUsage.Immutable));
+        dc.IASetIndexBuffer(terrainIndices, Format.R16_UInt, 0);
     }
 
     public uint[]? Readback { get; private set; }
     public int EdgePixels { get; private set; }
     public uint ColorSignature { get; private set; }
-    private readonly (uint Offset, uint Count)[] grids = new (uint, uint)[3];
-
-    // One immutable index buffer for all three LODs. Allocation units are indices.
-    private void CreateGrids()
-    {
-        uint Count(uint stride)
-        {
-            uint cells = (width - 2) / stride + 1;
-            return checked(cells * cells * 6);
-        }
-        uint capacity = checked(Count(1) + Count(2) + Count(4));
-        var allocator = new Evergine.Cesium.Memory.GPUSubAllocator(checked(capacity * 2), 8);
-        // Leave free space for allocator size classes. Only occupied indices go to the GPU.
-        var data = new uint[capacity];
-        for (int level = 0; level < grids.Length; level++)
-        {
-            uint stride = 1u << level;
-            uint length = Count(stride);
-            var slice = allocator.Allocate(length);
-            if (slice.Offset > capacity - length) throw new InvalidOperationException("Terrain index allocation");
-            grids[level] = (slice.Offset, length);
-            uint i = slice.Offset;
-            for (uint y = 0; y < width - 1; y += stride)
-            for (uint x = 0; x < width - 1; x += stride)
-            {
-                uint right = Math.Min(width - 1, x + stride);
-                uint bottom = Math.Min(width - 1, y + stride);
-                uint a = y * width + x, b = y * width + right, c = bottom * width + x, d = bottom * width + right;
-                data[i++] = a; data[i++] = b; data[i++] = c;
-                data[i++] = c; data[i++] = b; data[i++] = d;
-            }
-        }
-        var indices = terrainIndices = Keep(device.CreateBuffer(data, BindFlags.IndexBuffer, ResourceUsage.Immutable));
-        dc.IASetIndexBuffer(indices, Format.R32_UInt, 0);
-    }
     // D32 forward depth at the camera target has a precision of about
     // distance/16777. At 4.6 km that loses the airport's 12 cm pavement.
     // Reverse the projection itself (not 1 - z in the shader) so nearby
@@ -369,14 +369,9 @@ internal sealed partial class TerrainPass : IDisposable
     public int Draw(float yaw, float tilt, float distance, float scale, bool verify, int east, int north, double seconds, DateTimeOffset time)
     {
         ConfigureSceneQuality(verify);
-        BindPhotoSamplers();
-        dc.PSSetShaderResource(1, imagery.ForFrame(this));
-        dc.PSSetShaderResource(8, finePhoto?.ForFrame(this)!);
-        dc.PSSetShaderResource(10, activeMid?.ForFrame(this)!);
-        dc.PSSetShaderResource(11, activeFar?.ForFrame(this)!);
-        BindPavement();
         dc.RSSetViewport(0, 0, SceneWidth, SceneHeight);
-        var grid = grids[distance > spacing * 760 ? 2 : distance > spacing * 550 ? 1 : 0];
+        uint stride = distance > spacing * 760 ? 4u : distance > spacing * 550 ? 2u : 1u;
+        constants[10].W = stride;
         var focus = new Vector3(east * spacing, north * spacing, FocusHeight ?? centerHeight * scale) + CameraOffset;
         if (largeOrbitTargetKey != null) focus = LargeOrbitFocus(focus,scale,seconds);
         var eye = focus + distance * new Vector3(MathF.Sin(yaw)*MathF.Cos(tilt),
@@ -413,8 +408,19 @@ internal sealed partial class TerrainPass : IDisposable
         float stars = Style.StarrySky && Style.StarCount > 0 ? PrepareStars(eye,out skyHorizon) : 0;
         dc.UpdateSubresource(constants, camera);
         bool cache = CanCacheBackground(matrix,scale,verify);
-        if (!cache || !RestoreBackground())
+        // Moving rain must stay behind every lamp. Preserve alpha blending
+        // order by keeping everything from the first flashing lamp live.
+        int lampCount = constants[5].W > 0 ? GroundCount : 0;
+        int staticLamps = cache && !AnimatingWeather && lampCount > 0 ? steadyLamps : 0;
+        if (!cache || !RestoreBackground(staticLamps))
         {
+            // A restored fixed view needs no terrain or building textures.
+            BindPhotoSamplers();
+            dc.PSSetShaderResource(1, imagery.ForFrame(this));
+            dc.PSSetShaderResource(8, constants[10].Z>0 ? finePhoto!.ForFrame(this) : null!);
+            dc.PSSetShaderResource(10, (midMap ?? farMap)?.ForFrame(this)!);
+            dc.PSSetShaderResource(11, farMap?.ForFrame(this)!);
+            BindPavement();
             if(shadowDirty && constants[12].W>0)RenderShadow();
             if (constants[18].W>0) RenderApronMirror();
             dc.OMSetRenderTargets(target, depth);
@@ -428,7 +434,8 @@ internal sealed partial class TerrainPass : IDisposable
                 dc.VSSetShader(terrainVs);
                 dc.PSSetShader(pavementMask is null ? terrainPs : pavementPs!);
                 if (weatherTexture != null) dc.PSSetShaderResource(35, weatherTexture);
-                dc.DrawIndexed(grid.Count, grid.Offset, 0);
+                uint cells = (width - 2) / stride + 1;
+                dc.DrawIndexedInstanced(cells * 6, cells, 0, 0, 0);
                 if (weatherTexture != null) dc.PSSetShaderResource(35, null!);
                 if (constants[18].W>0) dc.PSSetShaderResource(43,null!);
                 DrawSky();
@@ -440,10 +447,14 @@ internal sealed partial class TerrainPass : IDisposable
             dc.OMSetDepthStencilState(null, 0);
             if (cloudTexture != null || distantCloudSurface != null) DrawClouds(eye, matrix, projection);
             if (drawWeather && !AnimatingWeather) DrawPrecipitation(matrix, eye, seconds);
-            if (cache) SaveBackground();
+            if (cache)
+            {
+                DrawGround(0,staticLamps);
+                SaveBackground(staticLamps);
+            }
         }
         if (AnimatingWeather) DrawPrecipitation(matrix, eye, seconds);
-        if (constants[5].W>0) DrawGround();
+        DrawGround(staticLamps,lampCount);
         DrawAircraft(matrix, scale, seconds);
         DrawFade();
         ResolveScene();
@@ -517,6 +528,9 @@ internal sealed partial class TerrainPass : IDisposable
         foreach(var overlay in screenTextures) overlay.Dispose();
         screenTextures.Clear();
         dc?.ClearState();
+        midMap?.Dispose();
+        farMap?.Dispose();
+        finePhoto?.Dispose();
         regionalView?.Dispose();
         lampGroundView?.Dispose();
         lampView?.Dispose();

@@ -18,9 +18,6 @@ public sealed class AircraftState
     internal AircraftVisibilityPreFilterResult FilterResult { get; set; }
     internal (string Flight, string Company, bool Ground, AirlineType Type) Airline { get; set; }
     internal AirportScheduleCandidates? ScheduleCandidates { get; set; }
-    internal int CachedTrailCount { get; set; } = -1;
-    internal RenderedTrackPoint? CachedTrailFirst { get; set; }
-    internal RenderedTrackPoint? CachedTrailLast { get; set; }
     internal RenderedTrackSnapshot? CachedGeoTrail { get; set; }
     internal AircraftInterpolationFocus? DisplayTrailFocus { get; set; }
     internal double? DisplayTrailOrbitDelaySeconds { get; set; }
@@ -51,9 +48,15 @@ public sealed class AircraftState
     public DateTime DataTime { get; set; } = DateTime.MinValue;
     public DateTime LastSeen { get; set; } = DateTime.MinValue;
     public Dictionary<string, DateTime> Sources { get; } = new(StringComparer.OrdinalIgnoreCase);
+    internal string? AllSourcesText { get; set; }
     public List<AircraftSample> Samples { get; } = [];
+    // Updated together with Samples under SyncRoot, also for late and equal-time fixes.
+    internal int GroundSampleCount { get; set; }
+    internal bool HasGroundTransition => GroundSampleCount != 0 && GroundSampleCount != Samples.Count;
     public List<RenderedTrackPoint> DisplayTrackHistory { get; } = [];
-    public HashSet<string> ProcessedTrajectoryTransitions { get; } = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string>? _processedTrajectoryTransitions;
+    public HashSet<string> ProcessedTrajectoryTransitions => LazyInitializer.EnsureInitialized(
+        ref _processedTrajectoryTransitions, static () => new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
     public DateTime FlightTime { get; set; } = DateTime.MinValue;
     public DateTime AltTime { get; set; } = DateTime.MinValue;

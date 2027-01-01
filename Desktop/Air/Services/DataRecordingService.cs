@@ -231,7 +231,6 @@ public sealed class DataRecordingService : IAsyncDisposable
         var batch = new List<WriteQueueItem>(MaximumBatchSize);
         while (await _writeQueue.Reader.WaitToReadAsync().ConfigureAwait(false))
         {
-            batch.Clear();
             while (batch.Count < MaximumBatchSize && _writeQueue.Reader.TryRead(out var item))
             {
                 if (item is WriteQueueItem writeItem)
@@ -246,6 +245,8 @@ public sealed class DataRecordingService : IAsyncDisposable
             }
 
             await WriteBatchAsync(batch).ConfigureAwait(false);
+            // Release completed payloads before waiting, even when recording goes idle.
+            batch.Clear();
         }
     }
 
@@ -348,7 +349,8 @@ public sealed class DataRecordingService : IAsyncDisposable
             Url = url,
             Count = result.Count,
             ParsedCount = result.Updates.Count,
-            Updates = result.Updates.Select(ToRecord).ToArray()
+            // AircraftUpdate is immutable. Snapshot the container before queueing.
+            Updates = result.Updates.ToArray()
         };
 
     private static object CreatePollingErrorPayload(
@@ -414,33 +416,6 @@ public sealed class DataRecordingService : IAsyncDisposable
         return Path.GetFullPath(path);
     }
 
-    private static object ToRecord(AircraftUpdate update)
-    {
-        return new
-        {
-            update.Key,
-            update.Source,
-            update.Flight,
-            update.OriginAirportCode,
-            update.DestinationAirportCode,
-            update.DivertedToAirportCode,
-            update.Reg,
-            update.TypeCode,
-            update.Category,
-            update.IsMilitary,
-            update.Squawk,
-            update.AltitudeFt,
-            update.GroundSpeedKt,
-            update.TrackDeg,
-            update.VRateFtMin,
-            update.Lat,
-            update.Lon,
-            update.IsGround,
-            update.PositionTime,
-            update.DataTime
-        };
-    }
-
     private static object ToScheduleRecord(AirportScheduleEntry entry)
     {
         return new
@@ -503,23 +478,15 @@ public sealed class DataRecordingService : IAsyncDisposable
             aircraft.PositionAgeSeconds,
             aircraft.DistanceNm,
             aircraft.PatternKind,
-            Track = aircraft.GeoTrackPoints.Select(ToTrackPoint).ToArray(),
-            PatternTrack = aircraft.PatternGeoTrackPoints.Select(ToTrackPoint).ToArray()
+            Track = SnapshotTrack(aircraft.GeoTrackPoints),
+            PatternTrack = SnapshotTrack(aircraft.PatternGeoTrackPoints)
         };
     }
 
-    private static object ToTrackPoint(RenderedTrackPoint point)
-    {
-        return new
-        {
-            point.Lat,
-            point.Lon,
-            point.AltitudeFt,
-            point.IsGround,
-            point.VRateFtMin,
-            point.Time
-        };
-    }
+    // The repository owns immutable snapshots of immutable points. Other callers
+    // can provide mutable lists, which must be copied before the background write.
+    private static IReadOnlyList<RenderedTrackPoint> SnapshotTrack(IReadOnlyList<RenderedTrackPoint> points)
+        => points is RenderedTrackSnapshot ? points : points.ToArray();
 
     private abstract record QueueItem;
 

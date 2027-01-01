@@ -47,7 +47,7 @@ internal static partial class Program
             float x = i - n/2 + .25f, y = n/2 - j + .25f;
             vertices[j*n+i] = new(x, y, -.5f, 100 + x + y);
         }
-        float focus = ground.Focus(vertices, horizon, 10, -3, 1.2f, 3);
+        float focus = ground.Focus(new TerrainGrid(default,vertices,n), horizon, 10, -3, 1.2f, 3);
         Check(Math.Abs(focus - 320.5f) < .001f, "Scaled terrain beneath the moving eye");
         var projected = horizon.ForProjection(ref focus);
         Check(projected.Distance >= 160 && Math.Abs(projected.Height + focus - 322.5f) < .001f &&
@@ -64,13 +64,13 @@ internal static partial class Program
         renderer.SolarTime = DateTimeOffset.UnixEpoch;
         const int width = TerrainExtent.Width;
         var view = new TerrainView(135.24,34.43,14);
-        var mesh = TerrainMesh.Build(view, Enumerable.Repeat(40f,width*width).ToArray(), width, default);
-        renderer.Upload(mesh, Enumerable.Repeat((byte)84,width*width*4).ToArray());
+        var pixels = Enumerable.Repeat((byte)84,width*width*4).ToArray();
+        renderer.Upload(TerrainMesh.Build(view, Enumerable.Repeat(40f,width*width).ToArray(), width, default), pixels);
         uint[] Frame(float degrees)
         {
             var camera = new GroundCamera(GroundCamera.MaxSteps, degrees * MathF.PI / 180);
             var pose = camera.Resolve(view.Distance, .8f, 0);
-            float pivot = camera.Focus(mesh.Points, pose, 0, 0, .25f, 3);
+            float pivot = camera.Focus(renderer.Ground!, pose, 0, 0, .25f, 3);
             pose = pose.ForProjection(ref pivot);
             renderer.FocusHeight = pivot;
             renderer.LookUp = pose.Tilt + pose.Pitch;
@@ -83,5 +83,19 @@ internal static partial class Program
         Check(different > level.Length/3 && different < level.Length * 2/3, "DX11 ground and sky proportions");
         Check(level.SequenceEqual(Frame(0)), "DX11 horizon did not restore");
         Console.WriteLine($"PASS DX11 eye 2 m above 3x DEM, horizon to +30 degrees changed {different}/{level.Length} pixels");
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference UploadCompact(TileRenderer renderer, TerrainView view, byte[] pixels)
+        {
+            var dem = Enumerable.Repeat(40f,width*width).ToArray();
+            var mesh = TerrainMesh.Build(view, dem, width, default, takeHeightOwnership:true);
+            renderer.Upload(mesh, pixels);
+            return new(mesh.Points);
+        }
+        var uploaded = UploadCompact(renderer, view, pixels);
+        GC.Collect();
+        Check(!uploaded.IsAlive, "Terrain upload retained full CPU vertices");
+        Check(level.SequenceEqual(Frame(0)) && sky.SequenceEqual(Frame(30)), "Compact DEM changed ground frames");
+        Console.WriteLine("PASS DX11 compressed ground samples release uploaded vertices and preserve camera pixels");
     }
 }

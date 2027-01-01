@@ -7,13 +7,14 @@ namespace CommonGeoRenderer.Native;
 internal sealed partial class TerrainPass
 {
     // Store the pre-resolve scene, including depth and stencil. Live aircraft,
-    // headlight beams, airport lights and screen overlays are never baked in.
+    // headlight beams, flashing lights and screen overlays are never baked in.
     private readonly record struct BackgroundPose(Matrix4x4 Projection, Vector4 Orbit, float Scale);
     private BackgroundPose? lastPose;
     private int weatherWarmup;
     private FlightStyle? cachedStyle;
     private DateTimeOffset cachedSolar;
     private float cachedBeaconPhase;
+    private int cachedLampCount;
     private bool cacheUnavailable;
     private ID3D11Texture2D? cachedColor, cachedDepth;
     private ID3D11Texture2D SceneColor => supersampled?.Color ?? back;
@@ -24,7 +25,7 @@ internal sealed partial class TerrainPass
     // Save depth/stencil only if later passes can use them. New traffic must
     // rebuild a colour-only cache once before drawing any aircraft or shadows.
     private bool NeedsCachedDepth => Motion.Segments.Count != 0 || places.Count != 0 ||
-        AnimatingWeather || (constants[5].W > 0 && GroundCount != 0);
+        AnimatingWeather || (constants[5].W > 0 && GroundCount > steadyLamps);
 
     private void InvalidateBackground() => cachedStyle = null;
 
@@ -72,10 +73,10 @@ internal sealed partial class TerrainPass
     private float BeaconPhase => constants[5].W > 0 && buildings.Count != 0
         ? Math.Clamp(constants[9].W % 500, 45, 105) : 0;
 
-    private bool RestoreBackground()
+    private bool RestoreBackground(int lampCount)
     {
         if (cachedStyle != Style || cachedSolar != lastSolar || cachedBeaconPhase != BeaconPhase ||
-            (cachedDepth == null && NeedsCachedDepth)) return false;
+            cachedLampCount != lampCount || (cachedDepth == null && NeedsCachedDepth)) return false;
         dc.OMSetRenderTargets(Array.Empty<ID3D11RenderTargetView>(), null);
         dc.CopyResource(SceneColor, cachedColor!);
         if (NeedsCachedDepth) dc.CopyResource(sceneDepthTexture, cachedDepth!);
@@ -84,7 +85,7 @@ internal sealed partial class TerrainPass
         return true;
     }
 
-    private void SaveBackground()
+    private void SaveBackground(int lampCount)
     {
         try
         {
@@ -112,6 +113,7 @@ internal sealed partial class TerrainPass
         cachedStyle = Style;
         cachedSolar = lastSolar;
         cachedBeaconPhase = BeaconPhase;
+        cachedLampCount = lampCount;
 
         ID3D11Texture2D CreateCopy(ID3D11Texture2D source)
         {

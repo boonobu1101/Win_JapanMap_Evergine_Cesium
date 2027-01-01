@@ -35,5 +35,63 @@ internal static class JapanFlightVisibility
         => enableBit ? aircraft : aircraft.Where(a => ShouldShow(a, false)).ToArray();
 
     internal static IReadOnlyList<RenderedAircraft> FilterVisibleAircraft(IReadOnlyList<RenderedAircraft> aircraft, bool enableBit)
-        => aircraft.Where(a => JapanAircraftClassifier.ShouldShow(a) && ShouldShow(a, enableBit)).ToArray();
+        => aircraft.Where(a => Visible(a, enableBit)).ToArray();
+
+    private static bool Visible(RenderedAircraft aircraft, bool showForeign)
+        => JapanAircraftClassifier.ShouldShow(aircraft) && ShouldShow(aircraft, showForeign);
+
+    // Receive serializes live and replay frames. Cache only the decision, never
+    // an aircraft, its position or its history. Every result uses the current rows.
+    internal sealed class FrameFilter
+    {
+        private const int Limit = 4096;
+        private readonly Dictionary<string, (Identity Inputs, bool Show)> decisions = new(StringComparer.Ordinal);
+        private int generation;
+        private bool showForeign;
+
+        // All inputs to JapanAircraftClassifier and the country filter except
+        // Key (the dictionary key). Both lookup catalogues are embedded resources.
+        private readonly record struct Identity(string Icao, string Flight, string Reg, string Type, string Category,
+            bool? Military, bool Ground, AircraftObjectClassification? Surface, string Origin, string Destination, string Diverted);
+
+        internal IReadOnlyList<RenderedAircraft> Filter(IReadOnlyList<RenderedAircraft> aircraft,
+            bool includeForeign, int sourceGeneration)
+        {
+            if (generation != sourceGeneration || showForeign != includeForeign || aircraft.Count == 0)
+            {
+                decisions.Clear();
+                generation = sourceGeneration;
+                showForeign = includeForeign;
+            }
+            if (aircraft.Count > Limit) return FilterVisibleAircraft(aircraft, includeForeign);
+
+            // Published frames are read-only. Allocate a filtered result only
+            // when the first excluded row forces us to split from the input.
+            List<RenderedAircraft>? result = null;
+            for (int i = 0; i < aircraft.Count; i++)
+            {
+                var row = aircraft[i];
+                if (Keep(row)) result?.Add(row);
+                else if (result == null)
+                {
+                    result = new(aircraft.Count - 1);
+                    for (int j = 0; j < i; j++) result.Add(aircraft[j]);
+                }
+            }
+            return result ?? aircraft;
+        }
+
+        private bool Keep(RenderedAircraft a)
+        {
+            if (string.IsNullOrEmpty(a.Key)) return Visible(a, showForeign);
+            var inputs = new Identity(a.ICAO, a.Flight, a.Reg, a.TypeCode, a.Category,
+                a.IsMilitary, a.IsGround, a.SurfaceKind, a.OriginAirportCode, a.DestinationAirportCode, a.DivertedToAirportCode);
+            bool found = decisions.TryGetValue(a.Key, out var previous);
+            if (found && previous.Inputs == inputs) return previous.Show;
+            if (!found && decisions.Count == Limit) decisions.Clear();
+            bool show = Visible(a, showForeign);
+            decisions[a.Key] = (inputs, show);
+            return show;
+        }
+    }
 }

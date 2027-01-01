@@ -27,11 +27,11 @@ public static class AircraftIdentityNormalizer
             return "";
         }
 
-        return new string(value
-            .Trim()
-            .ToUpperInvariant()
-            .Where(char.IsAsciiLetterOrDigit)
-            .ToArray());
+        var normalized = value.Trim().ToUpperInvariant();
+        foreach (var c in normalized)
+            if (!char.IsAsciiLetterOrDigit(c))
+                return new string(normalized.Where(char.IsAsciiLetterOrDigit).ToArray());
+        return normalized;
     }
 
     private static bool IsUpperHex(char value)

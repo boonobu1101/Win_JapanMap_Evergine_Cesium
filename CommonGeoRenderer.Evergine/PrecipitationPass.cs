@@ -27,7 +27,7 @@ internal sealed partial class TerrainPass
     {
         AnimatingWeather = false;
         constants[18].Y = constants[18].Z = 0;
-        if (appliedClouds is not { WeatherStrength: > 0 } layer) return false;
+        if (weatherTexture == null || appliedClouds is not { WeatherStrength: > 0 } layer) return false;
         curtainOpacity = 0;
         if (hasRain)
         {

@@ -22,13 +22,19 @@ internal sealed partial class TerrainPass
         return glyphs[c] = (slot,glyph.Advance);
     }
 
-    // All four separating-edge tests in one vector. Touching edges are allowed.
+    // Compare only rectangles sharing a screen band. A label spanning several
+    // bands reserves each one, preserving exact edge tests and placement order.
     private bool ReserveLabel(float left,float top,float right,float bottom)
     {
+        const int bandHeight = 96;
+        int first = (int)top / bandHeight, last = (int)bottom / bandHeight;
+        while (occupiedBands.Count <= last) occupiedBands.Add([]);
         var test = new Vector4(left,top,-right,-bottom);
-        foreach (var box in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(occupied))
-            if (Vector4.LessThanAll(test,box)) return false;
-        occupied.Add(new(right,bottom,-left,-top));
+        for (int i=first;i<=last;i++)
+            foreach (var box in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(occupiedBands[i]))
+                if (Vector4.LessThanAll(test,box)) return false;
+        for (int i=first;i<=last;i++)
+            occupiedBands[i].Add(new(right,bottom,-left,-top));
         return true;
     }
 

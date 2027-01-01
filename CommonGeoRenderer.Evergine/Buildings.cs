@@ -209,28 +209,30 @@ internal sealed partial class TerrainPass
         ? buildings.Where(pair=>pair.Value.Batches!=null).Select(pair=>pair.Key).ToHashSet()
         : buildings.Keys.ToHashSet();
     internal int BuildingCount=>buildings.Count;
-    private ID3D11Buffer terrainIndices=null!;
     private ID3D11VertexShader? buildingVs;
     private ID3D11PixelShader buildingPs=null!;
-    internal void Append(SceneryMesh[] parts)=>SetBuildings(surface with{Scenery=parts},true);
-    private void SetBuildings(TerrainMesh mesh,bool append=false)
+    internal void Append(SceneryMesh[] parts)=>SetBuildings(parts,true);
+    private void SetBuildings(SceneryMesh[] parts,bool append=false)
     {
         InvalidateBackground();
-        var required=mesh.Scenery.Select(m=>m.Id).ToHashSet();
-        if(!append || mesh.Scenery.Any(m=>m.CastShadow))shadowDirty=true;
-        if(!append)foreach(var key in buildings.Keys.Where(k=>!required.Contains(k)).ToArray()){
-            buildings[key].Dispose();buildings.Remove(key);
+        if(!append || parts.Any(m=>m.CastShadow))shadowDirty=true;
+        if(!append && buildings.Count > 0){
+            var required=parts.Select(m=>m.Id).ToHashSet();
+            foreach(var key in buildings.Keys.Where(k=>!required.Contains(k)).ToArray()){
+                buildings[key].Dispose();buildings.Remove(key);
+            }
         }
-        if(required.Count==0)return;
+        if(parts.Length==0)return;
         if(buildingVs==null){
             buildingVs=Keep(device.CreateVertexShader(Compiler.Compile(BuildingShader,"VS","Buildings","vs_5_0").Span));
             buildingPs=Keep(device.CreatePixelShader(Compiler.Compile(BuildingShader,"PS","Buildings","ps_5_0").Span));
             dc.PSSetSampler(1,Keep(device.CreateSamplerState(SamplerDescription.LinearWrap)));
         }
-        var center=TileRenderer.Ecef(mesh.View.Camera,0);
-        var (sl,cl)=Math.SinCos(mesh.View.Longitude*Math.PI/180);
-        var (sp,cp)=Math.SinCos(mesh.View.Latitude*Math.PI/180);
-        foreach(var m in mesh.Scenery){
+        var center=TileRenderer.Ecef(surface.View.Camera,0);
+        var (left,top)=surface.View.Origin();
+        var (sl,cl)=Math.SinCos(surface.View.Longitude*Math.PI/180);
+        var (sp,cp)=Math.SinCos(surface.View.Latitude*Math.PI/180);
+        foreach(var m in parts){
             if(!buildings.TryGetValue(m.Id,out var b)){
                 b=new Resident{Groups=m.Groups};
                 try{
@@ -251,10 +253,10 @@ internal sealed partial class TerrainPass
                 dc.UpdateSubresource(new[]{Vector4.Zero},b.Origin);
                 continue;
             }
-            var (e,n)=TerrainExtent.Offset(mesh.View,new(m.Lon,m.Lat,mesh.View.Level));
-            int ix=GridIndex(e),iy=GridIndex(-n);
-            float ground=ix>=0&&iy>=0?mesh.Points[iy*mesh.Width+ix].W:0;
-            var p=TileRenderer.Ecef(new(m.Lon,m.Lat,mesh.View.Level),ground);
+            var (x0,y0)=new TerrainView(m.Lon,m.Lat,surface.View.Level).Origin();
+            int ix=GridIndex(x0-left),iy=GridIndex(y0-top);
+            float ground=ix>=0&&iy>=0?surface.Elevation(iy*surface.Width+ix):0;
+            var p=TileRenderer.Ecef(new(m.Lon,m.Lat,surface.View.Level),ground);
             double x=p.X-center.X,y=p.Y-center.Y,z=p.Z-center.Z,r=cl*x+sl*y;
             Vector4[] offset=[new((float)(cl*y-sl*x),(float)(cp*z-sp*r),(float)(cp*r+sp*z),ground)];
             b.Offset=offset[0];
@@ -293,6 +295,6 @@ internal sealed partial class TerrainPass
                 dc.DrawIndexed((uint)group.Count,(uint)group.First,0);
             }
         }
-        dc.IASetIndexBuffer(terrainIndices,Format.R32_UInt,0);
+        dc.IASetIndexBuffer(terrainIndices,Format.R16_UInt,0);
     }
 }

@@ -70,6 +70,7 @@ internal sealed partial class GeoAircraftAdapter
     private sealed class History(IReadOnlyList<RenderedTrackPoint> points, FlightStyle style,
         AircraftDisplayState state, Vector4 color, bool scheduled, double? vertical) : ITrail
     {
+        public long PositionVersion => (points as RenderedTrackSnapshot)?.Version ?? 0;
         public int Count => points.Count;
         public TrailPoint this[int index]
         {

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Text;
 using Win_AirMap.Models;
 
 namespace Win_AirMap.Services;
@@ -11,6 +12,8 @@ public sealed class TrajectoryPatternStore
     public const int MaxPatternCount = 10;
     private const string AppDataRoot = @"D:\_codex";
     private const double MatchScoreLimit = 3.5;
+    private static readonly byte[] CsvHeader = Encoding.UTF8.GetBytes(
+        "PatternId,Kind,TrajectoryCount,Second,PointCount,Lat,Lon,AltitudeFt,GroundSpeedKt,VRateFtMin,GroundRatio,UpdatedAt" + Environment.NewLine);
 
     private readonly object _gate = new();
     private readonly List<TrajectoryPattern> _patterns = [];
@@ -50,12 +53,15 @@ public sealed class TrajectoryPatternStore
             pattern.TrajectoryCount++;
             pattern.UpdatedAt = DateTime.Now;
 
+            // A capture contains up to 241 samples. Keep the first matching point
+            // for duplicate seconds, just as the original sequential lookup did.
+            var bySecond = new Dictionary<int, TrajectoryPatternPoint>(Math.Max(pattern.Points.Count, points.Count));
+            foreach (var existing in pattern.Points) bySecond.TryAdd(existing.Second, existing);
             foreach (var sample in points)
             {
-                var point = pattern.Points.FirstOrDefault(p => p.Second == sample.Second);
-                if (point is null)
+                if (!bySecond.TryGetValue(sample.Second, out var point))
                 {
-                    pattern.Points.Add(new TrajectoryPatternPoint
+                    point = new TrajectoryPatternPoint
                     {
                         Second = sample.Second,
                         Count = 1,
@@ -65,7 +71,9 @@ public sealed class TrajectoryPatternStore
                         GroundSpeedKt = sample.GroundSpeedKt,
                         VRateFtMin = sample.VRateFtMin,
                         GroundRatio = sample.IsGround ? 1.0 : 0.0
-                    });
+                    };
+                    bySecond.Add(point.Second, point);
+                    pattern.Points.Add(point);
                     continue;
                 }
 
@@ -346,21 +354,11 @@ public sealed class TrajectoryPatternStore
             }
 
             var tempPath = CsvPath + ".tmp";
-            using (var writer = new StreamWriter(tempPath, false))
+            using (var file = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.Read))
             {
-                writer.WriteLine("PatternId,Kind,TrajectoryCount,Second,PointCount,Lat,Lon,AltitudeFt,GroundSpeedKt,VRateFtMin,GroundRatio,UpdatedAt");
+                file.Write(CsvHeader);
                 foreach (var pattern in _patterns.OrderBy(p => p.Kind).ThenBy(p => p.Id, StringComparer.OrdinalIgnoreCase))
-                {
-                    var header = string.Create(CultureInfo.InvariantCulture, $"{pattern.Id},{pattern.Kind},{pattern.TrajectoryCount}");
-                    var updated = pattern.UpdatedAt.ToString("O", CultureInfo.InvariantCulture);
-                    foreach (var point in pattern.Points) // Already ordered in PrepareForLookup.
-                    {
-                        writer.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                            $"{header},{point.Second},{point.Count},{point.Lat:0.########},{point.Lon:0.########}," +
-                            $"{point.AltitudeFt:0.########},{point.GroundSpeedKt:0.########},{point.VRateFtMin:0.########}," +
-                            $"{point.GroundRatio:0.########},{updated}"));
-                    }
-                }
+                    file.Write(pattern.CsvRows());
             }
 
             File.Move(tempPath, CsvPath, true);
@@ -414,9 +412,11 @@ public sealed class TrajectoryPatternStore
         public List<TrajectoryPatternPoint> Points { get; } = [];
         public double MinLatitude { get; private set; }
         public double MaxLatitude { get; private set; }
+        private byte[]? _csvRows;
 
         public void PrepareForLookup()
         {
+            _csvRows = null;
             Points.Sort(static (a, b) => a.Second.CompareTo(b.Second));
             MinLatitude = double.PositiveInfinity;
             MaxLatitude = double.NegativeInfinity;
@@ -425,6 +425,27 @@ public sealed class TrajectoryPatternStore
                 MinLatitude = Math.Min(MinLatitude, point.Lat);
                 MaxLatitude = Math.Max(MaxLatitude, point.Lat);
             }
+        }
+
+        // Save still replaces the whole file atomically. Only the changed pattern
+        // needs another pass through the numeric formatter while holding the lock.
+        public byte[] CsvRows()
+        {
+            if (_csvRows is not null) return _csvRows;
+            using var buffer = new MemoryStream(Points.Count * 128);
+            using (var writer = new StreamWriter(buffer))
+            {
+                var header = string.Create(CultureInfo.InvariantCulture, $"{Id},{Kind},{TrajectoryCount}");
+                var updated = UpdatedAt.ToString("O", CultureInfo.InvariantCulture);
+                foreach (var point in Points)
+                {
+                    writer.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"{header},{point.Second},{point.Count},{point.Lat:0.########},{point.Lon:0.########}," +
+                        $"{point.AltitudeFt:0.########},{point.GroundSpeedKt:0.########},{point.VRateFtMin:0.########}," +
+                        $"{point.GroundRatio:0.########},{updated}"));
+                }
+            }
+            return _csvRows = buffer.ToArray();
         }
     }
 

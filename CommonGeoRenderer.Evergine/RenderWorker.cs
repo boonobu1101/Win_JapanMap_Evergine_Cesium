@@ -37,11 +37,10 @@ public sealed partial class TileRenderer
     public void QueueDraw(float yaw, float tilt, float distance, float scale, int east, int north, double seconds)
     {
         var version = sceneVersion;
-        var frame = CaptureFrame(yaw, tilt, distance, scale, false, east, north, seconds);
         lock (frameGate)
         {
             if (renderFailure is { } failure) throw new InvalidOperationException("Render worker failed", failure);
-            pendingFrame = frame;
+            pendingFrame = CaptureFrame(yaw, tilt, distance, scale, false, east, north, seconds);
             pendingVersion = version;
             if (renderWorker == null)
             {
@@ -65,6 +64,7 @@ public sealed partial class TileRenderer
                 while (!stoppingWorker && pendingFrame == null) Monitor.Wait(frameGate);
                 if (stoppingWorker) return;
                 frame = pendingFrame.GetValueOrDefault();
+                workerMotion = frame.Motion;
                 version = pendingVersion;
                 pendingFrame = null;
             }
@@ -80,6 +80,7 @@ public sealed partial class TileRenderer
                 lock (frameGate) { renderFailure = ex; pendingFrame = null; }
                 return;
             }
+            finally { lock (frameGate) workerMotion = null; }
         }
     }
 

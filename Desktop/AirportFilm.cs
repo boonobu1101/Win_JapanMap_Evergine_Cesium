@@ -335,9 +335,9 @@ internal sealed partial class GeoPane
         double height=Math.Clamp(alt*renderer.Style.AltitudeScale,20,400000);
         double center=airport.ElevationMeters*scale;
         bool onGround=sample?.Ground ?? plane.IsGround;
-        if (groundPoints!=null && groundPoints.TryGetTarget(out var points))
+        if (renderer.Ground is {} points)
         {
-            center=points[MiddlePoint].W*scale;
+            center=points.Elevation(MiddlePoint)*scale;
             double? runway=sample?.RunwayMetres ?? plane.RunwaySurfaceAltitudeFt*GeoMath.FeetToMeters;
             if (onGround || alt-runway<45)
             {

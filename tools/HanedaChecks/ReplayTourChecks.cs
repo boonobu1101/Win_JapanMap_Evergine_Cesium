@@ -87,6 +87,7 @@ internal static partial class Program
             var planner = new AirportTourPlanner(random);
             var adapter = new GeoAircraftAdapter();
             using var window = new HwndSource(new HwndSourceParameters("TourReplay",640,360){ WindowStyle=0 });
+            var filter = new JapanFlightVisibility.FrameFilter();
             using var renderer = new TileRenderer();
             renderer.Initialize(window.Handle,640,360);
             renderer.Aspect = 640f/360;
@@ -134,7 +135,9 @@ internal static partial class Program
                     aircraft+=traffic.Count;
                     if(now<next) continue;
                     renderer.SolarTime=new DateTimeOffset(now);
-                    var visible=JapanFlightVisibility.FilterVisibleAircraft(traffic,true);
+                    var visible=filter.Filter(traffic,true,0);
+                    Check(visible.SequenceEqual(JapanFlightVisibility.FilterVisibleAircraft(traffic,true)),
+                        "Visible traffic changed during playback");
                     var poses=adapter.ConvertFrame(visible,true,renderer.Style);
                     if(poses.Length==0) continue;
                     renderer.UpdateAircraft(poses);

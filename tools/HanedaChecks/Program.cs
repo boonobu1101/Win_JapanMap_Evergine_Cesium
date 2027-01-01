@@ -65,6 +65,7 @@ internal static partial class Program
             TestCloudHorizon();
             TestCitySkyline(folder.FullName);
             TestLayers();
+            TestTerrainTiles();
             TestPreloadAsync().GetAwaiter().GetResult();
             TestAircraft();
             TestLabelLayout();

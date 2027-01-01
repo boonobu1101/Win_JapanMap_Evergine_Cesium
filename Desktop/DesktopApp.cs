@@ -68,6 +68,7 @@ internal sealed partial class GeoPreview
     private readonly string tourPath=Path.Combine(DesktopApp.Root,"airport-tour.json");
     private readonly Fr24RelayHost relay=new();
     private readonly AirportTourPlanner planner=new();
+    private readonly JapanFlightVisibility.FrameFilter visibility=new();
     private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(1)};
     private readonly TextBlock info=new(){VerticalAlignment=VerticalAlignment.Center};
     private MainViewModel vm=null!;
@@ -202,7 +203,7 @@ internal sealed partial class GeoPreview
                 incoming=null;
                 int rev=generation;
                 var foreign=options.ShowFlightsUnrelatedToJapanEnableBit;
-                var result=await Task.Run(()=>JapanFlightVisibility.FilterVisibleAircraft(input,foreign));
+                var result=await Task.Run(()=>visibility.Filter(input,foreign,rev));
                 if(rev!=generation || stopping)continue;
                 latest=result;
                 RefreshScene();

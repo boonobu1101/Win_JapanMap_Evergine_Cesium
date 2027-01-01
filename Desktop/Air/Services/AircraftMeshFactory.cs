@@ -13,7 +13,7 @@ public enum AircraftMeshLevel
 
 public static class AircraftMeshFactory
 {
-    private static readonly ConcurrentDictionary<string, AircraftVisualProfile> ProfileCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<AirlineType, AircraftVisualProfile> ProfileCache = new();
     private static readonly ConcurrentDictionary<string, string> ModelUriCache = new(StringComparer.OrdinalIgnoreCase);
 
     public static string GetModelKey(AirlineType airlineType, bool isGround)
@@ -23,8 +23,7 @@ public static class AircraftMeshFactory
 
     public static AircraftVisualProfile GetProfile(AirlineType airlineType, bool isGround)
     {
-        var key = GetModelKey(airlineType, isGround);
-        return ProfileCache.GetOrAdd(key, _ => AircraftVisualProfileFactory.Create(isGround ? AirlineType.Ground : airlineType));
+        return ProfileCache.GetOrAdd(isGround ? AirlineType.Ground : airlineType, AircraftVisualProfileFactory.Create);
     }
 
     public static string GetCesiumGltfDataUri(AirlineType airlineType, bool isGround)

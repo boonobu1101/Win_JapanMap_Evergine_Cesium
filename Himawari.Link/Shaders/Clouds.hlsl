@@ -128,6 +128,12 @@ float4 PS(Vertex v) : SV_Target {
         // and satellite offsets from Earth-centred positions.
         precise float3 pointOnRay = p + dir * (t*span);
         float h = length(pointOnRay) - R;
+        float dh = max(1, dr * abs(dot(pointOnRay, dir)) / R);
+#ifdef JAPAN_DISTANT_CLOUDS
+        // Skip only intervals entirely above both filtered cloud fields.
+        // Do not change the ray span, sample spacing or boundary overlap.
+        if (h - dh*.5 >= distantInfo.z) continue;
+#endif
         float2 uv = lerp(a,c,t) + bend * (t*(1-t)) + parallax * max(0,h);
         float margin = .5 - max(abs(uv.x-.5), abs(uv.y-.5));
         float localWeight = 1;
@@ -143,7 +149,6 @@ float4 PS(Vertex v) : SV_Target {
 #endif
         if (margin <= 0) continue;
         float4 sample = cloudAt(uv,mips,localWeight);
-        float dh = max(1, dr * abs(dot(pointOnRay, dir)) / R);
         float top = sample.r * 20000;
         float bottom = max(0, top - max(420, sample.g * 12000));
         float high = min(h + dh*.5, top), low = max(h - dh*.5, bottom);

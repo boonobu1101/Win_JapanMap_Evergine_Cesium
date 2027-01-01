@@ -1,4 +1,5 @@
 using System.Numerics;
+using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.D3DCompiler;
 using Vortice.DXGI;
@@ -21,7 +22,7 @@ internal sealed partial class TerrainPass
             float4 a=items[baseId], b=items[baseId+1], c=items[baseId+2], d=items[baseId+3], e=items[baseId+4];
             float t = saturate(settings.w * b.w);
             c.a = MotionOpacity(c.a,t);
-            float2 corner = float2(id==1 || id==4 || id==5, id==2 || id==3 || id==5);
+            float2 corner = float2(id & 1, id >> 1);
             float3 point3 = lerp(a.xyz,b.xyz,t);
             float4 p = ProjectOrbit(point3);
             float2 pixel = float2(2,-2)/float2(effects.w,abs(settings.z));
@@ -61,7 +62,9 @@ internal sealed partial class TerrainPass
                 }
                 p.xy += (corner-.5)*diameter*pixel*p.w;
                 p.z -= options.z*p.w*.00004;
-                if (a.w >= 4 && ((uint)effects.z & (uint)(a.w-4))==0) c.a=0;
+                // An unlit strobe contributes no colour or depth. Cull its
+                // entire quad before rasterization, including vehicle beacons.
+                if (a.w >= 4 && ((uint)effects.z & (uint)(a.w-4))==0) p=float4(0,0,-1,1);
             }
             o.pos=p;
             o.color=c;
@@ -119,7 +122,7 @@ internal sealed partial class TerrainPass
     // needs a CPU copy. The full atlas stays on the GPU.
     private byte[]? glyphRow;
     private int firstNewGlyph = -1;
-    private readonly List<Vector4> occupied = [];
+    private readonly List<List<Vector4>> occupiedBands = [];
     private readonly Dictionary<string,int> previousSlots = new();
     // Keep place and aircraft identities separate without allocating prefixed keys.
     private readonly Dictionary<string,int> previousPlaceSlots = new();
@@ -134,7 +137,7 @@ internal sealed partial class TerrainPass
         lamps.Data.Clear();
         beams.Data.Clear();
         tracks.Data.Clear();
-        occupied.Clear();
+        foreach (var band in occupiedBands) band.Clear();
         if (previousSlots.Count + previousPlaceSlots.Count > 4096)
         {
             previousSlots.Clear();
@@ -213,11 +216,13 @@ internal sealed partial class TerrainPass
         dc.VSSetShader(overlayVs!);
         dc.PSSetShader(overlayPs);
         if(list==text && cityTexture!=null)dc.PSSetShaderResource(41,cityTexture);
+        dc.IASetPrimitiveTopology(PrimitiveTopology.TriangleStrip);
         for (int i=0; i*512<count; i++)
         {
             dc.VSSetConstantBuffer(3,list.Pages[i]);
-            dc.DrawInstanced(6,(uint)Math.Min(512,count-i*512),0,0);
+            dc.DrawInstanced(4,(uint)Math.Min(512,count-i*512),0,0);
         }
+        dc.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
         dc.OMSetBlendState(null!);
         dc.OMSetDepthStencilState(null!,0);
     }
