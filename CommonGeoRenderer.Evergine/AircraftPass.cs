@@ -433,6 +433,31 @@ internal sealed partial class TerrainPass
         return Vector3.Lerp(start,end,t);
     }
 
+    // Keep the visibility radius tied to the subject, not the moving eye or
+    // terrain LOD. Use real metres even when the displayed altitude is exaggerated.
+    internal readonly struct OrbitTraffic
+    {
+        private readonly double latitude, longitude, height, metresPerDegree;
+        internal OrbitTraffic(in AircraftPose subject)
+        {
+            latitude = subject.Latitude;
+            longitude = subject.Longitude;
+            height = subject.HeightMetres;
+            metresPerDegree = 111320 * Math.Cos(latitude * Math.PI / 180);
+        }
+
+        internal float Opacity(in AircraftPose plane)
+        {
+            double north = (plane.Latitude - latitude) * 111320;
+            double east = (plane.Longitude - longitude) * metresPerDegree;
+            double up = plane.HeightMetres - height;
+            double squared = north*north + east*east + up*up;
+            if (squared >= 10000d * 10000) return 0;
+            if (squared <= 5000d * 5000) return 1;
+            return 1 - FlightLighting.Smooth((Math.Sqrt(squared) - 5000) / 5000);
+        }
+    }
+
     private void BuildBatches(Matrix4x4 matrix, float scale, bool cacheUnversioned)
     {
         MovingInstances = 0;
@@ -539,12 +564,20 @@ internal sealed partial class TerrainPass
         }
 
         // Allocate the tracked label first, regardless of the input order.
+        OrbitTraffic? traffic = null;
         if (largeOrbitTargetKey != null && Motion.TryGetSegment(largeOrbitTargetKey,out var subject))
-            AddSegment(subject);
+        {
+            traffic = new OrbitTraffic(subject.End);
+            AddSegment(subject, 1);
+        }
         foreach (var path in Motion.Segments)
-            if (largeOrbitTargetKey == null || path.End.Key != largeOrbitTargetKey) AddSegment(path);
+        {
+            if (largeOrbitTargetKey != null && path.End.Key == largeOrbitTargetKey) continue;
+            float visibility = traffic?.Opacity(path.End) ?? 1;
+            if (visibility > 0) AddSegment(path, visibility);
+        }
 
-        void AddSegment(in AircraftSegment path)
+        void AddSegment(in AircraftSegment path, float visibility)
         {
             var a = path.Start;
             var b = path.End;
@@ -566,7 +599,7 @@ internal sealed partial class TerrainPass
             }
             if (Outside(clipA, clipB)) return;
             var cameraEye=new Vector3(constants[9].X,constants[9].Y,constants[9].Z);
-            float opacity=Style.Haze.Transmission(new Vector3(end.X,end.Y,end.Z) - cameraEye);
+            float opacity=visibility*Style.Haze.Transmission(new Vector3(end.X,end.Y,end.Z) - cameraEye);
             // Keep distance fading for trails, altitude lines, lights and shadows.
             bool tracked = largeOrbitTargetKey != null && b.Key == largeOrbitTargetKey;
             if(opacity<=0 && !tracked)return;

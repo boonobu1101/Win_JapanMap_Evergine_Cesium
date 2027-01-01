@@ -190,6 +190,7 @@ internal static partial class Program
         renderer.SolarTime=previousTime;
         Console.WriteLine("PASS DX11 solar follow target framing");
         TestCinematicFrames(renderer);
+        TestOrbitTraffic(renderer,plane);
         var masks=new HashSet<uint>();
         foreach(double t in new[]{0d,30,60,90,120,150,180})
         {
@@ -348,6 +349,39 @@ internal static partial class Program
         renderer.Style=original;
         renderer.UpdateAircraft([]);
         Console.WriteLine("PASS DX11 large orbit aircraft centred at seven camera positions");
+    }
+
+    private static void TestOrbitTraffic(CommonGeoRenderer.Native.TileRenderer renderer, CommonGeoRenderer.AircraftPose plane)
+    {
+        var traffic=new CommonGeoRenderer.Native.TerrainPass.OrbitTraffic(plane);
+        CommonGeoRenderer.AircraftPose Other(double metres) => plane with {
+            Key="other", Latitude=plane.Latitude+metres/111320 };
+        Check(traffic.Opacity(Other(4900))==1 && Math.Abs(traffic.Opacity(Other(7500))-.5)<.001 &&
+            traffic.Opacity(Other(10100))==0 && traffic.Opacity(plane with {HeightMetres=plane.HeightMetres+10500})==0,
+            "Orbit traffic distance and altitude");
+        float previous=1;
+        for(int metres=0;metres<=11000;metres+=25)
+        {
+            float opacity=traffic.Opacity(Other(metres));
+            Check(opacity<=previous && previous-opacity<.008,"Gradual orbit traffic fade");
+            previous=opacity;
+        }
+        var far=Other(12000) with { Key="far" };
+        renderer.UpdateAircraft([plane,far]);
+        renderer.Draw(0,1.3f,100000,1,true);
+        Check(renderer.AircraftInstances==1,"Hide distant traffic on first aerial frame");
+        renderer.LargeOrbitTargetKey=null;
+        renderer.Draw(0,1.3f,100000,1,true);
+        Check(renderer.AircraftInstances==2,"Restore distant traffic outside tracking");
+        renderer.LargeOrbitTargetKey=plane.Key;
+        renderer.UpdateAircraft([plane,Other(3500),far]);
+        foreach (var (tilt,distance) in new[]{(1.3f,100000f),(.3f,12000f),(.05f,500f)})
+        {
+            renderer.Draw(0,tilt,distance,1,true);
+            Check(renderer.AircraftInstances==2,$"Orbit approach traffic {distance}: {renderer.AircraftInstances}");
+        }
+        renderer.UpdateAircraft([plane]);
+        Console.WriteLine("PASS orbit traffic: nearby preserved, 5-10 km fade, distant absent from aerial through side view");
     }
 
     private static void TestOrbitCameraHeading()
