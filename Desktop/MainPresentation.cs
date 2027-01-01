@@ -76,6 +76,7 @@ internal sealed partial class GeoPreview
         StopOtherViews();
     }
     private void StopOtherViews(){
+        tourHistory.Reset();
         playingViews=tour.EnableBit=wide.Orbit=false;planned=null;StopPlaneOrbit();resumeAirportTour=false;preloadCycle=-1;tourTransition?.Cancel();wide.CancelPreload();
     }
     private double legStart,legSeconds;
@@ -237,6 +238,7 @@ internal sealed partial class GeoPreview
             if(selected!=1){PlayViews(Math.Max(0,selected-bookmarkStart),false);return;}
             playingViews=false;
             tour.EnableBit=true;
+            tourHistory.Reset();
             planned=null;cycle=0;preloadCycle=-1;
             nextTour=DateTime.MinValue;
             wide.Orbit=false;

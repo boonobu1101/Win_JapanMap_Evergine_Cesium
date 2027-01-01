@@ -70,6 +70,22 @@ internal static partial class Program
             }
         }
         var panel=Page("視点・空港巡回");
+        var master=panel.Children.OfType<CheckBox>().Single(c=>
+            c.GetBindingExpression(CheckBox.IsCheckedProperty)?.ParentBinding.Path.Path==nameof(tour.TourBalanceEnableBit));
+        var balance=panel.Children.OfType<StackPanel>().Single(p=>
+            p.GetBindingExpression(StackPanel.IsEnabledProperty)?.ParentBinding.Path.Path==nameof(tour.TourBalanceEnableBit));
+        var limits=balance.Children.OfType<StackPanel>().Single().Children.OfType<ComboBox>().ToArray();
+        master.SetCurrentValue(CheckBox.IsCheckedProperty,false);
+        Check(!tour.TourBalanceEnableBit && !balance.IsEnabled,"Disable tour balance controls");
+        master.SetCurrentValue(CheckBox.IsCheckedProperty,true);
+        limits[0].SetCurrentValue(ComboBox.SelectedItemProperty,3);
+        limits[1].SetCurrentValue(ComboBox.SelectedItemProperty,5);
+        Check(balance.IsEnabled && tour.MaxConsecutiveAirports==3 && tour.MaxConsecutiveAircraft==5,"Independent tour limits UI");
+        foreach (var option in balance.Children.OfType<CheckBox>()) option.SetCurrentValue(CheckBox.IsCheckedProperty,false);
+        Check(!tour.AvoidRepeatedCameraEnableBit && !tour.CorrectTourRatioEnableBit,"Tour balance options UI");
+        tour.AvoidRepeatedCameraEnableBit=tour.CorrectTourRatioEnableBit=true;
+        tour.MaxConsecutiveAirports=tour.MaxConsecutiveAircraft=2;
+        Console.WriteLine("PASS tour balance UI bindings");
         var entrance=Rows(panel).ToArray();
         var airport=Rows(Page("空港演出")).ToArray();
         var flight=Rows(Page("飛行機 Orbit")).ToArray();
@@ -88,6 +104,10 @@ internal static partial class Program
             Check(picker.IsEnabled,"Enabled camera weight "+name);
             picker.SetCurrentValue(ComboBox.SelectedItemProperty,weight);
         }
+        static double Share(StackPanel row) => double.Parse(row.Children.OfType<TextBlock>()
+            .Single(t=>t.Tag as string=="CameraShare").Text.TrimEnd('％'));
+        Check(airport.Length==25 && airport.All(row=>Share(row)>=0) && flight.All(row=>Share(row)>=0),
+            "Camera percentage labels");
         Set(entrance,tour.AirportGroup,3);
         Set(entrance,tour.AircraftGroup,7);
         var previous=window.Tabs.SelectedItem;
@@ -116,6 +136,24 @@ internal static partial class Program
             Check(flight.All(row=>row.Children.OfType<CheckBox>().Single().IsChecked==enabled) &&
                 tour.NormalOrbit.Weight==3 && tour.AircraftGroup.Weight==7,"Flight bulk selection preserves weights");
         }
+        var periods=Page("飛行機 Orbit").Children.OfType<StackPanel>()
+            .SelectMany(p=>p.Children.OfType<RadioButton>()).ToArray();
+        Check(periods.Length==3 && Share(flight[3])==0 && Share(flight[4])==0,"Normal aircraft share");
+        periods[1].IsChecked=true;
+        Check(Share(flight[3])>0 && Share(flight[4])==0,"Dawn only");
+        periods[2].IsChecked=true;
+        Check(Share(flight[3])==0 && Share(flight[4])>0,"Dusk only");
+        periods[0].IsChecked=true;
+        foreach(var row in flight.Skip(2)) row.Children.OfType<CheckBox>().Single().SetCurrentValue(CheckBox.IsCheckedProperty,false);
+        Check(Share(flight[0])==70 && Share(flight[1])==30 && Share(flight[2])==0,"Live checkbox shares");
+        Set(flight,tour.NormalOrbit,7);
+        Check(Share(flight[0])==50 && Share(flight[1])==50,"Live picker shares");
+        Set(flight,tour.NormalOrbit,3);
+        foreach(var row in flight.Skip(2)) row.Children.OfType<CheckBox>().Single().SetCurrentValue(CheckBox.IsCheckedProperty,true);
+        Check(Share(airport[0])==100 && Share(airport[1])==0,"Direct only when approach disabled");
+        tour.AirportCinematicStayEnableBit=false;
+        Check(Share(airport[12])==33.33 && Share(airport[13])==66.67 && Share(airport[14])==0,"Stay pool");
+        tour.AirportCinematicStayEnableBit=true;
         var planner = new AirportTourPlanner(new Random(82));
         var airports = AirportTourPlanner.Airports.Where(a=>a.Code is "RJTT" or "RJAA").ToArray();
         static int View(AirportTourShot shot) => shot.IsMajorAirportOverview ? 0 :
@@ -127,6 +165,9 @@ internal static partial class Program
         Check(approach.IsChecked==false && !tour.AirportApproachEnableBit,"Airport approach defaults off");
         approach.SetCurrentValue(CheckBox.IsCheckedProperty,true);
         Check(tour.AirportApproachEnableBit,"Airport approach control binding");
+        Check(Share(airport[0])==25 && Share(airport[1])==25 && Share(airport[2])==50 &&
+            Share(airport[3])==11.11,"Approach and nested camera percentages");
+        Console.WriteLine("PASS live camera share updates and time windows");
         TestAirportApproaches(tour);
         Set(airport,tour,2,nameof(tour.MajorAirportStandardViewWeight));
         Set(airport,tour,7,nameof(tour.MajorAirportZoomWeight));

@@ -11,13 +11,14 @@ internal readonly record struct TourSelection(AirportTourCameraMode Mode, LargeA
     private static int Tickets(AirportFilmOption option) => option.EnableBit ? option.Weight : 0;
 
     internal static TourSelection? Draw(AirportTourSettings settings, Random random, bool airportAvailable,
-        bool localAvailable, RenderedAircraft? large, SolarFollow? sun)
+        bool localAvailable, RenderedAircraft? large, SolarFollow? sun, TourHistory? history = null)
     {
         int airport = airportAvailable ? Tickets(settings.AirportGroup) : 0;
         int aircraft = Tickets(settings.AircraftGroup);
         int local = localAvailable && settings.AircraftOrbitEnableBit ? settings.AircraftOrbitWeight : 0;
         int normal = 0, fixedFollow = 0, solar = 0;
         Span<int> shots = stackalloc int[Kinds.Length];
+        shots.Clear();
         int total = local;
         if (aircraft > 0 && large != null)
         {
@@ -30,7 +31,25 @@ internal readonly record struct TourSelection(AirportTourCameraMode Mode, LargeA
         }
         if (total == 0) aircraft = 0;
         if (airport + aircraft == 0) return null;
-        if (random.Next(airport + aircraft) < airport) return new(AirportTourCameraMode.Airport);
+        if (!settings.TourBalanceEnableBit) history = null;
+        if (history?.PickAirport(settings, random, airport, aircraft) ?? (random.Next(airport + aircraft) < airport))
+            return new(AirportTourCameraMode.Airport);
+
+        if (settings.AvoidRepeatedCameraEnableBit && history?.LastSelection is {} last)
+        {
+            if (last.Mode == AirportTourCameraMode.AircraftOrbit)
+                TourHistory.ExcludeRepeat(ref total, ref local);
+            else if (last.Mode == AirportTourCameraMode.LargeAircraftOrbit)
+            {
+                if (last.Follow is not {} path) TourHistory.ExcludeRepeat(ref total, ref normal);
+                else if (path.Shot is {} shot) TourHistory.ExcludeRepeat(ref total, ref shots[(int)shot.Kind]);
+                else if (path.Sun is {} previous)
+                {
+                    if (previous.Rising == sun?.Rising) TourHistory.ExcludeRepeat(ref total, ref solar);
+                }
+                else TourHistory.ExcludeRepeat(ref total, ref fixedFollow);
+            }
+        }
 
         int ticket = random.Next(total);
         if ((ticket -= local) < 0) return new(AirportTourCameraMode.AircraftOrbit);

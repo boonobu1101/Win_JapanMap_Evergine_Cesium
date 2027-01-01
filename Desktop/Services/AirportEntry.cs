@@ -13,6 +13,13 @@ internal sealed class AirportEntry
     internal TerrainView StartView => MapFor(Shot.Airport, Sample(0));
     private readonly AirportFilmPath? path;
 
+    // Decide once at tour selection so preload, retries and the first frame agree.
+    // A null entry leaves the usual weather-dependent approach draw pending.
+    internal static AirportEntry? RegionalDirect(AirportTourShot shot, AirportTourSettings settings, Random random) =>
+        shot.AircraftCount <= 3 && !AirportTourPlanner.MajorAirportCodes.Contains(shot.Airport.Code)
+            ? new(shot, AirportFilmMode.Direct, default, settings, random)
+            : null;
+
     internal AirportEntry(AirportTourShot shot, AirportFilmMode mode, AirportFilmEnvironment environment,
         AirportTourSettings settings, Random random)
     {

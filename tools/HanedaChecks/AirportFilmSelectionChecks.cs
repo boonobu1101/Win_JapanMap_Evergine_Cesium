@@ -60,6 +60,21 @@ internal static partial class Program
         Check(AirportFilmSelection.Approach(cfg,sky,random)==Direct &&
             AirportFilmSelection.Stay(cfg,sky,random,true,true).Film==null,"Disabled airport films");
         var shot = new AirportTourPlanner(random).PlanManualShot(AirportTourPlanner.Airports.First(),cfg);
+        cfg.AirportApproachEnableBit=true;
+        cfg.Film(Direct).EnableBit=false;
+        foreach (var airport in AirportTourPlanner.Airports)
+        foreach (int count in new[]{0,1,2,3,4})
+        {
+            var visit=shot with { Airport=airport, AircraftCount=count };
+            var close=AirportEntry.RegionalDirect(visit,cfg,random);
+            if (AirportTourPlanner.MajorAirportCodes.Contains(airport.Code) || count>3)
+                Check(close==null,"Preserve major and busy airport approach");
+            else
+                Check(close is { Mode: Direct, Seconds: 0 } && close.Sample(0)==close.Sample(1) &&
+                    Math.Abs(close.StartView.Distance-close.Framing.Destination.Distance)<.001,
+                    "Regional airport direct preload and first frame");
+        }
+        Console.WriteLine("PASS regional direct airport entry 0-3 aircraft, normal at 4 or major airport");
         foreach (var mode in Enum.GetValues<AirportFilmMode>().Where(m=>m<=Bank))
         {
             var entry=new AirportEntry(shot,mode,sky,cfg,random);

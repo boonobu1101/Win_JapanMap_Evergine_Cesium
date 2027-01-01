@@ -298,20 +298,23 @@ public partial class SettingsWindow : Window
         Page("航空機表示");
         Heading("巡回の撮影対象");
         Field(tour,"EnableBit","自動巡回を有効にする（次回起動時も適用）");
-        StackPanel WeightedCamera(string enabled, string weight, string label, object? source = null, Panel? destination = null)
+        var shares = new CameraShares(tour);
+        StackPanel WeightedCamera(string enabled, string weight, string label, object? source = null, Panel? destination = null, AirportFilmMode? film = null)
         {
             source ??= tour;
             var row = new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(0,4,0,4) };
-            var check = new CheckBox { Content=label, Width=destination == null ? 268 : 215, VerticalAlignment=VerticalAlignment.Center };
+            var check = new CheckBox { Content=label, Width=destination == null ? 268 : 180, VerticalAlignment=VerticalAlignment.Center };
             check.SetBinding(CheckBox.IsCheckedProperty, new Binding(enabled) { Source=source, Mode=BindingMode.TwoWay });
             row.Children.Add(check);
             row.Children.Add(new TextBlock { Text="重み", Style=(Style)FindResource("SettingLabel"),
-                Width=48, VerticalAlignment=VerticalAlignment.Center });
-            var picker = new ComboBox { Width=100, Style=(Style)FindResource("ReadabilityCombo"),
+                Width=destination == null ? 48 : 36, VerticalAlignment=VerticalAlignment.Center });
+            var picker = new ComboBox { Width=destination == null ? 100 : 78, Style=(Style)FindResource("ReadabilityCombo"),
                 ItemsSource=Enumerable.Range(1,AirportTourSettings.MaximumWeight), MaxDropDownHeight=285 };
             picker.SetBinding(IsEnabledProperty, new Binding(enabled) { Source=source });
             picker.SetBinding(ComboBox.SelectedItemProperty, new Binding(weight) { Source=source, Mode=BindingMode.TwoWay });
             row.Children.Add(picker);
+            if (source != tour.AirportGroup && source != tour.AircraftGroup)
+                shares.Add(row,check,picker,weight,source,film,destination!=null);
             (destination ?? panel).Children.Add(row);
             return row;
         }
@@ -343,7 +346,7 @@ public partial class SettingsWindow : Window
             int aircraft=tour.AircraftGroup.EnableBit ? tour.AircraftGroup.Weight : 0;
             int total=airport+aircraft;
             ratio.Text=total==0 ? "撮影対象を選んでください。" :
-                $"両方を撮影できるときの選択率（回数）　空港 {100d*airport/total:0.#}％　飛行機 {100d*aircraft/total:0.#}％";
+                $"撮影回数の目標比率　空港 {100d*airport/total:0.#}％　飛行機 {100d*aircraft/total:0.#}％";
         }
         ShowRatio(null,null);
         tour.AirportGroup.PropertyChanged+=ShowRatio;
@@ -353,6 +356,32 @@ public partial class SettingsWindow : Window
             tour.AircraftGroup.PropertyChanged-=ShowRatio;
         };
         Note("重みは選ばれる回数の比率です。撮影時間により配信時間の割合は変わります。撮影できないグループは抽選から除きます。");
+        Heading("連続撮影の制限と比率補正");
+        Field(tour,nameof(tour.TourBalanceEnableBit),"連続撮影の制限と比率補正を有効にする（オフで従来の抽選）");
+        var balance = new StackPanel { Margin=new Thickness(20,2,0,0) };
+        balance.SetBinding(IsEnabledProperty,new Binding(nameof(tour.TourBalanceEnableBit)) { Source=tour });
+        panel.Children.Add(balance);
+        var limits = new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(0,4,0,4) };
+        balance.Children.Add(limits);
+        void Limit(string title,string key)
+        {
+            limits.Children.Add(new TextBlock { Text=title, Style=(Style)FindResource("SettingLabel"), VerticalAlignment=VerticalAlignment.Center });
+            var picker = new ComboBox { Width=88, Style=(Style)FindResource("ReadabilityCombo"),
+                ItemsSource=Enumerable.Range(1,AirportTourSettings.MaximumConsecutiveCount), MaxDropDownHeight=285, Margin=new Thickness(8,0,24,0) };
+            picker.SetBinding(ComboBox.SelectedItemProperty,new Binding(key) { Source=tour, Mode=BindingMode.TwoWay });
+            limits.Children.Add(picker);
+        }
+        Limit("空港の最大連続回数",nameof(tour.MaxConsecutiveAirports));
+        Limit("飛行機の最大連続回数",nameof(tour.MaxConsecutiveAircraft));
+        void BalanceOption(string key,string title)
+        {
+            var check = new CheckBox { Content=title, Margin=new Thickness(0,4,0,4) };
+            check.SetBinding(CheckBox.IsCheckedProperty,new Binding(key) { Source=tour, Mode=BindingMode.TwoWay });
+            balance.Children.Add(check);
+        }
+        BalanceOption(nameof(tour.AvoidRepeatedCameraEnableBit),"同じ撮影モードの連続を禁止する（空港への接近・到着後・飛行機）");
+        BalanceOption(nameof(tour.CorrectTourRatioEnableBit),"空港と飛行機の撮影回数が目標比率に近づくように抽選を補正する");
+        Note("最大連続回数を優先します。どちらも1回なら交互に撮影します。ほかに撮影できる候補がない場合は連続を許可します。");
         Heading("巡回の切り替え");
         Field(tour,"FadeSeconds","フェードアウト／イン（秒）");
         Field(tour,"PreloadEnableBit","次の撮影地点の地図を先読み");
@@ -393,7 +422,7 @@ public partial class SettingsWindow : Window
         void FilmRow(AirportFilmMode mode, string label)
         {
             var option = tour.Film(mode);
-            var row = WeightedCamera(nameof(option.EnableBit), nameof(option.Weight), label, option);
+            var row = WeightedCamera(nameof(option.EnableBit), nameof(option.Weight), label, option, film:mode);
             var test = new Button { Content="テスト", Tag=mode, ToolTip=label + "をテスト", Margin=new Thickness(18,0,0,0) };
             test.Click += (_,_) =>
             {
@@ -404,12 +433,13 @@ public partial class SettingsWindow : Window
             row.Children.Add(test);
         }
         Heading("空港への接近");
+        Note("自動巡回で地方空港の対象機が3機以下のときは、接近演出を省き、到着位置から撮影を開始します。");
         Field(tour, nameof(tour.AirportApproachEnableBit), "接近を有効にする（オフで空港を直接表示）");
-        Note("初期の重みは直接表示 1、上空から接近 1、演出付きの接近 2 です。すべて選べる場合は順に25％、25％、50％です。");
+        Note("重みの右は各抽選枠内の基準選択率です。天候・時間帯による優先や、対象がないカメラの除外で実際の割合は変わります。");
         FilmRow(AirportFilmMode.Direct, "直接表示");
         FilmRow(AirportFilmMode.Overhead, "上空から接近");
         WeightedCamera(nameof(tour.AirportCinematicApproachEnableBit), nameof(tour.AirportFilmApproachWeight), "演出付きの接近（9種類の抽選枠）");
-        Note("演出付きの接近が選ばれたら、以下のうち条件に合う演出を重みに応じて抽選します。");
+        Note("以下の9種類は「演出付きの接近」が選ばれた場合の内訳です。");
         FilmRow(AirportFilmMode.Horizontal, "水平アプローチ");
         FilmRow(AirportFilmMode.Landing, "滑走路着陸アプローチ");
         FilmRow(AirportFilmMode.Slide, "横方向スライド");
@@ -483,6 +513,7 @@ public partial class SettingsWindow : Window
         panel.Children.Add(OrbitModeStatus);
         Heading("飛行機のカメラの重み");
         Note("「視点・空港巡回」で飛行機が選ばれたとき、有効で撮影できるカメラを重みに応じて選びます。離着陸機 Orbit 以外は飛行中の大型機が対象です。朝日・夕日追尾は日の出・日没の前後30分が対象です。");
+        panel.Children.Add(shares.PeriodPicker());
         var bulk=new StackPanel { Orientation=Orientation.Horizontal };
         foreach (bool enabled in new[]{true,false})
         {
@@ -629,6 +660,9 @@ public partial class SettingsWindow : Window
         tests.Children.Add(PreviewButton("夕日テスト",new(AircraftPreviewMode.Sunset)));
         panel.Children.Add(tests);
         Page("飛行機 Orbit");
+        shares.Refresh();
+        tour.PropertyChanged+=shares.TourChanged;
+        Closed+=(_,_)=>tour.PropertyChanged-=shares.TourChanged;
         Tabs.SelectedIndex=0;
     }
 }

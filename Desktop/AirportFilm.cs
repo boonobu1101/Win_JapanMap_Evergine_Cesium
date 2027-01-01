@@ -46,7 +46,7 @@ internal sealed partial class GeoPreview
     {
         var sky = Conditions(shot.Airport);
         var entry = test.HasValue ? (test <= Bank ? test.Value : Direct) :
-            fixedTour.EnableBit ? Direct : AirportFilmSelection.Approach(tour, sky, Random.Shared);
+            fixedTour.EnableBit ? Direct : AirportFilmSelection.Approach(tour, sky, Random.Shared, tour.EnableBit ? tourHistory : null);
         return new(shot, entry, sky, tour, Random.Shared);
     }
 
@@ -74,7 +74,7 @@ internal sealed partial class GeoPreview
         if (waitingForAircraft) nextTour=DateTime.Now;
         else if (entry.Mode != Direct || test.HasValue)
             arrival = new(entry, stop.Camera, test);
-        else BeginAirportStay(shot,stop.Camera,null);
+        else BeginAirportStay(shot,stop.Camera,null,entry.Mode);
         TickLabels();
     }
 
@@ -105,14 +105,14 @@ internal sealed partial class GeoPreview
         if (progress<1) return;
         arrival=null;
         wide.EndAirportFilm();
-        BeginAirportStay(entry.Shot,active.Camera,active.Test);
+        BeginAirportStay(entry.Shot,active.Camera,active.Test,entry.Mode);
     }
 
     private (RenderedAircraft? Arrival, RenderedAircraft? Departure) AirportTraffic(TourAirport airport) =>
         AirportTourVisitCamera.AtAirport(airport.Code, latest, options.Wide.ShowGroundEnableBit,
             vm.Settings.MaxAgeSeconds, options.ShowFlightsUnrelatedToJapanEnableBit);
 
-    private void BeginAirportStay(AirportTourShot shot, AirportTourVisitCamera? selected, AirportFilmMode? test)
+    private void BeginAirportStay(AirportTourShot shot, AirportTourVisitCamera? selected, AirportFilmMode? test, AirportFilmMode entry)
     {
         wide.Orbit=false;
         if (test is <= Bank)
@@ -134,6 +134,7 @@ internal sealed partial class GeoPreview
                 return;
             }
             planeTourCount++;
+            tourHistory.Record(tour,new(selected.Mode));
             StartPlaneOrbit(aircraft,2500,18,tour.AircraftOrbitSpeedDegPerSecond,"通常旋回",true);
             return;
         }
@@ -142,7 +143,9 @@ internal sealed partial class GeoPreview
         var chosen=test;
         if (!test.HasValue)
         {
-            var stay=AirportFilmSelection.Stay(tour,sky,Random.Shared,models && tower!=null,models && departure!=null);
+            var stay=AirportFilmSelection.Stay(tour,sky,Random.Shared,models && tower!=null,models && departure!=null,
+                selected == null ? null : tourHistory);
+            if (selected != null) tourHistory.Record(tour,new(selected.Mode),entry,stay);
             wide.Orbit=stay.Orbit;
             chosen=stay.Film;
         }

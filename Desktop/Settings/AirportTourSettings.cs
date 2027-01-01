@@ -32,6 +32,38 @@ public sealed class AirportTourSettings : ObservableObject
     }
 
     internal const int MaximumWeight = 100;
+    internal const int MaximumConsecutiveCount = 100;
+    private bool _tourBalanceEnableBit = true;
+    public bool TourBalanceEnableBit
+    {
+        get => _tourBalanceEnableBit;
+        set => SetProperty(ref _tourBalanceEnableBit, value);
+    }
+    private int _maxConsecutiveAirports = 2;
+    public int MaxConsecutiveAirports
+    {
+        get => _maxConsecutiveAirports;
+        set => SetProperty(ref _maxConsecutiveAirports, Math.Clamp(value, 1, MaximumConsecutiveCount));
+    }
+    private int _maxConsecutiveAircraft = 2;
+    public int MaxConsecutiveAircraft
+    {
+        get => _maxConsecutiveAircraft;
+        set => SetProperty(ref _maxConsecutiveAircraft, Math.Clamp(value, 1, MaximumConsecutiveCount));
+    }
+    private bool _avoidRepeatedCameraEnableBit = true;
+    public bool AvoidRepeatedCameraEnableBit
+    {
+        get => _avoidRepeatedCameraEnableBit;
+        set => SetProperty(ref _avoidRepeatedCameraEnableBit, value);
+    }
+    private bool _correctTourRatioEnableBit = true;
+    public bool CorrectTourRatioEnableBit
+    {
+        get => _correctTourRatioEnableBit;
+        set => SetProperty(ref _correctTourRatioEnableBit, value);
+    }
+
     // The first draw has exactly two choices. Each child list is independent.
     public AirportFilmOption AirportGroup { get; init => field = value ?? new(); } = new();
     public AirportFilmOption AircraftGroup { get; init => field = value ?? new(); } = new();

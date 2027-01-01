@@ -34,6 +34,8 @@ internal static partial class Program
             if (args is ["--cloud-horizon"]) { TestCloudHorizon(); return; }
             if (args is ["--replay-tour", var recording]) { TestReplayTour(recording); return; }
             if (args is ["--tour-clouds", var name]) { TestCloudSwitches(name); return; }
+            TestTourBalance(folder.FullName);
+            if (args is ["--tour-balance"]) return;
             TestPositionFreshness(folder.FullName);
             TestPlaybackLifecycle(folder.FullName);
             TestCreditLine();

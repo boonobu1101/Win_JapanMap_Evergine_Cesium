@@ -122,6 +122,7 @@ internal sealed partial class GeoPreview
         wide.TrackFlight(live,orbitDistance,orbitPitch,orbitRate,0,0,orbitMode,true,GeoPane.Now,approachDuration,largeFollow,orbitSeconds);
         if(tour.FadeOutBeforeCameraChangeEnableBit) await wide.FadeTo(0,tour.FadeSeconds,ct);
         orbitStarted=GeoPane.Now;
+        tourHistory.Record(tour,new(AirportTourCameraMode.LargeAircraftOrbit,follow));
         nextTour=DateTime.Now.AddSeconds(largeViewSeconds);
     }
 

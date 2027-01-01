@@ -237,6 +237,7 @@ internal sealed partial class GeoPreview
         if(!stopping)RefreshScene();
     }
     private void Save(){StorePlayback();vm.SaveSettings();options.Save(displayPath);tour.Save(tourPath);fixedTour.Save(FixedTourPath);}
+    private readonly TourHistory tourHistory = new();
     private TourStop? PlanNext()
     {
         // The manual Next Airport button still works outside the automatic tour.
@@ -258,7 +259,7 @@ internal sealed partial class GeoPreview
         var now = vm.IsDataPlaying && vm.DataPlaybackTime is {} playback
             ? new DateTimeOffset(playback) : DateTimeOffset.UtcNow;
         var choice = TourSelection.Draw(tour,Random.Shared,shot != null,local,large,
-            large == null ? null : wide.NearSunEvent(large,now));
+            large == null ? null : wide.NearSunEvent(large,now),tourHistory);
         if (choice is not {} selected)
         {
             upcoming.Text="巡回できるカメラ・対象機がありません";
@@ -273,7 +274,7 @@ internal sealed partial class GeoPreview
             // A local flight is an aircraft cut. Never replace it with an airport film.
             return new(visit,new(selected.Mode,target)) { Entry=ChooseEntry(visit,AirportFilmMode.Direct) };
         }
-        return new(shot);
+        return new(shot,new(selected.Mode)) { Entry=AirportEntry.RegionalDirect(shot!,tour,Random.Shared) };
     }
 
     private async void PrepareNextStop(TourStop stop)
