@@ -296,16 +296,13 @@ public partial class SettingsWindow : Window
         }
         Heading("航空機の距離減衰は「描画・負荷」の「航空機のかすみの距離」で調整できます");
         Page("航空機表示");
-        Heading("視点の自動切替");
-        Field(settings,"ViewpointPlaybackSeconds","保存視点間の移動時間（秒）");
-        Field(settings,"ViewpointPlaybackHoldSeconds","到着後の停止時間（秒）");
-        Field(settings,"ViewpointMovePitchDownDeg","移動中に加える俯角（度）");
-        Field(tour,"EnableBit","空港巡回を有効にする（次回起動時も適用）");
-        StackPanel WeightedCamera(string enabled, string weight, string label, object? source = null)
+        Heading("巡回の撮影対象");
+        Field(tour,"EnableBit","自動巡回を有効にする（次回起動時も適用）");
+        StackPanel WeightedCamera(string enabled, string weight, string label, object? source = null, Panel? destination = null)
         {
             source ??= tour;
             var row = new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(0,4,0,4) };
-            var check = new CheckBox { Content=label, Width=268, VerticalAlignment=VerticalAlignment.Center };
+            var check = new CheckBox { Content=label, Width=destination == null ? 268 : 215, VerticalAlignment=VerticalAlignment.Center };
             check.SetBinding(CheckBox.IsCheckedProperty, new Binding(enabled) { Source=source, Mode=BindingMode.TwoWay });
             row.Children.Add(check);
             row.Children.Add(new TextBlock { Text="重み", Style=(Style)FindResource("SettingLabel"),
@@ -315,49 +312,51 @@ public partial class SettingsWindow : Window
             picker.SetBinding(IsEnabledProperty, new Binding(enabled) { Source=source });
             picker.SetBinding(ComboBox.SelectedItemProperty, new Binding(weight) { Source=source, Mode=BindingMode.TwoWay });
             row.Children.Add(picker);
-            panel.Children.Add(row);
+            (destination ?? panel).Children.Add(row);
             return row;
         }
-        Heading("空港巡回のカメラ");
-        panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
-            Text="有効なカメラの重みに比例して抽選します。対象機がない追従視点は抽選から除きます。" });
-        WeightedCamera(nameof(tour.FixedAirportEnableBit), nameof(tour.FixedAirportWeight), "空港の固定表示");
-        WeightedCamera(nameof(tour.AirportOrbitEnableBit), nameof(tour.AirportOrbitWeight), "空港の周りを旋回");
-        WeightedCamera(nameof(tour.AircraftOrbitEnableBit), nameof(tour.AircraftOrbitWeight), "離着陸機 Orbit（飛行機を追従）");
-        WeightedCamera(nameof(tour.LargeAircraftOrbitEnableBit), nameof(tour.LargeAircraftOrbitWeight), "大型機 上空からOrbit");
-        Field(tour,nameof(tour.LargeAircraftCinematicEnableBit),"大型機の立体旋回・特殊撮影（15種類）");
-        Field(tour,nameof(tour.LargeAircraftCinematicPercent),"朝夕演出を除く選択確率（0～100％）");
-        Field(tour,nameof(tour.LargeAircraftContrailEnableBit),"大型機のエンジン後方に飛行機雲を表示（濃さはランダム）");
-        Field(tour,nameof(tour.LargeAircraftContrailPercent),"飛行機雲の発生確率（0～100％）");
-        Field(tour,nameof(tour.LargeAircraftContrailAltitudeFt),"飛行機雲の最低高度（0～60,000 ft）");
-        Field(tour,nameof(tour.LargeAircraftSwayEnableBit),"追尾中の大型機をわずかに左右に揺らす");
-        Field(tour,nameof(tour.LargeAircraftOrbitDistanceMeters),"側面到達時の距離（6,000～50,000 m）");
-        Field(tour,nameof(tour.LargeAircraftApproachSeconds),"上空から側面への移動（3～60秒）");
-        Field(tour,nameof(tour.LargeAircraftOrbitSpeedDegPerSecond),"大型機の旋回速度（0.5～15度／秒）");
-        panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
-            Text="日の出・日没の前後30分は朝日または夕日追尾を60％で優先します。残りの抽選で立体旋回・特殊撮影を指定確率で選び、それ以外は通常旋回と固定追尾を半々で選びます。\n立体旋回・特殊撮影では上下・前後の旋回、追い越し、定点通過、広域への引きなどから1種類を選びます。固定追尾では9方向から1つを選びます。\n上の距離・移動時間・速度は通常旋回用です。各演出の接近時間と撮影時間は「飛行機 Orbit」で設定できます。" });
-        Field(tour,"AirportOrbitSpeedDegPerSecond","旋回速度（度／秒）");
-        Field(tour,"AircraftOrbitSpeedDegPerSecond","離着陸機の旋回速度（度／秒）");
-        Field(tour,"MinimumPitchDeg","最小俯角（度）");
-        Field(tour,"MaximumPitchDeg","最大俯角（度）");
-        Field(tour,"MinimumCameraDistanceMeters","最小距離（m）");
-        Field(tour,"MaximumCameraDistanceMeters","最大距離（m）");
-        Field(tour,"AirportCodes","巡回空港（指定順・空欄で全国）");
-        Field(tour,nameof(tour.AirportApproachEnableBit),"空港への接近を有効にする（主要空港を含む・詳細は「空港演出」）");
-        Field(tour,"StaySeconds","滞在時間（秒）");
-        Field(tour,"PrioritizeTraffic","表示回数・未表示時間・航空機の動きを優先");
-        Field(tour,"MajorAirportPriorityEnableBit","主要空港を優先");
-        Field(tour,"MajorAirportPriorityRegionalInterval","地方空港を挟む間隔（回）");
-        Heading("主要空港の視点");
-        panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
-            Text="有効な視点が同じ重みなら従来の順番で表示します。重みに差を付けると、主要空港の視点枠で抽選します。" });
-        WeightedCamera(nameof(tour.MajorAirportOverviewEnableBit), nameof(tour.MajorAirportOverviewWeight), "主要空港の全景");
-        WeightedCamera(nameof(tour.MajorAirportStandardViewEnableBit), nameof(tour.MajorAirportStandardViewWeight), "主要空港の標準視点");
-        WeightedCamera(nameof(tour.MajorAirportZoomEnableBit), nameof(tour.MajorAirportZoomWeight), "主要空港の拡大視点");
+        Note("最初に空港か飛行機を選び、次にその中のカメラを選びます。各グループのカメラ数や重みを変えても、ここで指定した比率は変わりません。");
+        Button LinkToTab(string title,string tab)
+        {
+            var open=new Button { Content=title, HorizontalAlignment=HorizontalAlignment.Left };
+            open.Click+=(_,_)=>{
+                var page=Tabs.Items.OfType<TabItem>().Single(item=>item.Header as string==tab);
+                Tabs.SelectedItem=page;
+                ((ScrollViewer)page.Content).ScrollToTop();
+            };
+            return open;
+        }
+        void Group(AirportFilmOption option, string label, string tab)
+        {
+            var row=WeightedCamera(nameof(option.EnableBit),nameof(option.Weight),label,option);
+            var open=LinkToTab(tab+" の設定へ",tab);
+            open.Margin=new Thickness(18,0,0,0);
+            row.Children.Add(open);
+        }
+        Group(tour.AirportGroup,"空港","空港演出");
+        Group(tour.AircraftGroup,"飛行機","飛行機 Orbit");
+        var ratio=new TextBlock { Style=(Style)FindResource("SettingLabel") };
+        panel.Children.Add(ratio);
+        void ShowRatio(object? sender, System.ComponentModel.PropertyChangedEventArgs? e)
+        {
+            int airport=tour.AirportGroup.EnableBit ? tour.AirportGroup.Weight : 0;
+            int aircraft=tour.AircraftGroup.EnableBit ? tour.AircraftGroup.Weight : 0;
+            int total=airport+aircraft;
+            ratio.Text=total==0 ? "撮影対象を選んでください。" :
+                $"両方を撮影できるときの選択率（回数）　空港 {100d*airport/total:0.#}％　飛行機 {100d*aircraft/total:0.#}％";
+        }
+        ShowRatio(null,null);
+        tour.AirportGroup.PropertyChanged+=ShowRatio;
+        tour.AircraftGroup.PropertyChanged+=ShowRatio;
+        Closed+=(_,_)=>{
+            tour.AirportGroup.PropertyChanged-=ShowRatio;
+            tour.AircraftGroup.PropertyChanged-=ShowRatio;
+        };
+        Note("重みは選ばれる回数の比率です。撮影時間により配信時間の割合は変わります。撮影できないグループは抽選から除きます。");
         Heading("巡回の切り替え");
         Field(tour,"FadeSeconds","フェードアウト／イン（秒）");
-        Field(tour,"PreloadEnableBit","次の空港の地図を先読み");
-        Field(tour,"FadeOutBeforeCameraChangeEnableBit","FadeOut完了後にカメラを変更");
+        Field(tour,"PreloadEnableBit","次の撮影地点の地図を先読み");
+        Field(tour,"FadeOutBeforeCameraChangeEnableBit","フェードアウト完了後にカメラを変更");
         var viewpointChoices=new[]{new {Name="使用しない",Value=""}}.Concat(
             Enumerable.Range(0,30).Select(i=>new {Name=Win_AirMap.Models.ViewpointGrid.GetLabel(i),Value=Win_AirMap.Models.ViewpointGrid.GetLabel(i)})).ToArray();
         foreach(var index in Enumerable.Range(1,5))
@@ -367,21 +366,21 @@ public partial class SettingsWindow : Window
             dropdown.SetBinding(ComboBox.SelectedValueProperty,new Binding($"IntermissionViewpoint{index}"){Source=tour,Mode=BindingMode.TwoWay});
             panel.Children.Add(dropdown);
         }
-        Field(tour,"MajorAirportOverviewHeightMeters","主要空港の全景高度（m）");
-        Field(tour,"MajorAirportOverviewDistanceMeters","主要空港の全景距離（m）");
-        Field(tour,"MajorAirportZoomMinimumPitchDeg","主要空港ズームの俯角下限");
-        Field(tour,"MajorAirportZoomMaximumPitchDeg","主要空港ズームの俯角上限");
-        Field(tour,"MajorAirportZoomMinimumCameraDistanceMeters","主要空港ズームの距離下限");
-        Field(tour,"MajorAirportZoomMaximumCameraDistanceMeters","主要空港ズームの距離上限");
+        Heading("保存視点の自動切替");
+        Field(settings,"ViewpointPlaybackSeconds","保存視点間の移動時間（秒）");
+        Field(settings,"ViewpointPlaybackHoldSeconds","到着後の停止時間（秒）");
+        Field(settings,"ViewpointMovePitchDownDeg","移動中に加える俯角（度）");
         Page("視点・空港巡回");
 
+        panel.Children.Add(LinkToTab("← 空港と飛行機の割合に戻る","視点・空港巡回"));
         Heading("空港演出（Wide）");
         Note("主要空港・地方空港ともに、空港への入り方と到着後の動きを別々に抽選します。");
         Field(tour, nameof(tour.AirportFilmPriorityEnableBit), "天候・時間帯・離着陸の状況に合う演出を優先する");
+        Field(tour,"StaySeconds","到着後の滞在時間（秒）");
         Field(tour, nameof(tour.AirportFilmApproachSeconds), "接近時間（10～180秒）");
         Field(tour, nameof(tour.AirportFilmSpeed), "カメラの移動速度（0.5～2倍）");
         Note("滑走路着陸アプローチは指定の接近時間で滑走路入口に着き、その3分の1の時間を追加して上昇し、空港の表示位置まで移動します。");
-        Note("接近と到着後の新しい演出は、それぞれの所要時間を速度倍率で割って再生します。2倍なら半分の時間です。");
+        Note("接近と到着後の演出は、それぞれの所要時間を速度倍率で割って再生します。2倍なら半分の時間です。");
         var testCode = new TextBox { Style=(Style)FindResource("SettingBox"), Width=120,
             CharacterCasing=CharacterCasing.Upper, MaxLength=4, VerticalContentAlignment=VerticalAlignment.Center };
         panel.Children.Add(new StackPanel
@@ -406,11 +405,11 @@ public partial class SettingsWindow : Window
         }
         Heading("空港への接近");
         Field(tour, nameof(tour.AirportApproachEnableBit), "接近を有効にする（オフで空港を直接表示）");
-        Note("初期の重みは直接表示 1、上空から接近 1、新しい接近 2 です。すべて選べる場合は順に25％、25％、50％です。");
+        Note("初期の重みは直接表示 1、上空から接近 1、演出付きの接近 2 です。すべて選べる場合は順に25％、25％、50％です。");
         FilmRow(AirportFilmMode.Direct, "直接表示");
         FilmRow(AirportFilmMode.Overhead, "上空から接近");
-        WeightedCamera(nameof(tour.AirportCinematicApproachEnableBit), nameof(tour.AirportFilmApproachWeight), "新しい接近（9種類の抽選枠）");
-        Note("新しい接近が選ばれたら、以下のうち条件に合う演出を重みに応じて抽選します。");
+        WeightedCamera(nameof(tour.AirportCinematicApproachEnableBit), nameof(tour.AirportFilmApproachWeight), "演出付きの接近（9種類の抽選枠）");
+        Note("演出付きの接近が選ばれたら、以下のうち条件に合う演出を重みに応じて抽選します。");
         FilmRow(AirportFilmMode.Horizontal, "水平アプローチ");
         FilmRow(AirportFilmMode.Landing, "滑走路着陸アプローチ");
         FilmRow(AirportFilmMode.Slide, "横方向スライド");
@@ -421,9 +420,11 @@ public partial class SettingsWindow : Window
         FilmRow(AirportFilmMode.City, "都市上空から接近");
         FilmRow(AirportFilmMode.Bank, "バンク旋回進入");
         Heading("到着後のカメラ");
-        Field(tour, nameof(tour.AirportCinematicStayEnableBit), "到着後の新しい演出を有効にする（8種類）");
-        Field(tour, nameof(tour.AirportFilmStayPercent), "新しい演出の選択確率（0～100％）");
-        Note("残りの確率では「視点・空港巡回」の固定表示・空港旋回・離着陸機追従を使います。");
+        Note("空港の固定表示・旋回と、以下の8種類の演出を同じ重みの基準で抽選します。条件に合う演出を優先する設定は上で変更できます。");
+        WeightedCamera(nameof(tour.FixedAirportEnableBit), nameof(tour.FixedAirportWeight), "空港の固定表示");
+        WeightedCamera(nameof(tour.AirportOrbitEnableBit), nameof(tour.AirportOrbitWeight), "空港の周りを旋回");
+        Field(tour,"AirportOrbitSpeedDegPerSecond","空港の旋回速度（度／秒）");
+        Field(tour, nameof(tour.AirportCinematicStayEnableBit), "以下の8種類の演出を抽選に含める");
         Note("管制塔風カメラには離着陸中の機体、離陸機追尾には離陸中の機体が必要です。");
         FilmRow(AirportFilmMode.RunwayAlong, "滑走路沿いの移動");
         FilmRow(AirportFilmMode.RunwayAcross, "滑走路横断");
@@ -433,6 +434,27 @@ public partial class SettingsWindow : Window
         FilmRow(AirportFilmMode.Tower, "管制塔風カメラ");
         FilmRow(AirportFilmMode.Departure, "離陸機追尾");
         FilmRow(AirportFilmMode.PullAway, "引き離し撮影");
+        Heading("空港の巡回条件と基本視点");
+        Field(tour,"MinimumPitchDeg","最小俯角（度）");
+        Field(tour,"MaximumPitchDeg","最大俯角（度）");
+        Field(tour,"MinimumCameraDistanceMeters","最小距離（m）");
+        Field(tour,"MaximumCameraDistanceMeters","最大距離（m）");
+        Field(tour,"AirportCodes","巡回空港（指定順・空欄で全国）");
+        Field(tour,"PrioritizeTraffic","表示回数・未表示時間・航空機の動きを優先");
+        Field(tour,"MajorAirportPriorityEnableBit","主要空港を優先");
+        Field(tour,"MajorAirportPriorityRegionalInterval","地方空港を挟む間隔（回）");
+        Heading("主要空港の視点");
+        panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
+            Text="有効な視点が同じ重みなら従来の順番で表示します。重みに差を付けると、主要空港の視点枠で抽選します。" });
+        WeightedCamera(nameof(tour.MajorAirportOverviewEnableBit), nameof(tour.MajorAirportOverviewWeight), "主要空港の全景");
+        WeightedCamera(nameof(tour.MajorAirportStandardViewEnableBit), nameof(tour.MajorAirportStandardViewWeight), "主要空港の標準視点");
+        WeightedCamera(nameof(tour.MajorAirportZoomEnableBit), nameof(tour.MajorAirportZoomWeight), "主要空港の拡大視点");
+        Field(tour,"MajorAirportOverviewHeightMeters","主要空港の全景高度（m）");
+        Field(tour,"MajorAirportOverviewDistanceMeters","主要空港の全景距離（m）");
+        Field(tour,"MajorAirportZoomMinimumPitchDeg","主要空港ズームの俯角下限");
+        Field(tour,"MajorAirportZoomMaximumPitchDeg","主要空港ズームの俯角上限");
+        Field(tour,"MajorAirportZoomMinimumCameraDistanceMeters","主要空港ズームの距離下限");
+        Field(tour,"MajorAirportZoomMaximumCameraDistanceMeters","主要空港ズームの距離上限");
         Page("空港演出");
         Heading("固定カメラ巡回（Wide）");
         AddFixedCameraControls(panel, fixedTour ?? new(), fixedCameraLabels ?? []);
@@ -456,9 +478,81 @@ public partial class SettingsWindow : Window
         SliderField("FineMapLabelCount","画面内の最大表示数（10～1000）",10,1000);
         SliderField("FineMapLabelsUpdateIntervalSeconds","カメラ移動時の更新間隔（1～120秒）",1,120);
         Page("地名");
+        panel.Children.Add(LinkToTab("← 空港と飛行機の割合に戻る","視点・空港巡回"));
         OrbitModeStatus.Style=(Style)FindResource("PanelHeader");
         panel.Children.Add(OrbitModeStatus);
-        Heading("Wide の機体追従");
+        Heading("飛行機のカメラの重み");
+        Note("「視点・空港巡回」で飛行機が選ばれたとき、有効で撮影できるカメラを重みに応じて選びます。離着陸機 Orbit 以外は飛行中の大型機が対象です。朝日・夕日追尾は日の出・日没の前後30分が対象です。");
+        var bulk=new StackPanel { Orientation=Orientation.Horizontal };
+        foreach (bool enabled in new[]{true,false})
+        {
+            var button=new Button { Content=enabled ? "全カメラを選択" : "全カメラの選択を解除",
+                Margin=new Thickness(0,4,8,4), ToolTip="飛行機の20項目が対象です。重みの値は保持します。" };
+            button.Click+=(_,_)=>{
+                tour.AircraftOrbitEnableBit=enabled;
+                tour.NormalOrbit.EnableBit=tour.FixedFollow.EnableBit=enabled;
+                tour.Sunrise.EnableBit=tour.Sunset.EnableBit=enabled;
+                foreach(var kind in Enum.GetValues<AircraftShotKind>()) tour.Shot(kind).EnableBit=enabled;
+            };
+            bulk.Children.Add(button);
+        }
+        panel.Children.Add(bulk);
+        var aircraftWeights=new System.Windows.Controls.Primitives.UniformGrid { Columns=2 };
+        panel.Children.Add(aircraftWeights);
+        void FlightWeight(AirportFilmOption option,string label) =>
+            WeightedCamera(nameof(option.EnableBit),nameof(option.Weight),label,option,aircraftWeights);
+        WeightedCamera(nameof(tour.AircraftOrbitEnableBit),nameof(tour.AircraftOrbitWeight),"離着陸機 Orbit",tour,aircraftWeights);
+        FlightWeight(tour.NormalOrbit,"通常旋回");
+        FlightWeight(tour.FixedFollow,"固定追尾");
+        FlightWeight(tour.Sunrise,"朝日追尾");
+        FlightWeight(tour.Sunset,"夕日追尾");
+        foreach(var kind in Enum.GetValues<AircraftShotKind>())
+            FlightWeight(tour.Shot(kind),GeoPreview.ShotName(kind));
+        void OrbitNote(string text) => panel.Children.Add(new TextBlock {
+            Style=(Style)FindResource("SettingLabel"),TextWrapping=TextWrapping.Wrap,Text=text,Margin=new Thickness(0,3,0,6) });
+        Heading("大型機の撮影時間");
+        OrbitNote("空港巡回で選ばれた大型機と、下の「上空から大型機を追尾」「大型機の朝日・夕日テスト」に適用します。変更は次の撮影から反映されます。撮影全体の長さは接近時間と接近後の時間の合計です。");
+        void Seconds(string key, string title, string range)
+        {
+            var row=new StackPanel { Orientation=Orientation.Horizontal };
+            row.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), Text=title, Width=230 });
+            var box=new TextBox { Style=(Style)FindResource("SettingBox"), Width=96 };
+            var binding=box.SetBinding(TextBox.TextProperty,new Binding(key) {
+                Source=tour, Mode=BindingMode.TwoWay, UpdateSourceTrigger=UpdateSourceTrigger.Explicit });
+            void Commit()
+            {
+                binding.UpdateSource();
+                binding.UpdateTarget();
+            }
+            box.LostFocus+=(_,_)=>Commit();
+            box.KeyDown+=(_,e)=>{
+                if(e.Key!=System.Windows.Input.Key.Enter)return;
+                Commit();
+                e.Handled=true;
+            };
+            Closing+=(_,_)=>{if(box.IsFocused)Commit();};
+            row.Children.Add(box);
+            row.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), Text=range, Margin=new Thickness(12,0,0,0) });
+            panel.Children.Add(row);
+        }
+        Seconds(nameof(tour.LargeAircraftApproachSeconds),"接近（通常旋回）","3～60秒");
+        Seconds(nameof(tour.LargeAircraftFollowApproachSeconds),"接近（その他の大型機演出）","3～180秒");
+        Seconds(nameof(tour.LargeAircraftOrbitSeconds),"接近後の通常旋回","1～3600秒　0で自動");
+        Seconds(nameof(tour.LargeAircraftFixedSeconds),"接近後の固定追尾","1～3600秒");
+        Seconds(nameof(tour.LargeAircraftShotSeconds),"接近後の立体旋回・特殊撮影","1～3600秒　0で自動");
+        Seconds(nameof(tour.LargeAircraftSolarSeconds),"接近後の朝日・夕日追尾","1～3600秒");
+        OrbitNote("通常旋回を自動にすると、接近後に120秒旋回し、撮影全体が空港の滞在時間より短い場合はその時間まで延長します。立体旋回・特殊撮影の自動設定では、演出に応じて接近後に90秒・150秒・180秒のいずれかで撮影します。");
+        Heading("旋回速度と距離");
+        Field(tour,"AircraftOrbitSpeedDegPerSecond","離着陸機の旋回速度（度／秒）");
+        Field(tour,nameof(tour.LargeAircraftOrbitDistanceMeters),"側面到達時の距離（6,000～50,000 m）");
+        Field(tour,nameof(tour.LargeAircraftOrbitSpeedDegPerSecond),"大型機の旋回速度（0.5～15度／秒）");
+        Heading("大型機の飛行機雲と揺れ");
+        Field(tour,nameof(tour.LargeAircraftContrailEnableBit),"大型機のエンジン後方に飛行機雲を表示（濃さはランダム）");
+        Field(tour,nameof(tour.LargeAircraftContrailPercent),"飛行機雲の発生確率（0～100％）");
+        Field(tour,nameof(tour.LargeAircraftContrailAltitudeFt),"飛行機雲の最低高度（0～60,000 ft）");
+        Field(tour,nameof(tour.LargeAircraftSwayEnableBit),"追尾中の大型機をわずかに左右に揺らす");
+        Heading("手動追尾・テスト（Wide）");
+
         panel.Children.Add(new TextBlock{Style=(Style)FindResource("SettingLabel"),Text="便名・機体名（選択または手入力）"});
         var targetRow=new StackPanel{Orientation=Orientation.Horizontal};
         var targetBox=new ComboBox{Style=(Style)FindResource("ReadabilityCombo"),Width=340,
@@ -512,10 +606,8 @@ public partial class SettingsWindow : Window
         }
         panel.Children.Add(buttons);
         Heading("上空から大型機を追尾");
-        void OrbitNote(string text) => panel.Children.Add(new TextBlock {
-            Style=(Style)FindResource("SettingLabel"),TextWrapping=TextWrapping.Wrap,Text=text,Margin=new Thickness(0,3,0,6) });
         OrbitNote("「更新」で候補を取得し、便名を選択してください。登録番号の手入力もできます。空欄なら飛行中の大型機を自動選択します。ボタンを押すと Wide で1回再生し、終了後は元の表示や巡回に戻ります。途中で止めるには Stop を押してください。");
-        OrbitNote("側面 Orbit は通常旋回の設定を使います。固定追尾は9方向から1つを選びます。各演出の時間はこのタブの下部で設定できます。");
+        OrbitNote("側面 Orbit は通常旋回の設定を使います。固定追尾は9方向から1つを選びます。各演出の時間は上の「大型機の撮影時間」で設定できます。");
         Button PreviewButton(string label, AircraftPreview preview)
         {
             var button=new Button { Content=label, Margin=new Thickness(2), Padding=new Thickness(6,3,6,3) };
@@ -536,38 +628,6 @@ public partial class SettingsWindow : Window
         tests.Children.Add(PreviewButton("朝日テスト",new(AircraftPreviewMode.Sunrise)));
         tests.Children.Add(PreviewButton("夕日テスト",new(AircraftPreviewMode.Sunset)));
         panel.Children.Add(tests);
-        Heading("大型機の撮影時間");
-        OrbitNote("空港巡回で選ばれた大型機と、上の「上空から大型機を追尾」「大型機の朝日・夕日テスト」に適用します。変更は次の撮影から反映されます。撮影全体の長さは接近時間と接近後の時間の合計です。");
-        void Seconds(string key, string title, string range)
-        {
-            var row=new StackPanel { Orientation=Orientation.Horizontal };
-            row.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), Text=title, Width=230 });
-            var box=new TextBox { Style=(Style)FindResource("SettingBox"), Width=96 };
-            var binding=box.SetBinding(TextBox.TextProperty,new Binding(key) {
-                Source=tour, Mode=BindingMode.TwoWay, UpdateSourceTrigger=UpdateSourceTrigger.Explicit });
-            void Commit()
-            {
-                binding.UpdateSource();
-                binding.UpdateTarget();
-            }
-            box.LostFocus+=(_,_)=>Commit();
-            box.KeyDown+=(_,e)=>{
-                if(e.Key!=System.Windows.Input.Key.Enter)return;
-                Commit();
-                e.Handled=true;
-            };
-            Closing+=(_,_)=>{if(box.IsFocused)Commit();};
-            row.Children.Add(box);
-            row.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), Text=range, Margin=new Thickness(12,0,0,0) });
-            panel.Children.Add(row);
-        }
-        Seconds(nameof(tour.LargeAircraftApproachSeconds),"接近（通常旋回）","3～60秒　「視点・空港巡回」と共通");
-        Seconds(nameof(tour.LargeAircraftFollowApproachSeconds),"接近（その他の大型機演出）","3～180秒");
-        Seconds(nameof(tour.LargeAircraftOrbitSeconds),"接近後の通常旋回","1～3600秒　0で自動");
-        Seconds(nameof(tour.LargeAircraftFixedSeconds),"接近後の固定追尾","1～3600秒");
-        Seconds(nameof(tour.LargeAircraftShotSeconds),"接近後の立体旋回・特殊撮影","1～3600秒　0で自動");
-        Seconds(nameof(tour.LargeAircraftSolarSeconds),"接近後の朝日・夕日追尾","1～3600秒");
-        OrbitNote("通常旋回を自動にすると、接近後に120秒旋回し、撮影全体が空港の滞在時間より短い場合はその時間まで延長します。立体旋回・特殊撮影の自動設定では、演出に応じて接近後に90秒・150秒・180秒のいずれかで撮影します。");
         Page("飛行機 Orbit");
         Tabs.SelectedIndex=0;
     }

@@ -32,10 +32,11 @@ internal static partial class Program
         }
         SetNumber(nameof(tour.AirportFilmApproachSeconds), "85");
         SetNumber(nameof(tour.AirportFilmSpeed), "2");
-        SetNumber(nameof(tour.AirportFilmStayPercent), "68");
+
         var switches = panel.Children.OfType<CheckBox>().ToDictionary(
             b => b.GetBindingExpression(CheckBox.IsCheckedProperty)!.ParentBinding.Path.Path);
-        var group = rows.Single(r => r.Children.OfType<CheckBox>().Any() && !r.Children.OfType<Button>().Any());
+        var group = rows.Single(r => r.Children.OfType<ComboBox>().Any(b =>
+            b.GetBindingExpression(ComboBox.SelectedItemProperty)?.ParentBinding.Path.Path==nameof(tour.AirportFilmApproachWeight)));
         group.Children.OfType<ComboBox>().Single().SetCurrentValue(ComboBox.SelectedItemProperty, 7);
         group.Children.OfType<CheckBox>().Single().SetCurrentValue(CheckBox.IsCheckedProperty, false);
         Check(!tour.AirportCinematicApproachEnableBit && tour.AirportCinematicStayEnableBit, "Independent approach toggle");
@@ -62,7 +63,7 @@ internal static partial class Program
         var saved = AirportTourSettings.Load(path);
         Check(!saved.AirportCinematicApproachEnableBit && !saved.AirportCinematicStayEnableBit &&
             !saved.AirportFilmPriorityEnableBit && saved.AirportFilmApproachSeconds == 85 &&
-            saved.AirportFilmSpeed == 2 && saved.AirportFilmApproachWeight == 7 && saved.AirportFilmStayPercent == 68 &&
+            saved.AirportFilmSpeed == 2 && saved.AirportFilmApproachWeight == 7 &&
             modes.All(m => !saved.Film(m).EnableBit && saved.Film(m).Weight == 5 + (int)m), "Airport film round trip");
         File.WriteAllText(path, """{"AirportFilmStayPercent":-4,"AirportFilmSpeed":12,"AirportFilmApproachSeconds":0,"AirportFilms":{"Sea":{"Weight":500},"Landing":null,"Unknown":{}}}""");
         var sparse = AirportTourSettings.Load(path);

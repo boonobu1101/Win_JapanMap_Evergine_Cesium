@@ -8,7 +8,7 @@ internal static partial class Program
         var seen = new HashSet<(AircraftShotKind, int)>();
         for (int i=0; i<1000 && seen.Count<30; i++)
         {
-            var shot = LargeAircraftFollowPath.Choose(random, null, 100, 410)!.Value.Shot!;
+            var shot = LargeAircraftFollowPath.Cinematic(random,410,12000).Shot!;
             if (seen.Add((shot.Kind, shot.Side))) yield return shot;
         }
         Check(seen.Count == 30, "All 15 shots in both directions");
@@ -17,13 +17,19 @@ internal static partial class Program
     private static void TestCinematicShots()
     {
         var random = new Random(350);
+        var cfg=FollowWeights();
+        cfg.NormalOrbit.Weight=cfg.FixedFollow.Weight=10;
+        cfg.Sunrise.Weight=60;
+        cfg.Shot(AircraftShotKind.Over).EnableBit=true;
+        cfg.Shot(AircraftShotKind.Over).Weight=20;
+        var plane=new Win_AirMap.Models.RenderedAircraft { Key="ANA793",TypeCode="B763",GroundSpeedKt=410 };
         var solar = SolarFollow.Preview(DateTimeOffset.UnixEpoch, 35, 140, 9800, true);
         foreach (bool dawn in new[] {false, true})
         {
             int[] counts = new int[4];
             for (int i=0; i<100000; i++)
             {
-                var shot = LargeAircraftFollowPath.Choose(random, dawn ? solar : null, 50, 410);
+                var shot = TourSelection.Draw(cfg,random,false,false,plane,dawn ? solar : null)!.Value.Follow;
                 counts[shot == null ? 0 : shot.Value.Sun != null ? 1 : shot.Value.Shot != null ? 2 : 3]++;
             }
             int[] expected = dawn ? [10000,60000,20000,10000] : [25000,0,50000,25000];

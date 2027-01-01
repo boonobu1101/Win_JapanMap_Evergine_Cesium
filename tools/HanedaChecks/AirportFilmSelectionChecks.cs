@@ -6,15 +6,17 @@ internal static partial class Program
 {
     private static void TestAirportFilmSelection()
     {
-        var cfg=new AirportTourSettings { AirportApproachEnableBit=true, AirportFilmPriorityEnableBit=false };
+        var cfg=new AirportTourSettings { AirportApproachEnableBit=true, AirportFilmPriorityEnableBit=false,
+            FixedAirportEnableBit=true,AirportOrbitEnableBit=true,FixedAirportWeight=2,AirportOrbitWeight=6 };
         var sky=new AirportFilmEnvironment(Cloudy:true,SeaBearing:145,CityBearing:20,Terminal:(130,20));
         var random=new Random(18631);
         var cross=new int[11,9];
-        int direct=0, overhead=0, stays=0;
+        int direct=0, overhead=0, stays=0, orbits=0;
         for (int i=0;i<100000;i++)
         {
             var entry=AirportFilmSelection.Approach(cfg,sky,random);
-            var stay=AirportFilmSelection.Stay(cfg,sky,random,true,true);
+            var (stay,orbit)=AirportFilmSelection.Stay(cfg,sky,random,true,true);
+            if (orbit) orbits++;
             if (entry==Direct) direct++;
             if (entry==Overhead) overhead++;
             if (stay!=null) stays++;
@@ -32,14 +34,15 @@ internal static partial class Program
         }
         Check(Math.Abs(direct-25000)<600 && Math.Abs(overhead-25000)<600 && Math.Abs(stays-50000)<600,
             "Airport entry and stay shares");
-        cfg.AirportFilmStayPercent=100;
+        Check(Math.Abs(orbits-37500)<650,"Airport fixed/orbit and film weights in one draw");
+        cfg.FixedAirportEnableBit=cfg.AirportOrbitEnableBit=false;
         foreach (var mode in Enum.GetValues<AirportFilmMode>()) cfg.Film(mode).EnableBit=false;
         cfg.Film(Cloud).EnableBit=true;
         cfg.Film(Departure).EnableBit=true;
         Check(AirportFilmSelection.Approach(cfg,default,random)==Direct &&
-            AirportFilmSelection.Stay(cfg,default,random,true,false)==null,"Missing weather and departure fallback");
+            AirportFilmSelection.Stay(cfg,default,random,true,false).Film==null,"Missing weather and departure fallback");
         Check(AirportFilmSelection.Approach(cfg,sky,random)==Cloud &&
-            AirportFilmSelection.Stay(cfg,sky,random,true,true)==Departure,"Eligible weather and departure");
+            AirportFilmSelection.Stay(cfg,sky,random,true,true).Film==Departure,"Eligible weather and departure");
         cfg.Film(Landing).EnableBit=true;
         cfg.Film(Landing).Weight=3;
         cfg.Film(LowOrbit).EnableBit=true;
@@ -49,13 +52,13 @@ internal static partial class Program
         for (int i=0;i<10000;i++)
         {
             if (AirportFilmSelection.Approach(cfg,night,random)==Landing) land++;
-            if (AirportFilmSelection.Stay(cfg,night,random,true,true)==LowOrbit) low++;
+            if (AirportFilmSelection.Stay(cfg,night,random,true,true).Film==LowOrbit) low++;
         }
         Check(land is >7200 and <7800 && low is >4700 and <5300,"Weather and custom weights");
         cfg.AirportCinematicStayEnableBit=false;
         cfg.AirportApproachEnableBit=false;
         Check(AirportFilmSelection.Approach(cfg,sky,random)==Direct &&
-            AirportFilmSelection.Stay(cfg,sky,random,true,true)==null,"Disabled airport films");
+            AirportFilmSelection.Stay(cfg,sky,random,true,true).Film==null,"Disabled airport films");
         var shot = new AirportTourPlanner(random).PlanManualShot(AirportTourPlanner.Airports.First(),cfg);
         foreach (var mode in Enum.GetValues<AirportFilmMode>().Where(m=>m<=Bank))
         {

@@ -65,12 +65,14 @@ internal sealed partial class GeoPreview
         UpdateFlightAwareAirportSelection(latestInput, force:true);
         selecting=true; airports.SelectedItem=lastAirport; selecting=false;
         airportName.Text=lastAirport.Name; english.Text=lastAirport.EnglishName;
-        var entry = stop.Entry ?? ChooseEntry(shot,test);
+        bool waitingForAircraft = !test.HasValue && tour.EnableBit && !tour.AirportGroup.EnableBit && stop.Camera == null;
+        var entry = stop.Entry ?? ChooseEntry(shot,waitingForAircraft ? Direct : test);
         if (test.HasValue) airportTestUntil = double.PositiveInfinity;
         wide.StartAirportEntry(entry);
         detail!.FollowTour(shot);
         airport!.FollowTour(shot);
-        if (entry.Mode != Direct || test.HasValue)
+        if (waitingForAircraft) nextTour=DateTime.Now;
+        else if (entry.Mode != Direct || test.HasValue)
             arrival = new(entry, stop.Camera, test);
         else BeginAirportStay(shot,stop.Camera,null);
         TickLabels();
@@ -121,39 +123,39 @@ internal sealed partial class GeoPreview
         nextTour=DateTime.Now.AddSeconds(Math.Max(1,AirportTourPlanner.StayDurationSeconds(tour.StaySeconds,shot)));
         if (!test.HasValue && !tour.EnableBit) return;
 
-        // No approach information enters this second draw. Recheck traffic even if
-        // the airport and a conventional camera were selected before preloading.
         var (landing,departure)=AirportTraffic(shot.Airport);
         var tower=landing ?? departure;
-        if (test.HasValue || tour.AirportCinematicStayEnableBit)
+        if (selected?.Mode == AirportTourCameraMode.AircraftOrbit)
         {
-            var sky=Conditions(shot.Airport);
-            bool models=options.Wide.ShowModelsEnableBit;
-            var chosen=test ?? AirportFilmSelection.Stay(tour,sky,Random.Shared,models && tower!=null,models && departure!=null);
-            if (chosen is {} mode)
+            var aircraft=(planeTourCount+1)%10==0 ? departure ?? landing : tower;
+            if (aircraft == null)
             {
-                var target=mode switch { Tower=>tower, Departure=>departure, _=>null };
-                if (mode is Tower or Departure && target==null)
-                {
-                    if (test.HasValue) airportTestUntil=GeoPane.Now+2;
-                    return;
-                }
-                var duration=tour.StaySeconds / tour.AirportFilmSpeed;
-                airportStay=new(shot,new(shot,mode,sky,Random.Shared),target?.Key,duration,tour.Film(mode));
-                nextTour=DateTime.MaxValue; // Starts on the first visible frame after the fade.
+                nextTour=DateTime.Now;
                 return;
             }
-        }
-        var aircraft=(planeTourCount+1)%10==0 ? departure ?? landing : tower;
-        var camera=selected;
-        if(camera==null || camera.Mode==AirportTourCameraMode.AircraftOrbit && camera.Aircraft?.Key!=aircraft?.Key)
-            camera=AirportTourVisitCamera.Select(tour,aircraft,Random.Shared);
-        wide.Orbit=camera?.Mode==AirportTourCameraMode.AirportOrbit;
-        if(camera?.Mode==AirportTourCameraMode.AircraftOrbit && aircraft!=null)
-        {
             planeTourCount++;
-            StartPlaneOrbit(aircraft,2500,18,camera.OrbitSpeedDegPerSecond??tour.AircraftOrbitSpeedDegPerSecond,"通常旋回",true);
+            StartPlaneOrbit(aircraft,2500,18,tour.AircraftOrbitSpeedDegPerSecond,"通常旋回",true);
+            return;
         }
+        var sky=Conditions(shot.Airport);
+        bool models=options.Wide.ShowModelsEnableBit;
+        var chosen=test;
+        if (!test.HasValue)
+        {
+            var stay=AirportFilmSelection.Stay(tour,sky,Random.Shared,models && tower!=null,models && departure!=null);
+            wide.Orbit=stay.Orbit;
+            chosen=stay.Film;
+        }
+        if (chosen is not {} mode) return;
+        var target=mode switch { Tower=>tower, Departure=>departure, _=>null };
+        if (mode is Tower or Departure && target==null)
+        {
+            if (test.HasValue) airportTestUntil=GeoPane.Now+2;
+            return;
+        }
+        var duration=tour.StaySeconds / tour.AirportFilmSpeed;
+        airportStay=new(shot,new(shot,mode,sky,Random.Shared),target?.Key,duration,tour.Film(mode));
+        nextTour=DateTime.MaxValue; // Starts on the first visible frame after the fade.
     }
 
     private bool AdvanceAirportStay(double now)

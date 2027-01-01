@@ -20,33 +20,11 @@ internal static class TourWeights
     }
 }
 
-internal enum AirportTourCameraMode { FixedAirport, AirportOrbit, AircraftOrbit, LargeAircraftOrbit }
+internal enum AirportTourCameraMode { Airport, AircraftOrbit, LargeAircraftOrbit }
 
 internal sealed record AirportTourVisitCamera(
-    AirportTourCameraMode Mode, RenderedAircraft? Aircraft = null, double? OrbitSpeedDegPerSecond = null)
+    AirportTourCameraMode Mode, RenderedAircraft? Aircraft = null)
 {
-    internal static bool HasAirportCamera(AirportTourSettings settings)
-        => settings.FixedAirportEnableBit || settings.AirportOrbitEnableBit;
-
-    internal static AirportTourVisitCamera? Select(
-        AirportTourSettings settings, RenderedAircraft? target, Random random,
-        RenderedAircraft? largeAircraft = null, bool airportAvailable = true)
-    {
-        var selected = TourWeights.Draw(random,
-            (AirportTourCameraMode.FixedAirport, airportAvailable && settings.FixedAirportEnableBit ? settings.FixedAirportWeight : 0),
-            (AirportTourCameraMode.AirportOrbit, airportAvailable && settings.AirportOrbitEnableBit ? settings.AirportOrbitWeight : 0),
-            (AirportTourCameraMode.AircraftOrbit, airportAvailable && settings.AircraftOrbitEnableBit && target != null ? settings.AircraftOrbitWeight : 0),
-            (AirportTourCameraMode.LargeAircraftOrbit, settings.LargeAircraftOrbitEnableBit && largeAircraft != null ? settings.LargeAircraftOrbitWeight : 0));
-        if (selected is not { } mode) return null;
-        return mode switch
-        {
-            AirportTourCameraMode.AirportOrbit => new(mode, OrbitSpeedDegPerSecond: settings.AirportOrbitSpeedDegPerSecond),
-            AirportTourCameraMode.AircraftOrbit => new(mode, target, settings.AircraftOrbitSpeedDegPerSecond),
-            AirportTourCameraMode.LargeAircraftOrbit => new(mode, largeAircraft, settings.LargeAircraftOrbitSpeedDegPerSecond),
-            _ => new(mode)
-        };
-    }
-
     internal static IReadOnlyDictionary<string, RenderedAircraft> FindOrbitTargets(
         IReadOnlyList<RenderedAircraft> aircraft, bool showGround, double maxAgeSeconds, bool showUnrelatedFlights,
         bool preferDeparture = false)

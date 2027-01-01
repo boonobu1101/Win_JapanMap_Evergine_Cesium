@@ -239,29 +239,47 @@ internal sealed partial class GeoPreview
     private void Save(){StorePlayback();vm.SaveSettings();options.Save(displayPath);tour.Save(tourPath);fixedTour.Save(FixedTourPath);}
     private TourStop? PlanNext()
     {
-        var targets=GetOrbitTargets();
-        var shot=PlanAirport(targets);
-        AirportTourVisitCamera? camera=null;
-        if(tour.EnableBit && tour.LargeAircraftOrbitEnableBit &&
-            LargeAircraftSelector.Select(latest,vm.Settings.MaxAgeSeconds,previousLargeKey,Random.Shared) is {} large)
+        // The manual Next Airport button still works outside the automatic tour.
+        if (!tour.EnableBit) return PlanAirport() is {} manual ? new(manual) : null;
+        var shot = tour.AirportGroup.EnableBit ? PlanAirport() : null;
+        if (shot != null && !tour.FixedAirportEnableBit && !tour.AirportOrbitEnableBit)
         {
-            var target=shot==null ? null : targets.GetValueOrDefault(shot.Airport.Code);
-            camera=AirportTourVisitCamera.Select(tour,target,Random.Shared,large,shot!=null);
-            if(camera?.Mode==AirportTourCameraMode.LargeAircraftOrbit)
-            {
-                var now = vm.IsDataPlaying && vm.DataPlaybackTime is {} playback
-                    ? new DateTimeOffset(playback) : DateTimeOffset.UtcNow;
-                return new(null,camera,LargeAircraftFollowPath.Choose(Random.Shared,wide.NearSunEvent(large,now),
-                    tour.LargeAircraftCinematicEnableBit ? tour.LargeAircraftCinematicPercent : 0,
-                    large.GroundSpeedKt ?? 0, tour.LargeAircraftOrbitDistanceMeters));
-            }
+            var (landing,departure) = AirportTraffic(shot.Airport);
+            bool models = options.Wide.ShowModelsEnableBit;
+            if (!AirportFilmSelection.HasStay(tour,Conditions(shot.Airport),
+                models && (landing ?? departure) != null,models && departure != null)) shot = null;
         }
-        return shot==null ? null : new TourStop(shot,camera);
+
+        var large = tour.AircraftGroup.EnableBit && options.Wide.ShowModelsEnableBit
+            ? LargeAircraftSelector.Select(latest,vm.Settings.MaxAgeSeconds,previousLargeKey,Random.Shared) : null;
+        var targets = GetOrbitTargets();
+        bool local = targets.Count > 0 && (string.IsNullOrWhiteSpace(tour.AirportCodes) ||
+            AirportTourPlanner.NextSpecifiedAirport(tour.AirportCodes,lastAirport,targets) != null);
+        var now = vm.IsDataPlaying && vm.DataPlaybackTime is {} playback
+            ? new DateTimeOffset(playback) : DateTimeOffset.UtcNow;
+        var choice = TourSelection.Draw(tour,Random.Shared,shot != null,local,large,
+            large == null ? null : wide.NearSunEvent(large,now));
+        if (choice is not {} selected)
+        {
+            upcoming.Text="巡回できるカメラ・対象機がありません";
+            return null;
+        }
+        if (selected.Mode == AirportTourCameraMode.LargeAircraftOrbit)
+            return new(null,new(selected.Mode,large),selected.Follow);
+        if (selected.Mode == AirportTourCameraMode.AircraftOrbit)
+        {
+            var visit = PlanAirport(targets);
+            if (visit == null || !targets.TryGetValue(visit.Airport.Code,out var target)) return null;
+            // A local flight is an aircraft cut. Never replace it with an airport film.
+            return new(visit,new(selected.Mode,target)) { Entry=ChooseEntry(visit,AirportFilmMode.Direct) };
+        }
+        return new(shot);
     }
 
     private async void PrepareNextStop(TourStop stop)
     {
-        if(stop.Large is {} plane) wide.PreloadLargeOrbit(plane,tour.LargeAircraftOrbitDistanceMeters,stop.Follow);
+        if(stop.Entry is {} direct) wide.PreloadAirport(direct);
+        else if(stop.Large is {} plane) wide.PreloadLargeOrbit(plane,tour.LargeAircraftOrbitDistanceMeters,stop.Follow);
         else if(stop.Shot is {} shot)
         {
             // Check the destination raster before choosing a weather-sensitive entry.
@@ -272,11 +290,9 @@ internal sealed partial class GeoPreview
         }
     }
 
-    private AirportTourShot? PlanAirport(IReadOnlyDictionary<string,RenderedAircraft> targets)
+    private AirportTourShot? PlanAirport(IReadOnlyDictionary<string,RenderedAircraft>? required=null)
     {
-        bool airportCamera=AirportTourVisitCamera.HasAirportCamera(tour);
-        if(!airportCamera && !tour.AircraftOrbitEnableBit)return null;
-        var required=airportCamera?null:targets;
+        bool airportCamera=required==null;
         if(!string.IsNullOrWhiteSpace(tour.AirportCodes)){
             var target=AirportTourPlanner.NextSpecifiedAirport(tour.AirportCodes,lastAirport,required);
             if(target==null){upcoming.Text="空港コードを確認してください";return null;}
@@ -302,7 +318,9 @@ internal sealed partial class GeoPreview
         if(tourTransition!=null)return;
         var stop=planned??PlanNext();
         planned=null;
-        if(stop?.Large is {} candidate && CurrentLarge(candidate.Key)==null) stop=PlanNext();
+        if(stop?.Large is {} candidate && CurrentLarge(candidate.Key)==null ||
+            stop?.Camera?.Mode==AirportTourCameraMode.AircraftOrbit &&
+            !GetOrbitTargets().ContainsKey(stop.Shot!.Airport.Code)) stop=PlanNext();
         if(stop==null){nextTour=DateTime.Now.AddSeconds(3);return;}
         using var transition=new CancellationTokenSource();
         tourTransition=transition;
@@ -460,7 +478,7 @@ internal sealed partial class GeoPreview
                     if(!stopping)StartFixedTour();
                 }else if(tour.EnableBit){
                     playingViews=false;
-                    wide.Orbit=tour.AirportOrbitEnableBit;
+                    wide.Orbit &= tour.AirportGroup.EnableBit && tour.AirportOrbitEnableBit;
                     if(mode.SelectedIndex is not (3 or 4 or 5))mode.SelectedIndex=1;
                 }else if(mode.SelectedIndex==1 || fixedRun!=null)mode.SelectedIndex=0;
             }

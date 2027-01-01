@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Win_AirMap.Infrastructure;
 using Win_AirMap.Models;
+using Win_JapanMap.Services;
 
 namespace Win_JapanMap.Settings;
 
@@ -31,6 +32,25 @@ public sealed class AirportTourSettings : ObservableObject
     }
 
     internal const int MaximumWeight = 100;
+    // The first draw has exactly two choices. Each child list is independent.
+    public AirportFilmOption AirportGroup { get; init => field = value ?? new(); } = new();
+    public AirportFilmOption AircraftGroup { get; init => field = value ?? new(); } = new();
+    public AirportFilmOption NormalOrbit { get; init => field = value ?? new(); } = new();
+    public AirportFilmOption FixedFollow { get; init => field = value ?? new(); } = new();
+    public AirportFilmOption Sunrise { get; init => field = value ?? new(); } = new();
+    public AirportFilmOption Sunset { get; init => field = value ?? new(); } = new();
+
+    [JsonInclude]
+    internal Dictionary<string, AirportFilmOption> AircraftShots { get; private set; } = [];
+    internal AirportFilmOption Shot(AircraftShotKind kind)
+    {
+        AircraftShots ??= [];
+        string key = kind.ToString();
+        if (!AircraftShots.TryGetValue(key, out var option) || option == null)
+            AircraftShots[key] = option = new();
+        return option;
+    }
+
     private int _fixedAirportWeight = 1;
     public int FixedAirportWeight
     {
@@ -411,6 +431,65 @@ public sealed class AirportTourSettings : ObservableObject
         return ViewpointGrid.IsValidIndex(index) ? ViewpointGrid.GetLabel(index) : "";
     }
 
+    // Scale only when the old ratio exceeds the 1..100 picker range.
+    private static int Fit(int value, int maximum) =>
+        (int)Math.Round(value * (double)MaximumWeight / Math.Max(MaximumWeight, maximum), MidpointRounding.AwayFromZero);
+
+    private void MigrateCameraWeights(bool hasStayPercent)
+    {
+        int airport = (FixedAirportEnableBit ? FixedAirportWeight : 0) +
+                      (AirportOrbitEnableBit ? AirportOrbitWeight : 0);
+        int local = AircraftOrbitEnableBit ? AircraftOrbitWeight : 0;
+        int large = LargeAircraftOrbitEnableBit ? LargeAircraftOrbitWeight : 0;
+        int maximum = Math.Max(airport, local + large);
+        AirportGroup.EnableBit = airport > 0;
+        AirportGroup.Weight = Fit(airport, maximum);
+        AircraftGroup.EnableBit = local + large > 0;
+        AircraftGroup.Weight = Fit(local + large, maximum);
+
+        // Flatten the former large-aircraft percentages. One eligible solar
+        // shot used to draw 60% of large-aircraft visits (60:40 = 3:2).
+        int percent = LargeAircraftCinematicEnableBit ? LargeAircraftCinematicPercent : 0;
+        var kinds = Enum.GetValues<AircraftShotKind>();
+        int total = 2 * 100 * kinds.Length;
+        int normal = large * (100 - percent) * kinds.Length;
+        int special = large * 2 * percent;
+        int solar = large * total * 3 / 2;
+        int limit = Math.Max(local * total, solar);
+        NormalOrbit.EnableBit = FixedFollow.EnableBit = normal > 0;
+        NormalOrbit.Weight = FixedFollow.Weight = Fit(normal, limit);
+        Sunrise.EnableBit = Sunset.EnableBit = solar > 0;
+        Sunrise.Weight = Sunset.Weight = Fit(solar, limit);
+        foreach (var kind in kinds)
+        {
+            var option = Shot(kind);
+            option.EnableBit = special > 0;
+            option.Weight = Fit(special, limit);
+        }
+        if (local > 0 && large > 0) AircraftOrbitWeight = Fit(local * total, limit);
+
+        // Keep approach settings intact. Only the post-arrival shots share
+        // their draw with the fixed and orbit cameras.
+        if (!hasStayPercent) return;
+        if (AirportFilmStayPercent == 0) AirportCinematicStayEnableBit = false;
+        if (!AirportCinematicStayEnableBit || airport == 0) return;
+        var stay = Enum.GetValues<AirportFilmMode>().Where(mode => mode >= AirportFilmMode.RunwayAlong)
+            .Select(Film).Where(option => option.EnableBit).ToArray();
+        if (stay.Length == 0) return;
+        if (AirportFilmStayPercent == 100)
+        {
+            FixedAirportEnableBit = AirportOrbitEnableBit = false;
+            return;
+        }
+        int basicFactor = (100 - AirportFilmStayPercent) * stay.Sum(option => option.Weight);
+        int filmFactor = AirportFilmStayPercent * airport;
+        int basicMax = Math.Max(FixedAirportEnableBit ? FixedAirportWeight : 0, AirportOrbitEnableBit ? AirportOrbitWeight : 0);
+        int stayMax = Math.Max(basicFactor * basicMax, filmFactor * stay.Max(option => option.Weight));
+        if (FixedAirportEnableBit) FixedAirportWeight = Fit(FixedAirportWeight * basicFactor, stayMax);
+        if (AirportOrbitEnableBit) AirportOrbitWeight = Fit(AirportOrbitWeight * basicFactor, stayMax);
+        foreach (var option in stay) option.Weight = Fit(option.Weight * filmFactor, stayMax);
+    }
+
     public static AirportTourSettings Load(string path)
     {
         if (!File.Exists(path)) return new();
@@ -427,6 +506,10 @@ public sealed class AirportTourSettings : ObservableObject
             // Preserve the viewing time when opening an existing profile.
             result.StaySeconds = Math.Clamp(seconds, 10, 3600) - 2 * result.FadeSeconds - 0.15;
         }
+        if (document.RootElement.ValueKind == JsonValueKind.Object
+            && !document.RootElement.TryGetProperty(nameof(AirportGroup), out _)
+            && !document.RootElement.TryGetProperty(nameof(AircraftGroup), out _))
+            result.MigrateCameraWeights(document.RootElement.TryGetProperty(nameof(AirportFilmStayPercent), out _));
         return result;
     }
 

@@ -58,17 +58,63 @@ internal static partial class Program
 
     private static void TestTourWeights(SettingsWindow window, AirportTourSettings tour, string directory)
     {
-        var page = window.Tabs.Items.OfType<TabItem>().Single(t => t.Header as string == "視点・空港巡回");
-        var panel = (StackPanel)((ScrollViewer)page.Content).Content;
-        var rows = panel.Children.OfType<StackPanel>().Where(r=>r.Children.OfType<CheckBox>().Any()).ToArray();
-        Check(rows.Length==7 && !tour.LargeAircraftOrbitEnableBit, "Seven weighted camera controls, new mode off");
-        foreach (var row in rows)
+        StackPanel Page(string title) => (StackPanel)((ScrollViewer)window.Tabs.Items.OfType<TabItem>()
+            .Single(t => t.Header as string == title).Content).Content;
+        static IEnumerable<StackPanel> Rows(Panel root)
         {
-            var box = row.Children.OfType<CheckBox>().Single();
-            var picker = row.Children.OfType<ComboBox>().Single();
-            Check((int)picker.SelectedItem==1 && picker.IsEnabled==box.IsChecked,"Default camera weight");
+            foreach (var child in root.Children.OfType<Panel>())
+            {
+                if (child is StackPanel row && row.Children.OfType<CheckBox>().Any() && row.Children.OfType<ComboBox>().Any())
+                    yield return row;
+                foreach(var item in Rows(child)) yield return item;
+            }
+        }
+        var panel=Page("視点・空港巡回");
+        var entrance=Rows(panel).ToArray();
+        var airport=Rows(Page("空港演出")).ToArray();
+        var flight=Rows(Page("飛行機 Orbit")).ToArray();
+        Check(entrance.Length==2 && flight.Length==20, "Two group weights and twenty aircraft weights");
+        static void Set(StackPanel[] rows,object source,int weight,string name="Weight")
+        {
+            var row=rows.Single(r=>{
+                var binding=r.Children.OfType<ComboBox>().Single().GetBindingExpression(ComboBox.SelectedItemProperty)?.ParentBinding;
+                return binding!=null && binding.Source==source && binding.Path.Path==name;
+            });
+            var box=row.Children.OfType<CheckBox>().Single();
+            var picker=row.Children.OfType<ComboBox>().Single();
+            box.SetCurrentValue(CheckBox.IsCheckedProperty,false);
+            Check(!picker.IsEnabled,"Disabled camera weight "+name);
             box.SetCurrentValue(CheckBox.IsCheckedProperty,true);
-            Check(picker.IsEnabled,"Camera weight enabled");
+            Check(picker.IsEnabled,"Enabled camera weight "+name);
+            picker.SetCurrentValue(ComboBox.SelectedItemProperty,weight);
+        }
+        Set(entrance,tour.AirportGroup,3);
+        Set(entrance,tour.AircraftGroup,7);
+        var previous=window.Tabs.SelectedItem;
+        foreach(var (row,title) in entrance.Zip(new[]{"空港演出","飛行機 Orbit"}))
+        {
+            row.Children.OfType<Button>().Single().RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+            Check(window.Tabs.SelectedItem is TabItem tab && tab.Header as string==title,"Group settings shortcut "+title);
+        }
+        window.Tabs.SelectedItem=previous;
+        Set(airport,tour,1,nameof(tour.FixedAirportWeight));
+        Set(airport,tour,2,nameof(tour.AirportOrbitWeight));
+        Set(airport,tour,1,nameof(tour.MajorAirportOverviewWeight));
+        Set(airport,tour,1,nameof(tour.MajorAirportStandardViewWeight));
+        Set(airport,tour,1,nameof(tour.MajorAirportZoomWeight));
+        Set(flight,tour,7,nameof(tour.AircraftOrbitWeight));
+        Set(flight,tour.NormalOrbit,3);
+        Set(flight,tour.FixedFollow,4);
+        Set(flight,tour.Sunrise,5);
+        Set(flight,tour.Sunset,6);
+        foreach(var kind in Enum.GetValues<AircraftShotKind>()) Set(flight,tour.Shot(kind),10+(int)kind);
+        foreach (var (title,enabled) in new[]{("全カメラの選択を解除",false),("全カメラを選択",true)})
+        {
+            var button=Page("飛行機 Orbit").Children.OfType<StackPanel>().SelectMany(p=>p.Children.OfType<Button>())
+                .Single(b=>b.Content as string==title);
+            button.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+            Check(flight.All(row=>row.Children.OfType<CheckBox>().Single().IsChecked==enabled) &&
+                tour.NormalOrbit.Weight==3 && tour.AircraftGroup.Weight==7,"Flight bulk selection preserves weights");
         }
         var planner = new AirportTourPlanner(new Random(82));
         var airports = AirportTourPlanner.Airports.Where(a=>a.Code is "RJTT" or "RJAA").ToArray();
@@ -76,23 +122,14 @@ internal static partial class Program
             shot.IsMajorAirportStandardView ? 1 : shot.IsMajorAirportZoom ? 2 : -1;
         Check(Enumerable.Range(0,5).Select(i=>View(planner.PlanSpecifiedShot(airports[0],tour,1,i,true)))
             .SequenceEqual(new[]{-1,0,1,0,2}),"Original equal-weight cycle");
-        var approach=panel.Children.OfType<CheckBox>().Single(b=>
+        var approach=Page("空港演出").Children.OfType<CheckBox>().Single(b=>
             b.GetBindingExpression(CheckBox.IsCheckedProperty)?.ParentBinding.Path.Path==nameof(tour.AirportApproachEnableBit));
         Check(approach.IsChecked==false && !tour.AirportApproachEnableBit,"Airport approach defaults off");
         approach.SetCurrentValue(CheckBox.IsCheckedProperty,true);
         Check(tour.AirportApproachEnableBit,"Airport approach control binding");
         TestAirportApproaches(tour);
-        var cinematic = panel.Children.OfType<CheckBox>().Single(b =>
-            b.GetBindingExpression(CheckBox.IsCheckedProperty)?.ParentBinding.Path.Path == nameof(tour.LargeAircraftCinematicEnableBit));
-        Check(cinematic.IsChecked == true && tour.LargeAircraftCinematicPercent == 50, "Cinematic defaults");
-        cinematic.SetCurrentValue(CheckBox.IsCheckedProperty, false);
-        Check(!tour.LargeAircraftCinematicEnableBit, "Cinematic switch binding");
-        tour.LargeAircraftCinematicPercent = 150;
-        Check(tour.LargeAircraftCinematicPercent == 100, "Cinematic upper limit");
-        tour.LargeAircraftCinematicPercent = 37;
-        int[] weights=[1,2,7,10,1,2,7];
-        for(int i=0;i<rows.Length;i++)
-            rows[i].Children.OfType<ComboBox>().Single().SetCurrentValue(ComboBox.SelectedItemProperty,weights[i]);
+        Set(airport,tour,2,nameof(tour.MajorAirportStandardViewWeight));
+        Set(airport,tour,7,nameof(tour.MajorAirportZoomWeight));
         tour.LargeAircraftOrbitDistanceMeters=15000;
         tour.LargeAircraftApproachSeconds=16;
         tour.LargeAircraftOrbitSpeedDegPerSecond=5;
@@ -104,26 +141,21 @@ internal static partial class Program
             original.MajorAirportZoomWeight==1,"Legacy tour weights");
         tour.Save(path);
         var saved=AirportTourSettings.Load(path);
-        Check(original.LargeAircraftCinematicEnableBit && original.LargeAircraftCinematicPercent == 50 &&
-            !saved.LargeAircraftCinematicEnableBit && saved.LargeAircraftCinematicPercent == 37, "Cinematic settings round trip");
+        Check(saved.AirportGroup is {EnableBit:true,Weight:3} && saved.AircraftGroup is {EnableBit:true,Weight:7} &&
+            saved.FixedAirportWeight==1 && saved.AirportOrbitWeight==2 && saved.AircraftOrbitWeight==7 &&
+            saved.NormalOrbit.Weight==3 && saved.FixedFollow.Weight==4 && saved.Sunrise.Weight==5 && saved.Sunset.Weight==6 &&
+            Enum.GetValues<AircraftShotKind>().All(k=>saved.Shot(k).EnableBit && saved.Shot(k).Weight==10+(int)k),
+            "Grouped and per-shot weights persisted");
         Check(!original.AirportApproachEnableBit && saved.AirportApproachEnableBit,"Airport approach legacy and saved settings");
         Check(original.LargeAircraftApproachSeconds==60 && original.LargeAircraftOrbitSpeedDegPerSecond==1 &&
-            !original.LargeAircraftOrbitEnableBit && original.LargeAircraftOrbitWeight==1 &&
-            saved.LargeAircraftOrbitEnableBit && saved.LargeAircraftOrbitWeight==10 &&
             saved.LargeAircraftOrbitDistanceMeters==15000 && saved.LargeAircraftApproachSeconds==16 &&
             saved.LargeAircraftOrbitSpeedDegPerSecond==5,"Large orbit configuration");
         var planes=airports.Select(a=>new RenderedAircraft { Key=a.Code, Flight="JAL123",TypeCode="B738",
             Lat=a.Latitude,Lon=a.Longitude,AltitudeFt=700,GroundSpeedKt=150 }).ToArray();
-        var random=new Random(22);
-        var cameras=new int[3];
         var specified=new int[3];
         var automatic=new int[3];
         for(int i=0;i<5000;i++)
         {
-            var camera=AirportTourVisitCamera.Select(saved,planes[0],random)!;
-            cameras[(int)camera.Mode]++;
-            Check(AirportTourVisitCamera.Select(saved,null,random)!.Mode!=AirportTourCameraMode.AircraftOrbit,
-                "No tracking without a target");
             int slot=i%5;
             int direct=View(planner.PlanSpecifiedShot(airports[0],saved,1,slot,true));
             int auto=View(planner.Next(planes,false,enableMajorAirportOverview:true,
@@ -131,24 +163,13 @@ internal static partial class Program
             if(slot==0) Check(direct==-1 && auto==-1,"Non-major slot preserved");
             else { specified[direct]++; automatic[auto]++; }
         }
-        foreach(var counts in new[]{cameras,specified,automatic})
+        foreach(var counts in new[]{specified,automatic})
         {
             for(int i=0;i<3;i++)
                 Check(Math.Abs((double)counts[i]/counts.Sum()-new[]{.1,.2,.7}[i])<.035,"Weighted selection ratio");
             Console.WriteLine($"PASS tour weights 1:2:7 -> {string.Join("/",counts)}");
         }
-        var big=new RenderedAircraft { Key="ANA793",TypeCode="B763" };
-        int largeCount=0;
-        for(int i=0;i<10000;i++)
-        {
-            var camera=AirportTourVisitCamera.Select(saved,planes[0],random,big)!;
-            if(camera.Mode!=AirportTourCameraMode.LargeAircraftOrbit) continue;
-            Check(camera.Aircraft==big && camera.OrbitSpeedDegPerSecond==5,"Large orbit resolved camera");
-            largeCount++;
-        }
-        Check(Math.Abs(largeCount-5000)<200,"Large orbit weight against other modes");
-        Check(AirportTourVisitCamera.Select(saved,null,random,big,false)?.Aircraft==big,"Standalone large orbit");
-        Console.WriteLine($"PASS large orbit weight 10/20: {largeCount}/10000");
+        TestGroupSelection(saved,path);
         saved.MajorAirportZoomEnableBit=false;
         for(int i=0;i<50;i++)
         {
@@ -166,9 +187,67 @@ internal static partial class Program
                 enableMajorAirportStandardView:true,zoomSettings:saved)!;
             Check(!shot.IsMajorAirportOverview && (i%5==0 || View(shot)>0),"No eligible overview aircraft");
         }
-        saved.AirportOrbitEnableBit=saved.FixedAirportEnableBit=false;
-        Check(AirportTourVisitCamera.Select(saved,null,random)==null &&
-            AirportTourVisitCamera.Select(saved,planes[0],random)?.Aircraft==planes[0],"Aircraft-only cameras");
         Console.WriteLine("PASS tour weights legacy defaults, exclusions and regional slots");
+    }
+
+    private static void TestGroupSelection(AirportTourSettings cfg,string path)
+    {
+        var random=new Random(22);
+        var big=new RenderedAircraft { Key="ANA793",TypeCode="B763",GroundSpeedKt=410 };
+        var kinds=Enum.GetValues<AircraftShotKind>();
+        int CountAirport()
+        {
+            int count=0;
+            for(int i=0;i<20000;i++)
+            {
+                var pick=TourSelection.Draw(cfg,random,true,true,big,null);
+                Check(pick.HasValue,"Empty selection despite candidates");
+                if(pick?.Mode==AirportTourCameraMode.Airport) count++;
+            }
+            Check(Math.Abs(count-6000)<300,"Group ratios must not depend on child weights");
+            return count;
+        }
+        int before=CountAirport();
+        foreach(var kind in kinds) cfg.Shot(kind).EnableBit=false;
+        cfg.FixedFollow.EnableBit=false;
+        cfg.FixedAirportWeight=100;
+        int after=CountAirport();
+        cfg.AirportGroup.EnableBit=false;
+        int local=0;
+        for(int i=0;i<10000;i++)
+        {
+            var pick=TourSelection.Draw(cfg,random,true,true,big,null);
+            if(pick?.Mode==AirportTourCameraMode.AircraftOrbit) local++;
+            else Check(pick is { Mode: AirportTourCameraMode.LargeAircraftOrbit, Follow:null },"Only normal orbit allowed");
+        }
+        Check(Math.Abs(local-7000)<250,"Aircraft weights 7:3");
+        Check(TourSelection.Draw(cfg,random,true,false,null,null)==null &&
+            TourSelection.Draw(cfg,random,true,true,null,null)?.Mode==AirportTourCameraMode.AircraftOrbit,
+            "Aircraft group with no large target");
+        cfg.NormalOrbit.EnableBit=false;
+        foreach(var kind in kinds)
+        {
+            cfg.Shot(kind).EnableBit=true;
+            Check(TourSelection.Draw(cfg,random,false,false,big,null)?.Follow?.Shot?.Kind==kind,"Isolated shot "+kind);
+            cfg.Shot(kind).EnableBit=false;
+        }
+        Check(TourSelection.Draw(cfg,random,true,false,big,null)==null,"No solar mode outside solar window");
+        cfg.AirportGroup.EnableBit=true;
+        Check(TourSelection.Draw(cfg,random,true,false,big,null)?.Mode==AirportTourCameraMode.Airport,
+            "Unavailable aircraft modes excluded from entrance draw");
+        cfg.AircraftGroup.EnableBit=false;
+        Check(TourSelection.Draw(cfg,random,false,true,big,null)==null,"Do not re-enable a disabled group");
+        File.WriteAllText(path,"""{"FixedAirportEnableBit":true,"FixedAirportWeight":3,"AirportOrbitEnableBit":false,"AircraftOrbitEnableBit":true,"AircraftOrbitWeight":7,"LargeAircraftOrbitEnableBit":false,"AirportFilmStayPercent":0}""");
+        var legacy=AirportTourSettings.Load(path);
+        Check(legacy.AirportGroup.Weight*7==legacy.AircraftGroup.Weight*3 && !legacy.AirportCinematicStayEnableBit &&
+            !legacy.NormalOrbit.EnableBit && !legacy.FixedFollow.EnableBit && !legacy.Sunrise.EnableBit && !legacy.Sunset.EnableBit &&
+            kinds.All(k=>!legacy.Shot(k).EnableBit),"Legacy disabled choices and group migration");
+        File.WriteAllText(path,"""{"FixedAirportEnableBit":true,"AirportOrbitEnableBit":true,"LargeAircraftOrbitEnableBit":true,"LargeAircraftCinematicPercent":100,"AirportFilmStayPercent":100}""");
+        var filmsOnly=AirportTourSettings.Load(path);
+        Check(filmsOnly.AirportGroup.EnableBit && filmsOnly.AircraftGroup.EnableBit &&
+            !filmsOnly.FixedAirportEnableBit && !filmsOnly.AirportOrbitEnableBit &&
+            !filmsOnly.NormalOrbit.EnableBit && !filmsOnly.FixedFollow.EnableBit &&
+            kinds.All(k=>filmsOnly.Shot(k).EnableBit),"Legacy 100% cinematic selections");
+        Console.WriteLine($"PASS group weights 3:7 before/after changing inner weights {before}/{after} of 20000, local {local}/10000");
     }
 }

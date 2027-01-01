@@ -1,9 +1,24 @@
 using Win_JapanMap.Services;
+using Win_JapanMap.Settings;
+using Win_AirMap.Models;
 
 internal static partial class Program
 {
+    private static AirportTourSettings FollowWeights()
+    {
+        var cfg=new AirportTourSettings();
+        cfg.NormalOrbit.EnableBit=cfg.FixedFollow.EnableBit=true;
+        cfg.NormalOrbit.Weight=cfg.FixedFollow.Weight=1;
+        cfg.Sunrise.EnableBit=cfg.Sunset.EnableBit=true;
+        cfg.Sunrise.Weight=cfg.Sunset.Weight=3;
+        foreach(var kind in Enum.GetValues<AircraftShotKind>()) cfg.Shot(kind).EnableBit=false;
+        return cfg;
+    }
+
     private static void TestSolarFollow()
     {
+        var cfg=FollowWeights();
+        var plane=new RenderedAircraft { Key="ANA793",TypeCode="B763" };
         const double lat=35.55, lon=139.78, height=9700;
         var day=new DateTimeOffset(2026,12,31,0,0,0,TimeSpan.FromHours(9));
         var events=Enumerable.Range(0,1440).Select(m=>SolarFollow.NearEvent(day.AddMinutes(m),lat,lon,height)).ToArray();
@@ -23,7 +38,7 @@ internal static partial class Program
             int solar=0, orbit=0;
             for(int i=0;i<36000;i++)
             {
-                var path=LargeAircraftFollowPath.Choose(random,sun);
+                var path=TourSelection.Draw(cfg,random,false,false,plane,sun)!.Value.Follow;
                 if(path==null) orbit++;
                 else if(path.Value.Sun==sun) solar++;
             }
@@ -45,13 +60,15 @@ internal static partial class Program
     {
         TestSolarFollow();
         TestCinematicShots();
+        var cfg=FollowWeights();
+        var plane=new RenderedAircraft { Key="ANA793",TypeCode="B763" };
         const int trials = 36000;
         var random = new Random(793);
         var directions = new int[9];
         double minPitch = 17, maxPitch = 0, minDistance = 700, maxDistance = 500;
         for (int i = 0; i < trials; i++)
         {
-            if (LargeAircraftFollowPath.Choose(random) is not { } path) continue;
+            if (TourSelection.Draw(cfg,random,false,false,plane,null)!.Value.Follow is not { } path) continue;
             Check(path.Direction is >= 0 and < 9 && path.Pitch is >= 0 and <= 17 &&
                 path.Distance is >= 500 and <= 700, "Large follow random bounds");
             directions[path.Direction]++;

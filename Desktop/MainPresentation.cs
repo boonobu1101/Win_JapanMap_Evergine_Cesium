@@ -239,7 +239,7 @@ internal sealed partial class GeoPreview
             tour.EnableBit=true;
             planned=null;cycle=0;preloadCycle=-1;
             nextTour=DateTime.MinValue;
-            wide.Orbit=tour.AirportOrbitEnableBit;
+            wide.Orbit=false;
             NextAirport();
         });
         var rowButton=Add(right,"PlayRow",()=>PlayViews(Math.Max(0,mode.SelectedIndex-bookmarkStart),true));
@@ -492,7 +492,8 @@ internal sealed partial class GeoPreview
         UpdateOrbitMode();
         metrics.Text=wide.Metrics;
         upcoming.Text=planned?.Large is {} large ? "  次の大型機 "+FlightName(large) :
-            planned?.Shot is {} shot ? "  次の空港 "+shot.Airport.Name :tour.EnableBit?"  次の空港: 未選定（切替約15秒前に選定）":"";
+            planned?.Camera is { Mode: AirportTourCameraMode.AircraftOrbit, Aircraft: {} local } ? "  次の離着陸機 "+FlightName(local) :
+            planned?.Shot is {} shot ? "  次の空港 "+shot.Airport.Name :tour.EnableBit?"  次の撮影は切替約15秒前に選定":"";
         credit.Text=CreditLine(wide.Credit,CloudCredit(compact:true));
         refreshScreenOverlays?.Invoke();
         info.Text=vm.StatusText;

@@ -87,7 +87,7 @@ internal sealed partial class GeoPreview
     }
 
     private RenderedAircraft? CurrentLarge(string key) =>
-        (flightPreviewActive || (tour.EnableBit && tour.LargeAircraftOrbitEnableBit)) &&
+        (flightPreviewActive || (tour.EnableBit && tour.AircraftGroup.EnableBit)) &&
         CurrentFlight(key) is {} plane && LargeAircraftSelector.IsEligible(plane,vm.Settings.MaxAgeSeconds)
             ? plane : null;
 
@@ -207,7 +207,7 @@ internal sealed partial class GeoPreview
 
     private bool resumeAirportTour;
     private IReadOnlyDictionary<string,RenderedAircraft> GetOrbitTargets()
-        => tour.AircraftOrbitEnableBit
+        => tour.AircraftGroup.EnableBit && tour.AircraftOrbitEnableBit && options.Wide.ShowModelsEnableBit
             ? AirportTourVisitCamera.FindOrbitTargets(latest,options.Wide.ShowGroundEnableBit,vm.Settings.MaxAgeSeconds,
                 options.ShowFlightsUnrelatedToJapanEnableBit,preferDeparture:(planeTourCount+1)%10==0)
             : new Dictionary<string,RenderedAircraft>();

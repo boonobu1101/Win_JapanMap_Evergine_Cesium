@@ -17,12 +17,42 @@ internal static class AirportFilmSelection
             (film ?? Direct, film.HasValue ? settings.AirportFilmApproachWeight : 0)) ?? Direct;
     }
 
-    internal static AirportFilmMode? Stay(AirportTourSettings settings, AirportFilmEnvironment sky,
+    private static int Weight(AirportTourSettings settings, AirportFilmMode mode,
+        AirportFilmEnvironment sky, bool traffic, bool departure)
+    {
+        var option = settings.Film(mode);
+        if (!option.EnableBit || !Available(mode, sky, traffic, departure)) return 0;
+        return option.Weight * (settings.AirportFilmPriorityEnableBit ? Priority(mode, sky, traffic) : 1);
+    }
+
+    internal static bool HasStay(AirportTourSettings settings, AirportFilmEnvironment sky,
+        bool traffic, bool departure)
+    {
+        if (settings.FixedAirportEnableBit || settings.AirportOrbitEnableBit) return true;
+        if (!settings.AirportCinematicStayEnableBit) return false;
+        for (var mode = RunwayAlong; mode <= PullAway; mode++)
+            if (Weight(settings, mode, sky, traffic, departure) > 0) return true;
+        return false;
+    }
+
+    internal static (AirportFilmMode? Film, bool Orbit) Stay(AirportTourSettings settings, AirportFilmEnvironment sky,
         Random random, bool traffic, bool departure)
     {
-        if (!settings.AirportCinematicStayEnableBit || random.Next(100) >= settings.AirportFilmStayPercent)
-            return null;
-        return Draw(settings, sky, random, RunwayAlong, PullAway, traffic, departure);
+        int fixedView = settings.FixedAirportEnableBit ? settings.FixedAirportWeight : 0;
+        int orbit = settings.AirportOrbitEnableBit ? settings.AirportOrbitWeight : 0;
+        int total = fixedView + orbit;
+        Span<int> weights = stackalloc int[PullAway - RunwayAlong + 1];
+        weights.Clear();
+        if (settings.AirportCinematicStayEnableBit)
+            for (var mode = RunwayAlong; mode <= PullAway; mode++)
+                total += weights[mode - RunwayAlong] = Weight(settings, mode, sky, traffic, departure);
+        if (total == 0) return default;
+        int ticket = random.Next(total);
+        if ((ticket -= fixedView) < 0) return default;
+        if ((ticket -= orbit) < 0) return (null,true);
+        for (int i=0; i<weights.Length; i++)
+            if ((ticket -= weights[i]) < 0) return (RunwayAlong+i,false);
+        throw new InvalidOperationException("Invalid airport camera weights");
     }
 
     internal static bool Available(AirportFilmMode mode, AirportFilmEnvironment sky, bool traffic, bool departure) =>
@@ -44,9 +74,7 @@ internal static class AirportFilmSelection
         int total = 0;
         for (var mode = first; mode <= last; mode++)
         {
-            var option = settings.Film(mode);
-            if (option.EnableBit && Available(mode, sky, traffic, departure))
-                total += option.Weight * (settings.AirportFilmPriorityEnableBit ? Priority(mode, sky, traffic) : 1);
+            total += Weight(settings, mode, sky, traffic, departure);
             weights[mode - first] = total;
         }
         if (total == 0) return null;
