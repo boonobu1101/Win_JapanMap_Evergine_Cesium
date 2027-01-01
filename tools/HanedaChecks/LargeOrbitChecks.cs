@@ -350,8 +350,55 @@ internal static partial class Program
         Console.WriteLine("PASS DX11 large orbit aircraft centred at seven camera positions");
     }
 
+    private static void TestOrbitCameraHeading()
+    {
+        var camera=new OrbitCameraHeading();
+        var follow=new LargeAircraftFollowPath(2,10,600);
+        foreach (int fps in new[]{30,60,120})
+        {
+            double dt=1d/fps, rawPeak=0, filteredPeak=0;
+            camera.Reset(0);
+            for (int frame=1; frame<=fps*10; frame++)
+            {
+                double time=frame*dt;
+                double noisy=(360+Math.Sin(4*Math.PI*time))%360;
+                double track=camera.Advance(noisy,dt);
+                if (time<3) continue;
+                double Yaw(double degrees)=>follow.Sample(60+time,degrees).Yaw*180/Math.PI;
+                double Error(double degrees)=>Math.Abs(CommonGeoRenderer.AircraftSegment.Turn(Yaw(0),Yaw(degrees)));
+                rawPeak=Math.Max(rawPeak,Error(noisy));
+                filteredPeak=Math.Max(filteredPeak,Error(track));
+            }
+            Check(rawPeak>.98 && filteredPeak<.07,"Orbit heading jitter at "+fps);
+            Console.WriteLine($"PASS orbit heading {fps}fps 2Hz yaw peak {rawPeak:F4} -> {filteredPeak:F4} deg");
+
+            camera.Reset(355);
+            double previous=355;
+            for(int frame=1; frame<=fps*8; frame++)
+            {
+                double desired=355+Math.Min(15,frame*dt*3);
+                double angle=camera.Advance(desired%360,dt);
+                Check(angle>=previous-1e-7 && angle<=desired+.01 && desired-angle<2.6,"Follow real turn through north");
+                previous=angle;
+            }
+            Check(Math.Abs(previous-370)<.16,"Orbit tracks a sustained heading change");
+            camera.Reset(90);
+            Check(camera.Advance(90.1,dt)==90 && camera.Advance(double.NaN,dt)==90,"Reset and reject small fluctuations");
+            Check(Math.Abs(camera.Advance(255,dt)-90)<.04,"Bound one-frame heading spike");
+        }
+        camera.Reset(120);
+        for(int i=0;i<300;i++)
+        {
+            double t=35+i/60d;
+            var track=camera.Advance(120,1d/60);
+            Check(LargeAircraftOrbitPath.Sample(t,track,12000,2,30)==LargeAircraftOrbitPath.Sample(t,120,12000,2,30),
+                "Orbit speed and zoom preserved on steady track");
+        }
+    }
+
     private static void TestLargeOrbit()
     {
+        TestOrbitCameraHeading();
         static RenderedAircraft Plane(string type, bool ground=false, double age=1,
             double? track=255, double opacity=1, double? altitude=31875, double? speed=374) => new()
         {

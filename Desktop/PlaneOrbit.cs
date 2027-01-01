@@ -313,7 +313,15 @@ internal sealed partial class GeoPane
             ? SolarFollow.NearEvent(now,plane.Lat,plane.Lon,(plane.AltitudeFt??0)*.3048)
             : null;
 
-    internal void BeginFlightOrbit(double track) { ground=default; yaw=-(float)(track*Math.PI/180); Subscribe(); }
+    private readonly OrbitCameraHeading cameraHeading = new();
+
+    internal void BeginFlightOrbit(double track)
+    {
+        cameraHeading.Reset(track);
+        ground=default;
+        yaw=-(float)(track*Math.PI/180);
+        Subscribe();
+    }
     internal void EndFlightOrbit()
     {
         renderer.LargeOrbitTargetKey=null;
@@ -411,7 +419,7 @@ internal sealed partial class GeoPane
         {
             if(approachSeconds>0)
             {
-                double track=sample?.TrackDegrees??aircraft.TrackDeg??0;
+                double track=cameraHeading.Advance(sample?.TrackDegrees??aircraft.TrackDeg??double.NaN,delta);
                 var path=follow?.Sample(elapsed,track) ?? LargeAircraftOrbitPath.Sample(elapsed,track,distance,rate,approachSeconds,orbitSeconds);
                 if (follow?.Shot is { Kind: AircraftShotKind.Flyby } && elapsed >= approachSeconds)
                 {
@@ -425,7 +433,7 @@ internal sealed partial class GeoPane
             }
             else if(automatic)
             {
-                double track=sample?.TrackDegrees??aircraft.TrackDeg??0;
+                double track=cameraHeading.Advance(sample?.TrackDegrees??aircraft.TrackDeg??double.NaN,delta);
                 double bearing=(track+180+90*Math.Sin(elapsed*rate/90))*Math.PI/180;
                 yaw=(float)(Math.PI-bearing);
                 pitchRad=Math.Atan2(800,2500);
