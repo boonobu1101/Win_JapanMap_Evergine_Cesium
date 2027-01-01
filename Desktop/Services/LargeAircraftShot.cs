@@ -64,14 +64,15 @@ internal sealed record LargeAircraftShot(AircraftShotKind Kind, int Side, double
     private static double Sweep(double t) =>
         t < .1 ? t*t/.18 : t > .9 ? 1-(1-t)*(1-t)/.18 : (t-.05)/.9;
 
-    internal (double Distance, double Pitch, double Yaw) Sample(double elapsed, double track)
+    internal (double Distance, double Pitch, double Yaw) Sample(double elapsed, double track, double flybyLead = 1)
     {
         double t = Math.Clamp(elapsed / Approach, 0, 1);
         double u = Math.Clamp((elapsed - Approach) / (TotalSeconds - Approach), 0, 1);
         double a = Sweep(u);
         double bearing = StartBearing;
         double pitch = double.Lerp(75, StartPitch, Ease(t));
-        double range = LargeAircraftOrbitPath.Travel(100_000, StartDistance, t);
+        double approachRange = Kind == AircraftShotKind.Flyby ? Math.Max(500, StartDistance * flybyLead) : StartDistance;
+        double range = LargeAircraftOrbitPath.Travel(100_000, approachRange, t);
         if (Kind == AircraftShotKind.Spiral)
             bearing += Side * 65 * Sweep(t);
 
@@ -132,7 +133,7 @@ internal sealed record LargeAircraftShot(AircraftShotKind Kind, int Side, double
                     range = LargeAircraftOrbitPath.Travel(StartDistance, 500, u);
                     break;
                 case AircraftShotKind.Flyby:
-                    range = StartDistance; // Live displacement is applied by FlybyAnchor.
+                    range = approachRange; // Live displacement is applied by FlybyAnchor.
                     break;
                 case AircraftShotKind.PullAway:
                     range = LargeAircraftOrbitPath.Travel(StartDistance, 2_500_000, u);

@@ -139,7 +139,7 @@ internal static partial class Program
             void Pair(string name,DateTimeOffset time,float yaw,float tilt,float distance)
             {
                 renderer.SolarTime=time;
-                renderer.AnimateSun=true;
+                renderer.SolarEffects=true;
                 renderer.Style=new(){ Atmosphere=true, Night=true, Auto=true, TaxiwayLights=true, MapQualityPercent=125 };
                 uint baseline=0;
                 foreach(bool realistic in new[]{false,true})

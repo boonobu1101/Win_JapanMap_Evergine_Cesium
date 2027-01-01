@@ -3,7 +3,8 @@ namespace Win_JapanMap.Services;
 internal static class LargeAircraftOrbitPath
 {
     private const double LegSeconds = 30;
-    internal static double Duration(double approachSeconds, double staySeconds) =>
+    internal static double Duration(double approachSeconds, double staySeconds, double orbitSeconds = 0) =>
+        orbitSeconds > 0 ? approachSeconds + orbitSeconds :
         Math.Max(staySeconds, approachSeconds + 4 * LegSeconds);
 
     // Smooth in log distance to keep the apparent zoom gradual near the aircraft.
@@ -16,7 +17,7 @@ internal static class LargeAircraftOrbitPath
     }
 
     internal static (double Distance, double Pitch, double Yaw) Sample(
-        double elapsed, double track, double distance, double speed, double approachSeconds)
+        double elapsed, double track, double distance, double speed, double approachSeconds, double orbitSeconds = 120)
     {
         double t = approachSeconds > 0 ? Math.Clamp(elapsed / approachSeconds, 0, 1) : 1;
         double blend = t * t * (3 - 2 * t);
@@ -24,16 +25,18 @@ internal static class LargeAircraftOrbitPath
         // Interpolate logarithmically so a constant change in zoom gives a steady apparent scale.
         double range = Travel(startDistance, distance, t);
         double pitch = 75 - 70 * blend;
-        double orbitSeconds = Math.Max(0, elapsed - approachSeconds);
-        if (orbitSeconds > 0)
+        // Fit both zoom cycles into the requested hold. Zero retains the original cadence.
+        double orbitTime = Math.Max(0, elapsed - approachSeconds);
+        if (orbitSeconds > 0) orbitTime *= 4 * LegSeconds / orbitSeconds;
+        if (orbitTime > 0)
         {
             // Only the first inward leg starts from the configured side view.
-            double phase = orbitSeconds % (2 * LegSeconds);
+            double phase = orbitTime % (2 * LegSeconds);
             range = phase < LegSeconds
-                ? Travel(orbitSeconds < LegSeconds ? distance : 6000, 500, phase / LegSeconds)
-                : Travel(500, 6000, (phase - LegSeconds) / LegSeconds);
+                ? Travel(orbitTime < LegSeconds ? distance : 4500, 800, phase / LegSeconds)
+                : Travel(800, 4500, (phase - LegSeconds) / LegSeconds);
         }
-        double rotation = speed * orbitSeconds;
+        double rotation = speed * orbitTime;
         return (range, pitch, (90 - track - rotation) * Math.PI / 180);
     }
 }

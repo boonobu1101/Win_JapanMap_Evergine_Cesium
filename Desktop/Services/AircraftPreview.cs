@@ -33,8 +33,7 @@ internal readonly record struct AircraftPreview(AircraftPreviewMode Mode, Aircra
         AircraftPreviewMode.Cinematic => LargeAircraftFollowPath.Cinematic(random,
             aircraft.GroundSpeedKt ?? 0, sideDistance, Shot),
         AircraftPreviewMode.Sunrise or AircraftPreviewMode.Sunset =>
-            LargeAircraftFollowPath.Solar(random, SolarFollow.Preview(time, aircraft.Lat, aircraft.Lon,
-                (aircraft.AltitudeFt ?? 0)*.3048, Mode == AircraftPreviewMode.Sunrise)),
+            LargeAircraftFollowPath.Solar(random, new SolarFollow(time, Mode == AircraftPreviewMode.Sunrise)),
         _ => throw new ArgumentOutOfRangeException(nameof(Mode))
     };
 }

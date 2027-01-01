@@ -24,7 +24,7 @@ internal sealed partial class TerrainPass
     private RegionalLightMap? regionalSource;
     private ID3D11ShaderResourceView? regionalView;
     private DateTimeOffset lastSolar = DateTimeOffset.MinValue;
-    private bool animatedSun;
+    private bool solarEffectsEnabled;
     private double elevation;
     private Vector2 sunDirection;
     private TerrainView lastView;
@@ -96,7 +96,7 @@ internal sealed partial class TerrainPass
         // Use the horizon seen from the camera, including its dip at cruising altitude.
         // Peak colour at the crossing, then ease back to the ordinary daytime palette.
         Vector4 palette = default;
-        if (animatedSun && sunVisible)
+        if (solarEffectsEnabled && sunVisible)
         {
             float offset = Vector3.Dot(new Vector3(apparent.X, apparent.Y, apparent.Z), cameraUp) - localHorizon.W;
             solarGlow = FlightLighting.Smooth((offset + .095f) / .073f)
@@ -104,7 +104,7 @@ internal sealed partial class TerrainPass
             // The east component of the solar direction distinguishes dawn
             // from dusk even when the playback clock crosses midnight.
             float dawn = FlightLighting.Smooth((sunDirection.X + .12f) / .24f);
-            palette = new(dawn, offset, float.Lerp(.004653f, .029f, solarGlow), 0);
+            palette = new(dawn, offset, .029f, 0);
         }
         Span<Vector4> next = stackalloc Vector4[AtmosphereVectorCount]
         {
@@ -172,7 +172,7 @@ internal sealed partial class TerrainPass
         dc.PSSetShaderResource(3, mesh.Emission == null ? null! : emissionView!);
     }
 
-    public void Configure(FlightStyle style, DateTimeOffset time, double seconds, bool animateSun = false)
+    public void Configure(FlightStyle style, DateTimeOffset time, double seconds, bool solarEffects = true)
     {
         if (Style != style)
         {
@@ -183,11 +183,11 @@ internal sealed partial class TerrainPass
             dirtyAircraft = true;
         }
         var v = surface.View;
-        if (animatedSun != animateSun || (animateSun && time != lastSolar) || lastView != v || Math.Abs((time-lastSolar).TotalSeconds) >= 30
+        if (solarEffectsEnabled != solarEffects || lastView != v || Math.Abs((time-lastSolar).TotalSeconds) >= 30
             || (style.Atmosphere && !solarAtmosphere.Enabled))
         {
-            if (animatedSun != animateSun) InvalidateBackground();
-            animatedSun = animateSun;
+            if (solarEffectsEnabled != solarEffects) InvalidateBackground();
+            solarEffectsEnabled = solarEffects;
             lastSolar = time;
             lastView = v;
             (elevation,sunDirection)=FlightLighting.Sun(time,v.Latitude,v.Longitude);

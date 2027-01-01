@@ -28,16 +28,14 @@ internal static partial class Program
                 else if(path.Value.Sun==sun) solar++;
             }
             Check(Math.Abs(solar-21600)<500 && Math.Abs(orbit-7200)<500 && Math.Abs(28800-solar-orbit)<500,"Solar visit weights");
-            double previous=0;
             for(int i=0;i<=1800;i++)
             {
+                var time=sun.Reference.AddSeconds(i/60d);
                 double longitude=lon+i*.00004;
-                var pose=sun.Sample(60+i/60d,lat,longitude,height);
-                var elevation=CommonGeoRenderer.FlightLighting.Elevation(pose.Time,lat,longitude);
-                double above=elevation+pose.Pitch-SolarFollow.HorizonOffset;
-                double expected=rising ? -2.2+6.2*i/1800 : 4-6.2*i/1800;
-                Check(Math.Abs(above-expected)<.0001 && (i==0 || (rising ? above>previous : above<previous)),"Smooth solar crossing");
-                previous=above;
+                var pose=SolarFollow.Pose(time,1,lat,longitude,height);
+                var actual=CommonGeoRenderer.FlightLighting.Sun(time,lat,longitude).Direction;
+                Check(Math.Abs(pose.Yaw+Math.Atan2(actual.X,actual.Y))<1e-9 &&
+                    pose==SolarFollow.Pose(time,10,lat,longitude,height),"Real sun position independent of shot time");
             }
             Console.WriteLine($"PASS solar {sun.Name} solar={solar}, orbit={orbit}, fixed={36000-solar-orbit}, 1800 frames");
         }

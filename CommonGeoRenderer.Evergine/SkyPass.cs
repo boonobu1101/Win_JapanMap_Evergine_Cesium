@@ -97,7 +97,7 @@ internal sealed partial class TerrainPass
                     float radius = sqrt(radiusSquared);
                     float aa = atmosphereDisc.w;
                     float horizon = smoothstep(-aa, aa, dot(ray, atmosphereUp.xyz) - atmosphereUp.w);
-                    const float discRadius = .004653;
+                    float discRadius = max(.004653, solarPalette.z);
                     float disc = (1 - smoothstep(discRadius - aa, discRadius + aa, radius)) * horizon;
                     float halo = 1 - smoothstep(discRadius, .057, radius);
                     halo = halo * halo * .28 * horizon;

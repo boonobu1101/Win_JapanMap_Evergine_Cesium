@@ -11,6 +11,7 @@ namespace Win_AirMap;
 public partial class SettingsWindow : Window
 {
     internal TextBlock WeatherStatus { get; } = new() { TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,6,0,6) };
+    internal TextBlock OrbitModeStatus { get; } = new() { Text="大型機の撮影待ち", TextWrapping=TextWrapping.Wrap, FontSize=16 };
     internal event Action? WeatherRefresh;
     internal Func<AircraftPreviewChoice[]> OrbitFlightChoices { get; set; } = ()=>[];
     internal event Action<string,AircraftPreview>? AircraftPreviewRequested;
@@ -334,7 +335,7 @@ public partial class SettingsWindow : Window
         Field(tour,nameof(tour.LargeAircraftApproachSeconds),"上空から側面への移動（3～60秒）");
         Field(tour,nameof(tour.LargeAircraftOrbitSpeedDegPerSecond),"大型機の旋回速度（0.5～15度／秒）");
         panel.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), TextWrapping=TextWrapping.Wrap,
-            Text="日の出・日没の前後30分は朝日または夕日追尾を60％で優先します。残りの抽選で立体旋回・特殊撮影を指定確率で選び、それ以外は通常旋回と固定追尾を半々で選びます。\n立体旋回・特殊撮影は60秒で接近し、上下・前後の旋回、追い越し、定点通過、広域への引きなどから1種類を選びます。\n直前の距離・移動時間・速度は通常旋回用です。通常旋回は500 m～6 kmを片道30秒で往復します。固定追尾は60秒で9方向のいずれか（俯角0～17度、距離500～700 m）に移動し、30秒追尾します。" });
+            Text="日の出・日没の前後30分は朝日または夕日追尾を60％で優先します。残りの抽選で立体旋回・特殊撮影を指定確率で選び、それ以外は通常旋回と固定追尾を半々で選びます。\n立体旋回・特殊撮影では上下・前後の旋回、追い越し、定点通過、広域への引きなどから1種類を選びます。固定追尾では9方向から1つを選びます。\n上の距離・移動時間・速度は通常旋回用です。各演出の接近時間と撮影時間は「飛行機 Orbit」で設定できます。" });
         Field(tour,"AirportOrbitSpeedDegPerSecond","旋回速度（度／秒）");
         Field(tour,"AircraftOrbitSpeedDegPerSecond","離着陸機の旋回速度（度／秒）");
         Field(tour,"MinimumPitchDeg","最小俯角（度）");
@@ -455,6 +456,8 @@ public partial class SettingsWindow : Window
         SliderField("FineMapLabelCount","画面内の最大表示数（10～1000）",10,1000);
         SliderField("FineMapLabelsUpdateIntervalSeconds","カメラ移動時の更新間隔（1～120秒）",1,120);
         Page("地名");
+        OrbitModeStatus.Style=(Style)FindResource("PanelHeader");
+        panel.Children.Add(OrbitModeStatus);
         Heading("Wide の機体追従");
         panel.Children.Add(new TextBlock{Style=(Style)FindResource("SettingLabel"),Text="便名・機体名（選択または手入力）"});
         var targetRow=new StackPanel{Orientation=Orientation.Horizontal};
@@ -512,7 +515,7 @@ public partial class SettingsWindow : Window
         void OrbitNote(string text) => panel.Children.Add(new TextBlock {
             Style=(Style)FindResource("SettingLabel"),TextWrapping=TextWrapping.Wrap,Text=text,Margin=new Thickness(0,3,0,6) });
         OrbitNote("「更新」で候補を取得し、便名を選択してください。登録番号の手入力もできます。空欄なら飛行中の大型機を自動選択します。ボタンを押すと Wide で1回再生し、終了後は元の表示や巡回に戻ります。途中で止めるには Stop を押してください。");
-        OrbitNote("側面 Orbit は空港巡回の大型機設定を使います。ほかの演出は60秒で接近します。固定追尾は9方向から1つを選び、接近後に30秒間追尾します。");
+        OrbitNote("側面 Orbit は通常旋回の設定を使います。固定追尾は9方向から1つを選びます。各演出の時間はこのタブの下部で設定できます。");
         Button PreviewButton(string label, AircraftPreview preview)
         {
             var button=new Button { Content=label, Margin=new Thickness(2), Padding=new Thickness(6,3,6,3) };
@@ -525,28 +528,46 @@ public partial class SettingsWindow : Window
         shots.Children.Add(PreviewButton("おまかせ（下の15種類）",new(AircraftPreviewMode.Cinematic)));
         void Camera(string label, AircraftShotKind kind) =>
             shots.Children.Add(PreviewButton(label,new(AircraftPreviewMode.Cinematic,kind)));
-        Camera("上を回り込む",AircraftShotKind.Over);
-        Camera("下を回り込む",AircraftShotKind.Under);
-        Camera("前を回り込む",AircraftShotKind.Front);
-        Camera("後ろを回り込む",AircraftShotKind.Back);
-        Camera("斜め旋回",AircraftShotKind.Diagonal);
-        Camera("波打つ旋回",AircraftShotKind.Wave);
-        Camera("自由旋回",AircraftShotKind.Free);
-        Camera("追い越し撮影",AircraftShotKind.Overtake);
-        Camera("正面すれ違い",AircraftShotKind.HeadOn);
-        Camera("真上からの追尾",AircraftShotKind.Top);
-        Camera("下からの見上げ",AircraftShotKind.Belly);
-        Camera("後方追尾",AircraftShotKind.Tail);
-        Camera("螺旋降下 Orbit",AircraftShotKind.Spiral);
-        Camera("定点通過撮影",AircraftShotKind.Flyby);
-        Camera("引き離し撮影",AircraftShotKind.PullAway);
+        foreach(var kind in Enum.GetValues<AircraftShotKind>()) Camera(GeoPreview.ShotName(kind),kind);
         panel.Children.Add(shots);
         Heading("大型機の朝日・夕日テスト");
-        OrbitNote("60秒で接近し、30秒間で太陽が昇る・沈む演出を確認できます。");
+        OrbitNote("朝日・夕日とも、現在の太陽の方角へカメラを向けます。データ再生中は再生日時に従います。時間帯や大気散乱の設定によって太陽が見えないことがあります。");
         var tests=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,0)};
         tests.Children.Add(PreviewButton("朝日テスト",new(AircraftPreviewMode.Sunrise)));
         tests.Children.Add(PreviewButton("夕日テスト",new(AircraftPreviewMode.Sunset)));
         panel.Children.Add(tests);
+        Heading("大型機の撮影時間");
+        OrbitNote("空港巡回で選ばれた大型機と、上の「上空から大型機を追尾」「大型機の朝日・夕日テスト」に適用します。変更は次の撮影から反映されます。撮影全体の長さは接近時間と接近後の時間の合計です。");
+        void Seconds(string key, string title, string range)
+        {
+            var row=new StackPanel { Orientation=Orientation.Horizontal };
+            row.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), Text=title, Width=230 });
+            var box=new TextBox { Style=(Style)FindResource("SettingBox"), Width=96 };
+            var binding=box.SetBinding(TextBox.TextProperty,new Binding(key) {
+                Source=tour, Mode=BindingMode.TwoWay, UpdateSourceTrigger=UpdateSourceTrigger.Explicit });
+            void Commit()
+            {
+                binding.UpdateSource();
+                binding.UpdateTarget();
+            }
+            box.LostFocus+=(_,_)=>Commit();
+            box.KeyDown+=(_,e)=>{
+                if(e.Key!=System.Windows.Input.Key.Enter)return;
+                Commit();
+                e.Handled=true;
+            };
+            Closing+=(_,_)=>{if(box.IsFocused)Commit();};
+            row.Children.Add(box);
+            row.Children.Add(new TextBlock { Style=(Style)FindResource("SettingLabel"), Text=range, Margin=new Thickness(12,0,0,0) });
+            panel.Children.Add(row);
+        }
+        Seconds(nameof(tour.LargeAircraftApproachSeconds),"接近（通常旋回）","3～60秒　「視点・空港巡回」と共通");
+        Seconds(nameof(tour.LargeAircraftFollowApproachSeconds),"接近（その他の大型機演出）","3～180秒");
+        Seconds(nameof(tour.LargeAircraftOrbitSeconds),"接近後の通常旋回","1～3600秒　0で自動");
+        Seconds(nameof(tour.LargeAircraftFixedSeconds),"接近後の固定追尾","1～3600秒");
+        Seconds(nameof(tour.LargeAircraftShotSeconds),"接近後の立体旋回・特殊撮影","1～3600秒　0で自動");
+        Seconds(nameof(tour.LargeAircraftSolarSeconds),"接近後の朝日・夕日追尾","1～3600秒");
+        OrbitNote("通常旋回を自動にすると、接近後に120秒旋回し、撮影全体が空港の滞在時間より短い場合はその時間まで延長します。立体旋回・特殊撮影の自動設定では、演出に応じて接近後に90秒・150秒・180秒のいずれかで撮影します。");
         Page("飛行機 Orbit");
         Tabs.SelectedIndex=0;
     }

@@ -44,18 +44,12 @@ internal readonly record struct SolarFollow(DateTimeOffset Reference, bool Risin
         return low + (high - low) / 2;
     }
 
-    internal (DateTimeOffset Time, double Pitch, double Yaw) Sample(double elapsed, double lat, double lon, double height)
+    // The camera can approach the aircraft, but cannot advance the lighting clock.
+    internal static (double Pitch, double Yaw) Pose(DateTimeOffset time, double progress,
+        double lat, double lon, double height)
     {
-        const double approach = LargeAircraftFollowPath.ApproachSeconds;
-        double t = Math.Clamp((elapsed - approach) / (LargeAircraftFollowPath.DurationSeconds - approach), 0, 1);
-        double horizon = Horizon(height);
-        // Allow the enlarged disc (vertical radius ~1.52 degrees) to clear
-        // the horizon even with 0.57 degrees of refraction at sea level.
-        double desired = horizon + double.Lerp(-2.2, 4, Rising ? t : 1-t);
-        var time = FindTime(Reference, 2, Rising, lat, lon, desired);
         var sun = FlightLighting.Sun(time, lat, lon).Direction;
-        // Leave space above the fuselage for the disc, keeping the aircraft centred.
-        double u = Math.Clamp(elapsed / approach, 0, 1);
-        return (time, double.Lerp(75, HorizonOffset - horizon, u*u*(3-2*u)), -Math.Atan2(sun.X, sun.Y));
+        double u = Math.Clamp(progress, 0, 1);
+        return (double.Lerp(65, HorizonOffset - Horizon(height), u*u*(3-2*u)), -Math.Atan2(sun.X, sun.Y));
     }
 }

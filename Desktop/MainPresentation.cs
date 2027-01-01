@@ -24,6 +24,7 @@ internal sealed partial class GeoPreview
     private const int LocatorMargin=12;
     private Point? locatorPoint;
     private readonly DispatcherTimer orbitTimer=new(){Interval=TimeSpan.FromMilliseconds(40)};
+    private readonly TextBlock orbitLabel=new(){Text="View",Foreground=Brushes.White,FontSize=11,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5,0,3,0)};
     private readonly ComboBox mode=new(){Width=108,MaxDropDownHeight=420};
     private bool selecting,playingViews;
     private sealed class CameraTrack(GeoPane pane,int[] sequence,int start)
@@ -197,7 +198,7 @@ internal sealed partial class GeoPreview
         var sizes=new ComboBox{Width=76,ItemsSource=new[]{"1440p","1080p","2160p"},SelectedItem=$"{DesktopApp.RenderHeight}p"};
         sizes.SelectionChanged+=(_,_)=>{if(sizes.SelectedItem is string text && uint.TryParse(text.TrimEnd('p'),out var h))ApplyResolution(h);};
         right.Children.Add(sizes);
-        Label(right,"View");right.Children.Add(mode);
+        right.Children.Add(orbitLabel);right.Children.Add(mode);
         var seconds=new TextBox{Text=vm.Settings.ViewpointPlaybackSeconds.ToString("0"),Width=42,TextAlignment=TextAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
         var duration=new StackPanel{Orientation=Orientation.Horizontal};
         duration.Children.Add(seconds);Label(duration,"s");
@@ -488,6 +489,7 @@ internal sealed partial class GeoPreview
         locatorPoint=options.AirportLocationMapEnableBit && fixedRun==null
             ? LocatorPoint(lastAirport,orbitKey,tracked) : null;
         UpdateFixedStatus();
+        UpdateOrbitMode();
         metrics.Text=wide.Metrics;
         upcoming.Text=planned?.Large is {} large ? "  次の大型機 "+FlightName(large) :
             planned?.Shot is {} shot ? "  次の空港 "+shot.Airport.Name :tour.EnableBit?"  次の空港: 未選定（切替約15秒前に選定）":"";
@@ -505,9 +507,9 @@ internal sealed partial class GeoPreview
         airport?.UpdatePlaceLabels();
         var playbackTime=vm.IsDataPlaying ? vm.DataPlaybackTime : null;
         wide.UpdateSolarTime(playbackTime);
-        var starTime=DesktopApp.Rendering.StarrySkyEnableBit && DesktopApp.Rendering.StarCount>0 ? playbackTime : null;
-        detail?.UpdateSolarTime(starTime);
-        airport?.UpdateSolarTime(starTime);
+        var skyTime=DesktopApp.Rendering.AtmosphereEnableBit || (DesktopApp.Rendering.StarrySkyEnableBit && DesktopApp.Rendering.StarCount>0) ? playbackTime : null;
+        detail?.UpdateSolarTime(skyTime);
+        airport?.UpdateSolarTime(skyTime);
         if(flightPreviewActive)
         {
             if(GeoPane.Now-orbitStarted>=largeViewSeconds)FinishFlightPreview();

@@ -108,6 +108,40 @@ public sealed class AirportTourSettings : ObservableObject
         get => _largeAircraftApproachSeconds;
         set => SetProperty(ref _largeAircraftApproachSeconds, double.IsFinite(value) ? Math.Clamp(value, 3, 60) : 60);
     }
+    private double _largeAircraftFollowApproachSeconds = 60, _largeAircraftOrbitSeconds,
+        _largeAircraftFixedSeconds = 30, _largeAircraftShotSeconds, _largeAircraftSolarSeconds = 30;
+
+    public double LargeAircraftFollowApproachSeconds
+    {
+        get => _largeAircraftFollowApproachSeconds;
+        set => SetProperty(ref _largeAircraftFollowApproachSeconds, double.IsFinite(value) ? Math.Clamp(value, 3, 180) : 60);
+    }
+
+    // A zero override retains the original orbit and shot-specific timelines.
+    private static double FollowSeconds(double value, double fallback) =>
+        !double.IsFinite(value) || (fallback == 0 && value <= 0) ? fallback : Math.Clamp(value, 1, 3600);
+
+    public double LargeAircraftOrbitSeconds
+    {
+        get => _largeAircraftOrbitSeconds;
+        set => SetProperty(ref _largeAircraftOrbitSeconds, FollowSeconds(value, 0));
+    }
+    public double LargeAircraftFixedSeconds
+    {
+        get => _largeAircraftFixedSeconds;
+        set => SetProperty(ref _largeAircraftFixedSeconds, FollowSeconds(value, 30));
+    }
+    public double LargeAircraftShotSeconds
+    {
+        get => _largeAircraftShotSeconds;
+        set => SetProperty(ref _largeAircraftShotSeconds, FollowSeconds(value, 0));
+    }
+    public double LargeAircraftSolarSeconds
+    {
+        get => _largeAircraftSolarSeconds;
+        set => SetProperty(ref _largeAircraftSolarSeconds, FollowSeconds(value, 30));
+    }
+
     public double LargeAircraftOrbitSpeedDegPerSecond
     {
         get => _largeAircraftOrbitSpeed;

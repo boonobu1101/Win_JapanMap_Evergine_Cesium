@@ -16,6 +16,56 @@ internal sealed partial class GeoPreview
     private int planeTourCount;
     private string? previousLargeKey;
     private bool largeOrbitActive;
+    private double orbitSeconds;
+    internal static string ShotName(AircraftShotKind kind) => kind switch
+    {
+        AircraftShotKind.Over => "上を回り込む",
+        AircraftShotKind.Under => "下を回り込む",
+        AircraftShotKind.Front => "前を回り込む",
+        AircraftShotKind.Back => "後ろを回り込む",
+        AircraftShotKind.Diagonal => "斜め旋回",
+        AircraftShotKind.Wave => "波打つ旋回",
+        AircraftShotKind.Free => "自由旋回",
+        AircraftShotKind.Overtake => "追い越し撮影",
+        AircraftShotKind.HeadOn => "正面すれ違い",
+        AircraftShotKind.Top => "真上からの追尾",
+        AircraftShotKind.Belly => "下からの見上げ",
+        AircraftShotKind.Tail => "後方追尾",
+        AircraftShotKind.Spiral => "螺旋降下 Orbit",
+        AircraftShotKind.Flyby => "定点通過撮影",
+        AircraftShotKind.PullAway => "引き離し撮影",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+
+    internal static string OrbitName(LargeAircraftFollowPath? follow) => follow switch
+    {
+        null => "通常旋回",
+        { Sun: {} sun } => sun.Rising ? "朝日追尾" : "夕日追尾",
+        { Shot: {} shot } => ShotName(shot.Kind),
+        _ => "固定追尾"
+    };
+
+    private void UpdateOrbitMode()
+    {
+        string name = orbitKey == null ? "" : largeOrbitActive ? OrbitName(largeFollow)
+            : automaticOrbit ? "離着陸機追尾" : orbitMode;
+        string status = "飛行機の追尾なし";
+        if (name.Length > 0)
+        {
+            string source = flightPreviewActive ? "テスト" : automaticOrbit ? "自動" : "手動";
+            status = $"撮影中　{source}・{name}";
+            if (largeOrbitActive)
+            {
+                double elapsed = tourCameraLocked ? 0 : Math.Max(0, GeoPane.Now - orbitStarted);
+                string phase = elapsed < approachDuration ? "接近中" : "追尾中";
+                status += $"　{phase}　残り {Math.Max(0, Math.Ceiling(largeViewSeconds - elapsed))} 秒";
+            }
+        }
+        orbitLabel.Text = name.Length == 0 ? "View" : name;
+        orbitLabel.ToolTip = status;
+        if (settingsWindow is Win_AirMap.SettingsWindow w) w.OrbitModeStatus.Text = status;
+    }
+
     private double approachDuration;
     private LargeAircraftFollowPath? largeFollow;
     private static string FlightName(RenderedAircraft plane) =>
@@ -69,7 +119,7 @@ internal sealed partial class GeoPreview
             return;
         }
         // Recenter on the live pose after loading the map around the earlier preload position.
-        wide.TrackFlight(live,orbitDistance,orbitPitch,orbitRate,0,0,orbitMode,true,GeoPane.Now,approachDuration,follow);
+        wide.TrackFlight(live,orbitDistance,orbitPitch,orbitRate,0,0,orbitMode,true,GeoPane.Now,approachDuration,largeFollow,orbitSeconds);
         if(tour.FadeOutBeforeCameraChangeEnableBit) await wide.FadeTo(0,tour.FadeSeconds,ct);
         orbitStarted=GeoPane.Now;
         nextTour=DateTime.Now.AddSeconds(largeViewSeconds);
@@ -77,14 +127,15 @@ internal sealed partial class GeoPreview
 
     private void BeginLargeView(RenderedAircraft plannedPlane, RenderedAircraft plane, LargeAircraftFollowPath? follow)
     {
-        largeFollow=follow;
-        approachDuration=follow.HasValue ? LargeAircraftFollowPath.ApproachSeconds : tour.LargeAircraftApproachSeconds;
-        largeViewSeconds=follow?.TotalSeconds ?? LargeAircraftOrbitPath.Duration(approachDuration,tour.StaySeconds);
+        largeFollow=follow?.WithTiming(tour);
+        orbitSeconds=tour.LargeAircraftOrbitSeconds;
+        approachDuration=largeFollow?.ApproachDuration ?? tour.LargeAircraftApproachSeconds;
+        largeViewSeconds=largeFollow?.TotalSeconds ?? LargeAircraftOrbitPath.Duration(approachDuration,tour.StaySeconds,orbitSeconds);
         StartPlaneOrbit(plane,tour.LargeAircraftOrbitDistanceMeters,5,
             tour.LargeAircraftOrbitSpeedDegPerSecond,"通常旋回",true);
         largeOrbitActive=true;
         TickLabels();
-        wide.StartLargeOrbitView(plannedPlane,plane,orbitDistance,follow,tour);
+        wide.StartLargeOrbitView(plannedPlane,plane,orbitDistance,largeFollow,tour);
     }
 
     internal static string LargeFlightCaption(RenderedAircraft plane, string destination)
@@ -141,7 +192,7 @@ internal sealed partial class GeoPreview
         preloadCycle=-1;
         StopPlaneOrbit();
         flightPreviewActive=true;
-        wide.BeginFlightPreview(follow?.Sun != null);
+        wide.BeginFlightPreview();
         BeginLargeView(plane,plane,follow);
     }
 
@@ -233,7 +284,7 @@ internal sealed partial class GeoPreview
         if(automaticOrbit && !flightPreviewActive && !tour.EnableBit){StopPlaneOrbit();return;}
         var a=largeOrbitActive ? CurrentLarge(orbitKey) : CurrentFlight(orbitKey);
         if(a==null){EndMissingFlight();return;}
-        wide.TrackFlight(a,orbitDistance,orbitPitch,orbitRate,delta,now-orbitStarted,orbitMode,automaticOrbit,now,largeOrbitActive ? approachDuration : 0,largeFollow);
+        wide.TrackFlight(a,orbitDistance,orbitPitch,orbitRate,delta,now-orbitStarted,orbitMode,automaticOrbit,now,largeOrbitActive ? approachDuration : 0,largeFollow,orbitSeconds);
     }
 }
 
@@ -243,19 +294,14 @@ internal sealed partial class GeoPane
     private float? largeOrbitDistance;
     private FlybyAnchor? flybyAnchor;
     private double lastFlightTerrain=-10;
-    private DateTimeOffset? realSolarTime,orbitSolarTime;
-    private double solarLat,solarLon,solarElevation;
-    private string? solarMode;
     private Action? restoreFlightView;
-    internal void BeginFlightPreview(bool solar)
+    internal void BeginFlightPreview()
     {
         restoreFlightView=CaptureTestView();
-        renderer.SolarPreview=solar;
     }
 
     internal void EndFlightPreview()
     {
-        renderer.SolarPreview=false;
         var restore=restoreFlightView;
         restoreFlightView=null;
         restore?.Invoke();
@@ -269,7 +315,6 @@ internal sealed partial class GeoPane
     internal void BeginFlightOrbit(double track) { ground=default; yaw=-(float)(track*Math.PI/180); Subscribe(); }
     internal void EndFlightOrbit()
     {
-        renderer.AnimateSun=false;
         renderer.LargeOrbitTargetKey=null;
         renderer.TrackingEffects=default;
         flightEffectsSettings=null;
@@ -277,36 +322,14 @@ internal sealed partial class GeoPane
         largeOrbitDistance=null;
         flybyAnchor=null;
         renderer.FocusHeight=null;
-        orbitSolarTime=null;solarMode=null;
-        renderer.SolarTime=realSolarTime;
         if(!closed){drawPending=true;Subscribe();}
     }
     internal void UpdateSolarTime(DateTime? time)
     {
-        realSolarTime=time.HasValue?new DateTimeOffset(time.Value):null;
-        if(orbitSolarTime.HasValue || renderer.SolarTime==realSolarTime)return;
-        renderer.SolarTime=realSolarTime;
+        DateTimeOffset? stamp=time.HasValue ? new DateTimeOffset(time.Value) : null;
+        if(renderer.SolarTime==stamp)return;
+        renderer.SolarTime=stamp;
         drawPending=true;Subscribe();
-    }
-    private DateTimeOffset OrbitSun(double lat,double lon,double height,string mode)
-    {
-        double desired=1-Math.Acos(6378137/(6378137+Math.Max(0,height)))*180/Math.PI;
-        if(orbitSolarTime.HasValue && solarMode==mode && Math.Abs(lat-solarLat)<.05 && Math.Abs(lon-solarLon)<.05 &&
-           Math.Abs(desired-solarElevation)<.05)return orbitSolarTime.Value;
-        var offset=TimeSpan.FromMinutes(lon*4);
-        var reference=(realSolarTime??DateTimeOffset.UtcNow).UtcDateTime+offset;
-        var noon=new DateTimeOffset(reference.Date.AddHours(12)-offset,TimeSpan.Zero);
-        bool morning=mode=="朝日";
-        var low=morning?noon.AddHours(-12):noon;
-        var high=morning?noon:noon.AddHours(12);
-        for(int i=0;i<18;i++)
-        {
-            var mid=low+(high-low)/2;
-            if((FlightLighting.Elevation(mid,lat,lon)<desired)==morning)low=mid;
-            else high=mid;
-        }
-        orbitSolarTime=low+(high-low)/2;solarLat=lat;solarLon=lon;solarElevation=desired;solarMode=mode;
-        return orbitSolarTime.Value;
     }
     private static TerrainView LargeStart(RenderedAircraft plane,double distance,LargeAircraftFollowPath? follow)
     {
@@ -346,21 +369,19 @@ internal sealed partial class GeoPane
         renderer.LookUp=0;
         yaw=(float)start.Yaw;
         tilt=(float)(start.Pitch*Math.PI/180);
-        if(follow?.Sun is {} sun) ApplySolarPose(sun,0,current.Lat,current.Lon);
+        if(follow?.Sun != null) ApplySolarPose(0,current.Lat,current.Lon);
         lastFlightTerrain=-10;
         SetCenter(LargeStart(planned,distance,follow));
     }
 
-    private void ApplySolarPose(SolarFollow sun, double elapsed, double lat, double lon)
+    private void ApplySolarPose(double progress, double lat, double lon)
     {
-        var pose=sun.Sample(elapsed,lat,lon,renderer.FocusHeight??0);
-        renderer.AnimateSun=true;
-        renderer.SolarTime=orbitSolarTime=pose.Time;
+        var pose=SolarFollow.Pose(renderer.SolarTime??DateTimeOffset.UtcNow,progress,lat,lon,renderer.FocusHeight??0);
         yaw=(float)pose.Yaw;
         tilt=(float)(pose.Pitch*Math.PI/180);
     }
 
-    internal void TrackFlight(RenderedAircraft aircraft,double distance,double pitch,double rate,double delta,double elapsed,string mode,bool automatic,double now,double approachSeconds=0,LargeAircraftFollowPath? follow=null)
+    internal void TrackFlight(RenderedAircraft aircraft,double distance,double pitch,double rate,double delta,double elapsed,string mode,bool automatic,double now,double approachSeconds=0,LargeAircraftFollowPath? follow=null,double orbitSeconds=0)
     {
         UpdateFlightEffects(aircraft);
         var sample=renderer.SampleAircraft(aircraft.Key,now);
@@ -370,18 +391,16 @@ internal sealed partial class GeoPane
         renderer.FocusHeight=(float)Math.Max(0,altitude*(aircraft.IsGround?renderer.Style.TerrainScale:renderer.Style.AltitudeScale));
         renderer.LookUp=0;
         double pitchRad=Math.Clamp(pitch*Math.PI/180,.015,1.31);
-        if(follow?.Sun is {} sunPath)
+        if(follow?.Sun != null)
         {
-            ApplySolarPose(sunPath,elapsed,lat,lon);
+            ApplySolarPose(elapsed/follow.Value.ApproachDuration,lat,lon);
             pitchRad=tilt;
-            distance=LargeAircraftOrbitPath.Travel(100_000,follow.Value.Distance,elapsed/LargeAircraftFollowPath.ApproachSeconds);
+            distance=LargeAircraftOrbitPath.Travel(100_000,follow.Value.Distance,elapsed/follow.Value.ApproachDuration);
             largeOrbitDistance=(float)distance;
         }
         else if(mode=="朝日" || mode=="夕日")
         {
-            renderer.AnimateSun=true;
-            var time=OrbitSun(lat,lon,renderer.FocusHeight.Value+distance*Math.Sin(pitchRad),mode);
-            renderer.SolarTime=time;
+            var time=renderer.SolarTime??DateTimeOffset.UtcNow;
             var (elevation,sun)=FlightLighting.Sun(time,lat,lon);
             yaw=(float)-Math.Atan2(sun.X,sun.Y);
             double fov=Math.Atan(Math.Tan(Math.PI/6)/Math.Max(1,renderer.Aspect));
@@ -389,11 +408,10 @@ internal sealed partial class GeoPane
         }
         else
         {
-            if(orbitSolarTime.HasValue){renderer.AnimateSun=false;orbitSolarTime=null;solarMode=null;renderer.SolarTime=realSolarTime;}
             if(approachSeconds>0)
             {
                 double track=sample?.TrackDegrees??aircraft.TrackDeg??0;
-                var path=follow?.Sample(elapsed,track) ?? LargeAircraftOrbitPath.Sample(elapsed,track,distance,rate,approachSeconds);
+                var path=follow?.Sample(elapsed,track) ?? LargeAircraftOrbitPath.Sample(elapsed,track,distance,rate,approachSeconds,orbitSeconds);
                 if (follow?.Shot is { Kind: AircraftShotKind.Flyby } && elapsed >= approachSeconds)
                 {
                     flybyAnchor ??= FlybyAnchor.Place(lat, lon, renderer.FocusHeight.Value, path);

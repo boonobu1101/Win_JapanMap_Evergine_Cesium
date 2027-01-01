@@ -32,15 +32,15 @@ internal static partial class Program
         foreach(bool rising in new[]{true,false})
         {
             var sun=SolarFollow.Preview(day,view.Latitude,view.Longitude,9,rising);
-            uint[] Frame(double seconds,bool enabled)
+            uint[] Frame(DateTimeOffset time,bool enabled)
             {
-                var pose=sun.Sample(seconds,view.Latitude,view.Longitude,9);
-                renderer.AnimateSun=enabled;
-                renderer.SolarTime=pose.Time;
+                var pose=SolarFollow.Pose(time,1,view.Latitude,view.Longitude,9);
+                renderer.SolarEffects=enabled;
+                renderer.SolarTime=time;
                 renderer.CaptureResolved((float)pose.Yaw,0,10,1);
                 return renderer.VerifiedPixels.ToArray();
             }
-            double time=rising?82:68;
+            var time=sun.Reference.AddMinutes(rising?14:-14);
             var baseline=Frame(time,false);
             var pixels=Frame(time,true);
             double blue=Mean(pixels,120,182,80,26,16);
@@ -54,8 +54,18 @@ internal static partial class Program
             Check(distant>25 && Math.Abs(foreground)<distant*.35,"Glitter path must fade before the foreground");
             int BrightDisc(uint[] image)=>image.Take(w*220).Count(p=>Channel(p,0)>248 &&
                 Channel(p,8)>240 && Channel(p,16)>215);
-            Check(BrightDisc(pixels)>100 && BrightDisc(Frame(rising?60:90,true))==0,"Disc visibility at horizon");
+            Check(BrightDisc(pixels)>100 && BrightDisc(Frame(sun.Reference.AddMinutes(rising?-14:14),true))==0,"Disc visibility at horizon");
             Check(baseline.SequenceEqual(Frame(time,false)),"Solar palette restoration");
+            // Above the colour band the normal sky shader must keep the enlarged disc.
+            var daylight=sun.Reference.AddMinutes(rising?75:-75);
+            var small=Frame(daylight,false);
+            var large=Frame(daylight,true);
+            // Daylight is tinted by atmospheric extinction. Measure the changed
+            // disc area against the ordinary small disc instead of assuming white.
+            int changed=Enumerable.Range(0,220*w).Count(i=>
+                Math.Abs(Channel(large[i],0)-Channel(small[i],0))>20);
+            Console.WriteLine($"Daylight disc {sun.Name} changed={changed}");
+            Check(changed>100 && changed<3000,"Full-size sun in ordinary daylight");
         }
         Console.WriteLine("PASS DX11 dawn/dusk gradients, sea reflection, visible and submerged disc, OFF restoration");
     }
@@ -64,7 +74,7 @@ internal static partial class Program
     {
         uint[] Draw(bool effect,float direction)
         {
-            renderer.AnimateSun=effect;
+            renderer.SolarEffects=effect;
             renderer.Draw(direction,pitch,600,1,true,seconds:75);
             return renderer.VerifiedPixels.ToArray();
         }
@@ -124,7 +134,7 @@ internal static partial class Program
         Check(Different(deck,normal)>500 && cloudGain>10,"Clouds in the solar glow "+cloudGain);
         renderer.SetHimawariClouds(null,0);
         Check(normal.SequenceEqual(Draw(false,yaw)),"Restored sky after solar follow");
-        renderer.AnimateSun=true;
+        renderer.SolarEffects=true;
         Console.WriteLine($"PASS solar {name} red-blue gain sky={clearGain:F1}, cloud={cloudGain:F1}, aircraft warm={airframe.warm}/{airframe.count}, peak={airframe.peak}, submerged={submerged.peak}");
     }
 
@@ -143,20 +153,18 @@ internal static partial class Program
         var previousTime=renderer.SolarTime;
         var oldAspect=renderer.Aspect;
         renderer.Aspect=1.5f;
-        var liveStyle=renderer.Style;
-        renderer.Style=liveStyle with { Atmosphere=false, Night=true, ForceNight=true };
-        renderer.SolarPreview=true;
-        renderer.AnimateSun=true;
+        Check(renderer.SolarEffects,"Ordinary views must use the same solar palette");
         foreach(bool rising in new[]{true,false})
         {
             var sun=SolarFollow.Preview(new DateTimeOffset(2026,12,31,12,0,0,TimeSpan.FromHours(9)),35.55,139.78,plane.HeightMetres,rising);
+            var time=sun.Reference.AddMinutes(rising?5:-5);
+            var pose=SolarFollow.Pose(time,1,35.55,139.78,plane.HeightMetres);
             int previousY=0;
             foreach(double seconds in new[]{60d,75,80,90})
             {
-                var pose=sun.Sample(seconds,35.55,139.78,plane.HeightMetres);
-                renderer.SolarTime=pose.Time;
+                renderer.SolarTime=time;
                 if(seconds==75) CheckSolarGlow(renderer,(float)pose.Yaw,(float)(pose.Pitch*Math.PI/180),
-                    sun.Name,sun.Sample(rising?60:90,35.55,139.78,plane.HeightMetres).Time);
+                    sun.Name,sun.Reference.AddMinutes(rising?-14:14));
                 renderer.Draw((float)pose.Yaw,(float)(pose.Pitch*Math.PI/180),600,1,true,seconds:seconds);
                 Check(renderer.AircraftPixels>100 && Math.Abs(renderer.AircraftCentre.X-384)<16 &&
                     Math.Abs(renderer.AircraftCentre.Y-256)<16,"Solar tracking target framing");
@@ -173,18 +181,12 @@ internal static partial class Program
                     if(brightness>best){best=brightness;yMax=y;}
                 }
                 Console.WriteLine($"solar {sun.Name} t={seconds} y={yMax} peak={best}");
-                if(seconds==75 || seconds==80)
-                {
-                    if(previousY>0) Check(rising ? yMax<previousY : yMax>previousY,"Solar disc motion");
-                    previousY=yMax;
-                }
+                Check(best>2400 && (previousY==0 || yMax==previousY),
+                    "Elapsed camera time must not move the solar disc at a fixed observation time");
+                previousY=yMax;
             }
         }
         renderer.Aspect=oldAspect;
-        renderer.AnimateSun=false;
-        renderer.SolarPreview=false;
-        Check(renderer.Style.ForceNight && !renderer.Style.Atmosphere,"Preview preserves user style");
-        renderer.Style=liveStyle;
         renderer.SolarTime=previousTime;
         Console.WriteLine("PASS DX11 solar follow target framing");
         TestCinematicFrames(renderer);
@@ -194,7 +196,7 @@ internal static partial class Program
             var p=LargeAircraftOrbitPath.Sample(t,255,12000,1,60);
             renderer.Draw((float)p.Yaw,(float)(p.Pitch*Math.PI/180),(float)p.Distance,1,true,seconds:t);
             var centre=renderer.AircraftCentre;
-            if(p.Distance==500)
+            if(p.Distance==800)
             {
                 int left=768,right=0,top=512,bottom=0;
                 var pixels=renderer.VerifiedPixels;
@@ -204,7 +206,7 @@ internal static partial class Program
                     left=Math.Min(left,i%768);right=Math.Max(right,i%768);
                     top=Math.Min(top,i/768);bottom=Math.Max(bottom,i/768);
                 }
-                Console.WriteLine($"Orbit 500m t={t}: bounds {left},{top}..{right},{bottom} centre {centre}");
+                Console.WriteLine($"Orbit 800m t={t}: bounds {left},{top}..{right},{bottom} centre {centre}");
                 Check(left>38 && right<730 && top>26 && bottom<486 &&
                     left<384 && right>384 && top<256 && bottom>256 &&
                     Math.Abs(centre.X-384)<(right-left)*.25 && Math.Abs(centre.Y-256)<(bottom-top)*.25,
@@ -394,11 +396,11 @@ internal static partial class Program
             {
                 var p=Pose(approach+frame/60d,track);
                 int phase=frame%(60*60);
-                Check(p.Distance>=500 && p.Distance<=(frame<=1800 ? distance : 6000) &&
+                Check(p.Distance>=800 && p.Distance<=(frame<=1800 ? distance : 4500) &&
                     (phase>0 && phase<=1800 ? p.Distance<=last.Distance : p.Distance>=last.Distance),
                     "Orbit inward and outward travel");
-                if(phase==1800) Check(p.Distance==500,"Orbit closest point");
-                if(phase==0) Check(p.Distance==6000,"Orbit return point");
+                if(phase==1800) Check(p.Distance==800,"Orbit closest point");
+                if(phase==0) Check(p.Distance==4500,"Orbit return point");
                 Check(Math.Abs((last.Yaw-p.Yaw)*180/Math.PI-speed/60)<1e-8 && p.Pitch==5,"Steady orbit");
                 last=p;
             }

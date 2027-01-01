@@ -432,6 +432,7 @@ internal sealed partial class GeoPreview
         w.Configure(options,tour,scenery,lod,rendering,StartManualPlaneOrbit,StopManualPlaneOrbit,
             fixedTour,wide.CameraNames);
         settingsWindow=w;
+        UpdateOrbitMode();
         UpdatePinp();
         w.OrbitFlightChoices=()=>AircraftPreviewChoice.From(latest,vm.Settings.MaxAgeSeconds);
         w.AircraftPreviewRequested+=StartFlightPreview;
