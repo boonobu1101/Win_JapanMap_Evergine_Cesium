@@ -15,8 +15,8 @@ internal sealed partial class GeoPreview
     private bool automaticOrbit;
     private int planeTourCount;
     private string? previousLargeKey;
-    private bool largeOrbitActive;
-    private double orbitSeconds;
+    private LargeAircraftView? largeView;
+    private bool largeOrbitActive => largeView != null;
     internal static string ShotName(AircraftShotKind kind) => kind switch
     {
         AircraftShotKind.Over => "上を回り込む",
@@ -47,7 +47,7 @@ internal sealed partial class GeoPreview
 
     private void UpdateOrbitMode()
     {
-        string name = orbitKey == null ? "" : largeOrbitActive ? OrbitName(largeFollow)
+        string name = orbitKey == null ? "" : largeOrbitActive ? OrbitName(largeView!.Follow)
             : automaticOrbit ? "離着陸機追尾" : orbitMode;
         string status = "飛行機の追尾なし";
         if (name.Length > 0)
@@ -57,7 +57,7 @@ internal sealed partial class GeoPreview
             if (largeOrbitActive)
             {
                 double elapsed = tourCameraLocked ? 0 : Math.Max(0, GeoPane.Now - orbitStarted);
-                string phase = elapsed < approachDuration ? "接近中" : "追尾中";
+                string phase = elapsed < largeView!.ApproachSeconds ? "接近中" : "追尾中";
                 status += $"　{phase}　残り {Math.Max(0, Math.Ceiling(largeViewSeconds - elapsed))} 秒";
             }
         }
@@ -66,8 +66,6 @@ internal sealed partial class GeoPreview
         if (settingsWindow is Win_AirMap.SettingsWindow w) w.OrbitModeStatus.Text = status;
     }
 
-    private double approachDuration;
-    private LargeAircraftFollowPath? largeFollow;
     private static string FlightName(RenderedAircraft plane) =>
         string.IsNullOrWhiteSpace(plane.Flight) ? plane.Key : plane.Flight;
 
@@ -91,13 +89,13 @@ internal sealed partial class GeoPreview
         CurrentFlight(key) is {} plane && LargeAircraftSelector.IsEligible(plane,vm.Settings.MaxAgeSeconds)
             ? plane : null;
 
-    private async Task ShowLargeOrbit(RenderedAircraft plannedPlane, LargeAircraftFollowPath? follow, CancellationToken ct)
+    private async Task ShowLargeOrbit(RenderedAircraft plannedPlane, LargeAircraftView camera, CancellationToken ct)
     {
         // Keep the airport itinerary and its five-visit cycle intact during this cut.
         preloadCycle=-1;
         if(tour.PreloadEnableBit)
         {
-            wide.PreloadLargeOrbit(plannedPlane,tour.LargeAircraftOrbitDistanceMeters,follow);
+            wide.PreloadLargeOrbit(plannedPlane,camera);
             await wide.WaitPreload(ct);
         }
         ct.ThrowIfCancellationRequested();
@@ -108,7 +106,7 @@ internal sealed partial class GeoPreview
         if(CurrentLarge(plannedPlane.Key) is not { CanStartTracking:true } plane){ nextTour=DateTime.Now; return; }
         StopPlaneOrbit();
         previousLargeKey=plane.Key;
-        BeginLargeView(plannedPlane,plane,follow);
+        BeginLargeView(plannedPlane,plane,camera);
         await wide.WaitDestination(ct);
         ct.ThrowIfCancellationRequested();
         if(!largeOrbitActive)return;
@@ -119,24 +117,19 @@ internal sealed partial class GeoPreview
             return;
         }
         // Recenter on the live pose after loading the map around the earlier preload position.
-        wide.TrackFlight(live,orbitDistance,orbitPitch,orbitRate,0,0,orbitMode,true,GeoPane.Now,approachDuration,largeFollow,orbitSeconds);
+        wide.TrackFlight(live,orbitDistance,orbitPitch,orbitRate,0,0,orbitMode,true,GeoPane.Now,camera);
         if(tour.FadeOutBeforeCameraChangeEnableBit) await wide.FadeTo(0,tour.FadeSeconds,ct);
         orbitStarted=GeoPane.Now;
-        tourHistory.Record(tour,new(AirportTourCameraMode.LargeAircraftOrbit,follow));
+        tourHistory.Record(tour,new(AirportTourCameraMode.LargeAircraftOrbit,camera.Follow));
         nextTour=DateTime.Now.AddSeconds(largeViewSeconds);
     }
 
-    private void BeginLargeView(RenderedAircraft plannedPlane, RenderedAircraft plane, LargeAircraftFollowPath? follow)
+    private void BeginLargeView(RenderedAircraft plannedPlane, RenderedAircraft plane, LargeAircraftView camera)
     {
-        largeFollow=follow?.WithTiming(tour);
-        orbitSeconds=tour.LargeAircraftOrbitSeconds;
-        approachDuration=largeFollow?.ApproachDuration ?? tour.LargeAircraftApproachSeconds;
-        largeViewSeconds=largeFollow?.TotalSeconds ?? LargeAircraftOrbitPath.Duration(approachDuration,tour.StaySeconds,orbitSeconds);
-        StartPlaneOrbit(plane,tour.LargeAircraftOrbitDistanceMeters,5,
-            tour.LargeAircraftOrbitSpeedDegPerSecond,"通常旋回",true);
-        largeOrbitActive=true;
+        StartPlaneOrbit(plane,camera.SideDistance,5,camera.Rate,"通常旋回",true);
+        largeView=camera;
         TickLabels();
-        wide.StartLargeOrbitView(plannedPlane,plane,orbitDistance,largeFollow,tour);
+        wide.StartLargeOrbitView(plannedPlane,plane,camera,tour);
     }
 
     internal static string LargeFlightCaption(RenderedAircraft plane, string destination)
@@ -150,7 +143,7 @@ internal sealed partial class GeoPreview
     }
 
     private bool flightPreviewActive;
-    private double largeViewSeconds;
+    private double largeViewSeconds => largeView?.TotalSeconds ?? 0;
     private static string NormalizeTarget(string value) =>
         string.Concat(value.Where(c=>!char.IsWhiteSpace(c)&&c!='-')).ToUpperInvariant();
 
@@ -195,7 +188,7 @@ internal sealed partial class GeoPreview
         StopPlaneOrbit();
         flightPreviewActive=true;
         wide.BeginFlightPreview();
-        BeginLargeView(plane,plane,follow);
+        BeginLargeView(plane,plane,new(tour,follow,Random.Shared));
     }
 
     private void FinishFlightPreview()
@@ -260,8 +253,7 @@ internal sealed partial class GeoPreview
             airportName.Text=lastAirport?.Name??"";
             english.Text=lastAirport?.EnglishName??"";
         }
-        largeFollow=null;
-        largeOrbitActive=false;
+        largeView=null;
         orbitKey=null;
         wide.EndFlightOrbit();
         if(flightPreviewActive)
@@ -286,7 +278,7 @@ internal sealed partial class GeoPreview
         if(automaticOrbit && !flightPreviewActive && !tour.EnableBit){StopPlaneOrbit();return;}
         var a=largeOrbitActive ? CurrentLarge(orbitKey) : CurrentFlight(orbitKey);
         if(a==null){EndMissingFlight();return;}
-        wide.TrackFlight(a,orbitDistance,orbitPitch,orbitRate,delta,now-orbitStarted,orbitMode,automaticOrbit,now,largeOrbitActive ? approachDuration : 0,largeFollow,orbitSeconds);
+        wide.TrackFlight(a,orbitDistance,orbitPitch,orbitRate,delta,now-orbitStarted,orbitMode,automaticOrbit,now,largeView);
     }
 }
 
@@ -341,15 +333,15 @@ internal sealed partial class GeoPane
         renderer.SolarTime=stamp;
         drawPending=true;Subscribe();
     }
-    private static TerrainView LargeStart(RenderedAircraft plane,double distance,LargeAircraftFollowPath? follow)
+    private static TerrainView LargeStart(RenderedAircraft plane,LargeAircraftView camera)
     {
         var center=new TerrainView(plane.Lon,plane.Lat,9);
-        var start=follow?.Sample(0,0) ?? LargeAircraftOrbitPath.Sample(0,0,distance,0,1);
+        var start=camera.Sample(0,0);
         return (center with { Zoom=9+Math.Log2(center.Distance/start.Distance) }).Clamp();
     }
 
-    internal void PreloadLargeOrbit(RenderedAircraft plane,double distance,LargeAircraftFollowPath? follow) =>
-        PreloadView(LargeStart(plane,distance,follow),plane.Key);
+    internal void PreloadLargeOrbit(RenderedAircraft plane,LargeAircraftView camera) =>
+        PreloadView(LargeStart(plane,camera),plane.Key);
 
     private AirportTourSettings? flightEffectsSettings;
     private int contrailRoll;
@@ -363,8 +355,8 @@ internal sealed partial class GeoPane
             settings.LargeAircraftContrailAltitudeFt*.3048f,(float)(plane.GroundSpeedKt??0)*.514444f);
     }
 
-    internal void StartLargeOrbitView(RenderedAircraft planned,RenderedAircraft current,double distance,
-        LargeAircraftFollowPath? follow,AirportTourSettings settings)
+    internal void StartLargeOrbitView(RenderedAircraft planned,RenderedAircraft current,
+        LargeAircraftView camera,AirportTourSettings settings)
     {
         // One draw per visit, independent of camera choice and frame rate.
         flightEffectsSettings=settings;
@@ -372,16 +364,16 @@ internal sealed partial class GeoPane
         effectSeed=Random.Shared.NextSingle()*256;
         UpdateFlightEffects(current);
         renderer.LargeOrbitTargetKey=current.Key;
-        renderer.LargeOrbitBaseDistance=follow.HasValue ? 12000f : (float)distance;
-        var start=follow?.Sample(0,current.TrackDeg??0) ?? LargeAircraftOrbitPath.Sample(0,current.TrackDeg??0,distance,0,1);
+        renderer.LargeOrbitBaseDistance=camera.Follow.HasValue ? 12000f : (float)camera.SideDistance;
+        var start=camera.Sample(0,current.TrackDeg??0);
         largeOrbitDistance=(float)start.Distance;
         renderer.FocusHeight=(float)((current.AltitudeFt??0)*.3048*renderer.Style.AltitudeScale);
         renderer.LookUp=0;
         yaw=(float)start.Yaw;
         tilt=(float)(start.Pitch*Math.PI/180);
-        if(follow?.Sun != null) ApplySolarPose(0,current.Lat,current.Lon);
+        if(camera.Follow?.Sun != null) ApplySolarPose(0,current.Lat,current.Lon);
         lastFlightTerrain=-10;
-        SetCenter(LargeStart(planned,distance,follow));
+        SetCenter(LargeStart(planned,camera));
     }
 
     private void ApplySolarPose(double progress, double lat, double lon)
@@ -391,7 +383,7 @@ internal sealed partial class GeoPane
         tilt=(float)(pose.Pitch*Math.PI/180);
     }
 
-    internal void TrackFlight(RenderedAircraft aircraft,double distance,double pitch,double rate,double delta,double elapsed,string mode,bool automatic,double now,double approachSeconds=0,LargeAircraftFollowPath? follow=null,double orbitSeconds=0)
+    internal void TrackFlight(RenderedAircraft aircraft,double distance,double pitch,double rate,double delta,double elapsed,string mode,bool automatic,double now,LargeAircraftView? camera)
     {
         UpdateFlightEffects(aircraft);
         var sample=renderer.SampleAircraft(aircraft.Key,now);
@@ -401,11 +393,11 @@ internal sealed partial class GeoPane
         renderer.FocusHeight=(float)Math.Max(0,altitude*(aircraft.IsGround?renderer.Style.TerrainScale:renderer.Style.AltitudeScale));
         renderer.LookUp=0;
         double pitchRad=Math.Clamp(pitch*Math.PI/180,.015,1.31);
-        if(follow?.Sun != null)
+        if(camera?.Follow?.Sun != null)
         {
-            ApplySolarPose(elapsed/follow.Value.ApproachDuration,lat,lon);
+            ApplySolarPose(elapsed/camera.ApproachSeconds,lat,lon);
             pitchRad=tilt;
-            distance=LargeAircraftOrbitPath.Travel(100_000,follow.Value.Distance,elapsed/follow.Value.ApproachDuration);
+            distance=camera.Sample(elapsed,0).Distance;
             largeOrbitDistance=(float)distance;
         }
         else if(mode=="朝日" || mode=="夕日")
@@ -418,11 +410,11 @@ internal sealed partial class GeoPane
         }
         else
         {
-            if(approachSeconds>0)
+            if(camera!=null)
             {
                 double track=cameraHeading.Advance(sample?.TrackDegrees??aircraft.TrackDeg??double.NaN,delta);
-                var path=follow?.Sample(elapsed,track) ?? LargeAircraftOrbitPath.Sample(elapsed,track,distance,rate,approachSeconds,orbitSeconds);
-                if (follow?.Shot is { Kind: AircraftShotKind.Flyby } && elapsed >= approachSeconds)
+                var path=camera.Sample(elapsed,track);
+                if (camera.Follow?.Shot is { Kind: AircraftShotKind.Flyby } && elapsed >= camera.ApproachSeconds)
                 {
                     flybyAnchor ??= FlybyAnchor.Place(lat, lon, renderer.FocusHeight.Value, path);
                     path = flybyAnchor.Value.LookAt(lat, lon, renderer.FocusHeight.Value);
@@ -445,7 +437,7 @@ internal sealed partial class GeoPane
         tilt=(float)pitchRad;
         var center=new TerrainView(lon,lat,9);
         var targetView=(center with{Zoom=9+Math.Log2(center.Distance/distance)}).Clamp();
-        if (follow?.Shot != null && pitchRad < Math.PI/3)
+        if (camera?.Follow?.Shot != null && pitchRad < Math.PI/3)
         {
             // The mesh may lag the camera during LOD changes. Sample the loaded
             // terrain at the eye, then recheck after lifting it (radius changes).

@@ -266,7 +266,7 @@ internal sealed partial class GeoPreview
             return null;
         }
         if (selected.Mode == AirportTourCameraMode.LargeAircraftOrbit)
-            return new(null,new(selected.Mode,large),selected.Follow);
+            return new(null,new(selected.Mode,large),new(tour,selected.Follow,Random.Shared));
         if (selected.Mode == AirportTourCameraMode.AircraftOrbit)
         {
             var visit = PlanAirport(targets);
@@ -280,7 +280,7 @@ internal sealed partial class GeoPreview
     private async void PrepareNextStop(TourStop stop)
     {
         if(stop.Entry is {} direct) wide.PreloadAirport(direct);
-        else if(stop.Large is {} plane) wide.PreloadLargeOrbit(plane,tour.LargeAircraftOrbitDistanceMeters,stop.Follow);
+        else if(stop.Large is {} plane) wide.PreloadLargeOrbit(plane,stop.View!);
         else if(stop.Shot is {} shot)
         {
             // Check the destination raster before choosing a weather-sensitive entry.
@@ -329,7 +329,7 @@ internal sealed partial class GeoPreview
         {
             if(stop.Large is {} large)
             {
-                await ShowLargeOrbit(large,stop.Follow,transition.Token);
+                await ShowLargeOrbit(large,stop.View!,transition.Token);
                 return;
             }
             var shot=stop.Shot!;

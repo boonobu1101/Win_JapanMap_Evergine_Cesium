@@ -42,7 +42,7 @@ internal readonly record struct LargeAircraftFollowPath(int Direction, double Pi
         return new(0, shot.StartPitch, shot.StartDistance, Shot: shot);
     }
 
-    internal (double Distance, double Pitch, double Yaw) Sample(double elapsed, double track)
+    internal (double Distance, double Pitch, double Yaw) Sample(double elapsed, double track, AircraftZoom? zoom = null)
     {
         elapsed = PathTime(elapsed);
         if (Shot is {} shot)
@@ -50,11 +50,11 @@ internal readonly record struct LargeAircraftFollowPath(int Direction, double Pi
             // A fixed geographic anchor can only be passed if it is close enough.
             // Shorten its lead for short flybys, keeping the anchor stationary.
             double lead = TrackingSeconds > 0 ? Math.Min(1, TrackingSeconds / OriginalSeconds) : 1;
-            return shot.Sample(elapsed, track, lead);
+            return shot.Sample(elapsed, track, lead, zoom);
         }
         double t = Math.Clamp(elapsed / ApproachSeconds, 0, 1);
         double pitch = double.Lerp(75, Pitch, t*t*(3-2*t));
-        double range = LargeAircraftOrbitPath.Travel(100_000, Distance, t);
+        double range = LargeAircraftOrbitPath.Travel(zoom?.Start ?? 100_000, Distance, t);
         // The renderer measures yaw from south towards east. Direction zero is ahead of the nose.
         return (range, pitch, (180 - track - Direction*40) * Math.PI / 180);
     }

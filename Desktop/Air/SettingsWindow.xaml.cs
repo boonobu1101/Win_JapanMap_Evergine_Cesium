@@ -578,6 +578,7 @@ public partial class SettingsWindow : Window
         Seconds(nameof(tour.LargeAircraftSolarSeconds),"接近後の朝日・夕日追尾","1～3600秒");
         OrbitNote("通常旋回を自動にすると、接近後に120秒旋回し、撮影全体が空港の滞在時間より短い場合はその時間まで延長します。立体旋回・特殊撮影の自動設定では、演出に応じて接近後に90秒・150秒・180秒のいずれかで撮影します。");
         Heading("旋回速度と距離");
+        OrbitNote("大型機への接近は、撮影ごとに開始距離を抽選します。接近時間は同じなので、近くから始まるほどゆっくりズームします。旋回中に離れる距離も往復ごとに変わります。");
         Field(tour,"AircraftOrbitSpeedDegPerSecond","離着陸機の旋回速度（度／秒）");
         Field(tour,nameof(tour.LargeAircraftOrbitDistanceMeters),"側面到達時の距離（6,000～50,000 m）");
         Field(tour,nameof(tour.LargeAircraftOrbitSpeedDegPerSecond),"大型機の旋回速度（0.5～15度／秒）");

@@ -106,7 +106,7 @@ internal sealed partial class GeoPreview
     }
     internal bool IsTourActive => tour?.EnableBit == true;
     private double orbitTime;
-    internal sealed record TourStop(AirportTourShot? Shot, AirportTourVisitCamera? Camera = null, LargeAircraftFollowPath? Follow = null)
+    internal sealed record TourStop(AirportTourShot? Shot, AirportTourVisitCamera? Camera = null, LargeAircraftView? View = null)
     {
         // Shared by speculative terrain loading, deferred visits, and the first visible frame.
         internal AirportEntry? Entry { get; set; }

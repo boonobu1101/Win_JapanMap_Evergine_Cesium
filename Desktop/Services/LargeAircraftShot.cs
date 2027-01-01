@@ -64,7 +64,7 @@ internal sealed record LargeAircraftShot(AircraftShotKind Kind, int Side, double
     private static double Sweep(double t) =>
         t < .1 ? t*t/.18 : t > .9 ? 1-(1-t)*(1-t)/.18 : (t-.05)/.9;
 
-    internal (double Distance, double Pitch, double Yaw) Sample(double elapsed, double track, double flybyLead = 1)
+    internal (double Distance, double Pitch, double Yaw) Sample(double elapsed, double track, double flybyLead = 1, AircraftZoom? zoom = null)
     {
         double t = Math.Clamp(elapsed / Approach, 0, 1);
         double u = Math.Clamp((elapsed - Approach) / (TotalSeconds - Approach), 0, 1);
@@ -72,7 +72,7 @@ internal sealed record LargeAircraftShot(AircraftShotKind Kind, int Side, double
         double bearing = StartBearing;
         double pitch = double.Lerp(75, StartPitch, Ease(t));
         double approachRange = Kind == AircraftShotKind.Flyby ? Math.Max(500, StartDistance * flybyLead) : StartDistance;
-        double range = LargeAircraftOrbitPath.Travel(100_000, approachRange, t);
+        double range = LargeAircraftOrbitPath.Travel(zoom?.Start ?? 100_000, approachRange, t);
         if (Kind == AircraftShotKind.Spiral)
             bearing += Side * 65 * Sweep(t);
 
@@ -82,9 +82,10 @@ internal sealed record LargeAircraftShot(AircraftShotKind Kind, int Side, double
             double seconds = Math.Min(elapsed, TotalSeconds) - Approach;
             if (Kind <= AircraftShotKind.Free)
             {
+                int cycle = (int)(seconds / 100);
                 double leg = seconds % 100;
-                range = leg < 50 ? LargeAircraftOrbitPath.Travel(seconds < 100 ? StartDistance : 1200, 500, leg / 50)
-                    : LargeAircraftOrbitPath.Travel(500, 1200, (leg - 50) / 50);
+                range = leg < 50 ? LargeAircraftOrbitPath.Travel(cycle == 0 ? StartDistance : zoom?.Retreat(cycle - 1) ?? 1200, 500, leg / 50)
+                    : LargeAircraftOrbitPath.Travel(500, zoom?.Retreat(cycle) ?? 1200, (leg - 50) / 50);
             }
             double arch = Math.Sin(Math.PI * a);
             switch (Kind)
@@ -115,7 +116,8 @@ internal sealed record LargeAircraftShot(AircraftShotKind Kind, int Side, double
                 case AircraftShotKind.Overtake:
                 case AircraftShotKind.HeadOn:
                     bearing = double.Lerp(StartBearing, Side * (Kind == AircraftShotKind.Overtake ? 30 : 165), a);
-                    range = double.Lerp(StartDistance, 500, arch);
+                    double outer = u <= .5 ? StartDistance : zoom?.Retreat(0) ?? StartDistance;
+                    range = double.Lerp(outer, 500, arch);
                     pitch = double.Lerp(StartPitch, 2, arch);
                     break;
                 case AircraftShotKind.Top:

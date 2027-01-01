@@ -120,6 +120,7 @@ internal static partial class Program
             "行先 大分\n高度 —   速度 —","Large flight recorded destination and missing data");
         Console.WriteLine("PASS large flight caption");
         TestLargeOrbit();
+        TestAircraftZoom();
         TestLargeFollow();
         TestFixedCameraTour(window, fixedTour, directory);
         TestRenderingOptions(window, rendering, directory);
