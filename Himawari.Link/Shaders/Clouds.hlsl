@@ -199,7 +199,7 @@ float4 PS(Vertex v) : SV_Target {
     // Warm the illuminated cloud tops without changing transmission or the coastline.
     [branch] if (atmosphereFactors.z > 0 && sum.a > 0) {
         float3 solarRay = AtmosphereRay(v.position.xy);
-        float glow = SolarGlow(solarRay);
+        float glow = .35 * SolarGlow(solarRay);
         // Preserve transmission, and separate cool violet hollows, coral
         // midtones and the soft gold on the brightest cloud tops.
         float luma = dot(sum.rgb,float3(.21,.72,.07))/sum.a;
