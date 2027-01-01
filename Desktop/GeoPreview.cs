@@ -66,7 +66,7 @@ internal sealed partial class GeoPane : UserControl
         }
         owner.Closed += (_, _) => { closed = true; StopAircraftFrames(); lifetime.Cancel(); sessions.Dispose(); pending?.Cancel(); host.Dispose(); tiles.Dispose(); };
         go.Click += (_, _) => Jump();
-        home.Click += (_, _) => { follow.IsChecked=false; ground=default; renderer.LookUp=0; tilt=1.54f; Navigate(new(137, 34, 4)); };
+        home.Click += (_, _) => { follow.IsChecked=false; ground=default; renderer.LookUp=0; tilt=1.54f; Navigate(new(137, 34, 4)); PinpViewChanged?.Invoke(); };
         PreviewKeyDown += MoveCamera;
         host.MouseInput+=MapMouse;
         PreviewMouseWheel += (_, e) =>
@@ -137,7 +137,7 @@ internal sealed partial class GeoPane : UserControl
         }
         Focusable = true;
         Focus();
-        Navigate(new(lon, lat, view.Zoom));
+        Navigate(new(lon, lat, view.Zoom)); PinpViewChanged?.Invoke();
     }
 
     private async void SessionChanged(bool smoke)
@@ -379,7 +379,7 @@ internal sealed partial class GeoPane : UserControl
         if(message is 0x201 or 0x204 or 0x207)
         {ManualMapInput?.Invoke();mouseButton=message;mouseX=x;mouseY=y;mousePanX=mousePanY=0;follow.IsChecked=false;if(!(owner as GeoPreview)?.IsTourActive == true)Orbit=false;return;}
         if(message is 0x202 or 0x205 or 0x208 or 0x215)
-        {if(mouseButton!=0){mouseButton=0;Navigate(view);}return;}
+        {if(mouseButton!=0){mouseButton=0;Navigate(view);PinpViewChanged?.Invoke();}return;}
         if(message!=0x200 || mouseButton==0)return;
         int dx=x-mouseX,dy=y-mouseY;mouseX=x;mouseY=y;
         if(mouseButton==0x204)
@@ -416,12 +416,17 @@ internal sealed partial class GeoPane : UserControl
             follow.IsChecked=false;
         }
         e.Handled = true;
+        void Pan(int east, int south)
+        {
+            Navigate(view.Pan(east,south));
+            PinpViewChanged?.Invoke();
+        }
         switch (e.Key)
         {
-            case Key.W: Navigate(view.Pan(0,-24)); return;
-            case Key.S: Navigate(view.Pan(0,24)); return;
-            case Key.A: Navigate(view.Pan(-24,0)); return;
-            case Key.D: Navigate(view.Pan(24,0)); return;
+            case Key.W: Pan(0,-24); return;
+            case Key.S: Pan(0,24); return;
+            case Key.A: Pan(-24,0); return;
+            case Key.D: Pan(24,0); return;
             case Key.R: if (useEsri && !sessionReady) SessionChanged(false); else Navigate(view); return;
             case Key.Left: yaw -= .1f; break;
             case Key.Right: yaw += .1f; break;

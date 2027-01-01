@@ -270,6 +270,8 @@ public partial class SettingsWindow : Window
         Note("雨雪の動きは地上に近づいて横から確認できます。風の記録がないときは風による横流れを止めます。");
         Note("Wide・Detail・Airport の表示範囲に応じて受信します。航空機の過去データを再生中も気象は最新の完成観測です。");
         Page("ひまわり雲");
+        ConfigureHimaPinp(panel, settings.HimaPinp, Heading, Note);
+        Page("ひまわりPinP");
         Field(options,"ReadableLabelsEnableBit","読みやすいラベル");
         Field(options,"ShowFlightsUnrelatedToJapanEnableBit","日本発着以外の便も表示");
         foreach(var (name,view) in new[]{("Wide",options.Wide),("Airport",options.Airport)})

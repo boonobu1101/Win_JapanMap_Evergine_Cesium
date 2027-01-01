@@ -295,6 +295,7 @@ internal sealed partial class GeoPane
     {
         location.Text=$"{target.Latitude:F5},{target.Longitude:F5}";
         Navigate(target);
+        PinpViewChanged?.Invoke();
     }
 
     internal void FollowTour(AirportTourShot shot)

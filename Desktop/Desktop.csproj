@@ -10,6 +10,7 @@
 <DefineConstants>$(DefineConstants);GEO_PREVIEW</DefineConstants>
 </PropertyGroup>
 <ItemGroup>
+<ProjectReference Include="../PinpEngine/PinpEngine.csproj"/>
 <ProjectReference Include="../CommonGeoRenderer.Wpf/CommonGeoRenderer.Wpf.csproj"/>
 <ProjectReference Include="../CommonGeoRenderer.Evergine/CommonGeoRenderer.Evergine.csproj"/>
 <ProjectReference Include="../Win_AirMap.Fr24Relay/Win_AirMap.Fr24Relay.csproj"/>

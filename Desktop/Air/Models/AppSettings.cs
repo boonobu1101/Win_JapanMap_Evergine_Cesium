@@ -11,6 +11,13 @@ public sealed record AircraftInterpolationFocus(
 
 public sealed class AppSettings : ObservableObject
 {
+    private readonly HimaPinpSettings _himaPinp = new();
+    public HimaPinpSettings HimaPinp
+    {
+        get => _himaPinp;
+        init => _himaPinp = value ?? new();
+    }
+
     private double _centerLat = 35.55;
     private double _centerLon = 139.78;
     private double _radiusNm = 25;

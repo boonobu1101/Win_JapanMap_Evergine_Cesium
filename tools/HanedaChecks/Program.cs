@@ -24,6 +24,7 @@ internal static partial class Program
         var folder = Directory.CreateTempSubdirectory("HanedaChecks-");
         try
         {
+            if (args is ["--hima-pinp"]) { TestSettings(folder.FullName); TestPinpPlayback(folder.FullName); return; }
             if (args is ["--puddle-preview", var closeUp]) { ExportRainPreview(closeUp,true); return; }
             if (args is ["--rain-preview", var output]) { ExportRainPreview(output); return; }
             if (args is ["--render-checks"]) { TestStars(); TestLabelLayout(); TestQueuedFrames(); return; }
@@ -90,6 +91,7 @@ internal static partial class Program
         int stopped=0;
         (string Target,string Mode) manual=default;
         window.Configure(aircraft,airportTour,settings,new(),rendering,(target,_,_,_,mode)=>manual=(target,mode),()=>stopped++,fixedTour,["A1","A2","A3","C2"]);
+        TestPinpSettings(window, vm.Settings, directory);
         TestAircraftPreviewButtons(window);
         Check(manual==("flight-JA123A","通常旋回") && stopped==1,"Manual orbit and Stop buttons preserved");
         TestTourWeights(window, airportTour, directory);

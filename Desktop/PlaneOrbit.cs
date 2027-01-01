@@ -196,6 +196,7 @@ internal sealed partial class GeoPreview
         orbitKey=aircraft.Key;orbitDistance=distance;orbitPitch=pitch;orbitRate=rate;orbitMode=mode;automaticOrbit=automatic;orbitStarted=GeoPane.Now;
         wide.Orbit=false;
         wide.BeginFlightOrbit(aircraft.TrackDeg??0);
+        RestartPinp();
     }
 
     private void StopPlaneOrbit()

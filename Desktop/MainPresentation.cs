@@ -223,6 +223,7 @@ internal sealed partial class GeoPreview
             BindSeconds();
             int selected=mode.SelectedIndex;
             Layout(selected);
+            RestartPinp();
             if(selected>=bookmarkStart){StopViews();ShowBookmark(selected-bookmarkStart);}
             else if(selected==0)StopViews();
             else if(selected!=FixedMode)StopFixedTour();
@@ -258,6 +259,7 @@ internal sealed partial class GeoPreview
         };
         wide.ManualMapInput=()=>{CancelAirportApproach();if(!tour.EnableBit){StopViews();if(mode.SelectedIndex is not (0 or 3))mode.SelectedIndex=0;}};
         SetupOverlay();
+        SetupPinp();
         SourceInitialized+=(_,_)=>{ ((HwndSource)PresentationSource.FromVisual(this)).AddHook(ExtendWindowTrackSize); ApplyResolution(DesktopApp.RenderHeight); };
         var first=AirportTourPlanner.NextSpecifiedAirport(tour.AirportCodes,null)??AirportTourPlanner.Airports.First(a=>a.Code=="RJTT");
         ShowShot(first.Code=="RJTT"?new(first,0,-20.9,5228,0,false,10215):planner.PlanManualShot(first,tour));
@@ -424,8 +426,9 @@ internal sealed partial class GeoPreview
         void Place()
         {
             var target = views.Children.OfType<GeoPane>().FirstOrDefault(p => p.Visibility == Visibility.Visible && p.IsVisible);
+            var inset = pinp?.VisibleTime != null ? PinpPane : null;
             foreach (var pane in views.Children.OfType<GeoPane>())
-                if (pane != target) pane.SetScreenOverlays([]);
+                if (pane != target && pane != inset) pane.SetScreenOverlays([]);
             if (target is null || target.ActualWidth < 1 || target.ActualHeight < 1) return;
             double width = target.ActualWidth, height = target.ActualHeight;
             var overlays = new List<ScreenOverlay>(layers.Length+2);
@@ -454,7 +457,17 @@ internal sealed partial class GeoPreview
                 overlays.Add(map);
                 overlays.Add(dot);
             }
-            target.SetScreenOverlays(overlays);
+            if (inset != null)
+            {
+                var pixels = inset.PinpSize;
+                var list = inset == target ? overlays : new List<ScreenOverlay>(3);
+                double bottom = inset == target ? (cache[1].Image?.H ?? 0) * pixels.Height : 0;
+                pinp!.Append(list, pixels.Width, pixels.Height, bottom);
+                if (inset != target) inset.SetScreenOverlays(list);
+            }
+            // The rightmost pane can advance independently of the Wide clock.
+            if (inset == null || inset == target || !target.HasScreenOverlays(overlays))
+                target.SetScreenOverlays(overlays);
         }
         refreshScreenOverlays = Place;
         foreach (var pane in views.Children.OfType<GeoPane>())
@@ -485,6 +498,7 @@ internal sealed partial class GeoPreview
     private int preloadCycle=-1;
     private void TickMain(){
         UpdateCloudLayers();
+        UpdatePinp();
         TickLabels();
         wide.UpdatePlaceLabels();
         detail?.UpdatePlaceLabels();

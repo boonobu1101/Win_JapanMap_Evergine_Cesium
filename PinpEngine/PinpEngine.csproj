@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Cloud.hlsl" />
+    <Compile Include="../Desktop/JapanPlaces.cs" Link="JapanPlaces.cs" />
+    <Using Include="System.IO" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
+  </ItemGroup>
+
+  <!-- Compile the stock shaders once at build time when the Windows SDK
+       is installed. Machines with just the .NET SDK retain runtime compilation. -->
+  <Target Name="PrepareCloudShaders" BeforeTargets="PrepareForBuild" Condition="'$(OS)' == 'Windows_NT'">
+    <ItemGroup>
+      <_Fxc Include="$(MSBuildProgramFiles32)\Windows Kits\10\bin\10.*\x64\fxc.exe" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_Compiler>%(_Fxc.FullPath)</_Compiler>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_Compiler)' != ''">
+      <_Shader Include="VSMain;VSPlace" Profile="vs_5_0" />
+      <_Shader Include="PSMain;PSPlace" Profile="ps_5_0" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)%(_Shader.Identity).cso"
+                        LogicalName="PinpEngine.%(_Shader.Identity).cso" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CompileCloudShaders" BeforeTargets="PrepareResourceNames" DependsOnTargets="PrepareCloudShaders"
+          Inputs="Cloud.hlsl;$(MSBuildProjectFullPath);$(_Compiler)" Outputs="$(IntermediateOutputPath)%(_Shader.Identity).cso"
+          Condition="'@(_Shader)' != ''">
+    <Exec Command="&quot;$(_Compiler)&quot; /nologo /O3 /T %(_Shader.Profile) /E %(_Shader.Identity) /Fo &quot;$(IntermediateOutputPath)%(_Shader.Identity).cso&quot; Cloud.hlsl" />
+    <ItemGroup>
+      <FileWrites Include="$(IntermediateOutputPath)%(_Shader.Identity).cso" />
+    </ItemGroup>
+  </Target>
+</Project>

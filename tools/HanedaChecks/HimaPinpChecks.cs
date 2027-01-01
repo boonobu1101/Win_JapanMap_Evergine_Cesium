@@ -1,0 +1,157 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using CommonGeoRenderer;
+using CommonGeoRenderer.Native;
+using PinpEngine;
+using Win_AirMap;
+using Win_AirMap.Models;
+using Win_AirMap.Services;
+using Win_JapanMap;
+
+internal static partial class Program
+{
+    private static void TestPinpSettings(SettingsWindow window, AppSettings app, string directory)
+    {
+        var tab = window.Tabs.Items.OfType<TabItem>().Single(i => i.Header as string == "ひまわりPinP");
+        var panel = (StackPanel)((ScrollViewer)tab.Content).Content;
+        var flag = panel.Children.OfType<CheckBox>().Single();
+        var settings = app.HimaPinp;
+        Check(!settings.EnableBit && flag.IsChecked == false, "PinP legacy default");
+        flag.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+        var inputs = panel.Children.OfType<StackPanel>().SelectMany(row => row.Children.OfType<TextBox>())
+            .ToDictionary(box => box.GetBindingExpression(TextBox.TextProperty)!.ParentBinding.Path.Path);
+        void Set(string field, string value)
+        {
+            var box = inputs[field];
+            box.SetCurrentValue(TextBox.TextProperty, value);
+            box.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+        }
+        Set("Width", "888"); Set("Height", "444"); Set("Minutes", "240"); Set("Fps", "5");
+        Set("Depression", "41"); Set("DistanceKm", "950"); Set("DisplaySeconds", "0"); Set("Root", directory);
+        var path = Path.Combine(directory, "pinp.json");
+        AppSettingsStore.Save(app, path);
+        Check(AppSettingsStore.Load(path).HimaPinp is { EnableBit: true, Width: 888, Height: 444,
+            Minutes: 240, Fps: 5, Depression: 41, DistanceKm: 950, DisplaySeconds: 0 } saved &&
+            saved.Root == directory, "PinP bindings and persistence");
+        flag.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+        Check(!settings.EnableBit, "PinP toggle off");
+        var times = Enumerable.Range(0,145).Select(i => DateTimeOffset.UnixEpoch.AddMinutes(i*10)).ToArray();
+        foreach (int width in new[]{160,480,1280})
+        {
+            int height = width*9/16;
+            var sample = HimaPinp.Sample(times,width,height);
+            Check(sample[0] == times[0] && sample[^1] == times[^1] && sample.Length <= 60 &&
+                sample.Length*width*height*4 <= 64*1024*1024 && sample.Distinct().Count() == sample.Length,
+                "PinP timeline budget");
+        }
+        Console.WriteLine("PASS PinP tab, independent settings round-trip and bounded time sampling");
+    }
+
+    private static void TestPinpPlayback(string directory)
+    {
+        var pump = new DispatcherFrame();
+        Exception? failure = null;
+        Dispatcher.CurrentDispatcher.BeginInvoke(new Action(async () =>
+        {
+            try { await CheckPinpAsync(directory); }
+            catch (Exception ex) { failure = ex; }
+            finally { pump.Continue = false; }
+        }));
+        Dispatcher.PushFrame(pump);
+        if (failure != null) throw new InvalidOperationException("PinP playback", failure);
+    }
+
+    private static async Task CheckPinpAsync(string directory)
+    {
+        var settings = new HimaPinpSettings { EnableBit = true, DisplaySeconds = 0, Root = directory };
+        var seen = new List<DateTimeOffset>();
+        var layers = new List<ScreenOverlay>();
+        HimaPinp? player = null;
+        void OnFrame()
+        {
+            layers.Clear();
+            player!.Append(layers, 640,360,18);
+            if (player.VisibleTime is {} t) seen.Add(t);
+        }
+        using var playback = player = new(OnFrame);
+        async Task Until(Func<bool> ready, int timeout = 30000)
+        {
+            var started = Stopwatch.StartNew();
+            while (!ready() && started.ElapsedMilliseconds < timeout) await Task.Delay(15);
+            Check(ready(), $"PinP timeout {player.Status} after {seen.Count} frames");
+        }
+        player.Start(settings,35.55,139.78);
+        await Until(() => player.Status.Contains("ありません"), 3000);
+        Check(layers.Count == 0, "PinP empty folder should be invisible");
+        settings.Root = "";
+        var times = HimaRenderer.Discover(HimaRenderer.DefaultRoot,settings.Minutes);
+        Check(times.Length > 1, "PinP needs local Win Hima Air observations");
+        var watch = Stopwatch.StartNew();
+        player.Start(settings,35.55,139.78);
+        await Until(() => seen.Count == 1);
+        var first = layers.ToArray();
+        long initial = watch.ElapsedMilliseconds;
+        Check(first.Length == 3 && first[0].Width == 480 && first[0].Height == 270 &&
+            Math.Abs(first[0].X*640 - 150) < .01 && Math.Abs(first[0].Y*360 - 62) < .01, "PinP bottom right");
+        await Until(() => seen.Count > times.Length);
+        Check(seen.Take(times.Length).SequenceEqual(times) && seen[times.Length] == times[0] &&
+            ReferenceEquals(first[0].Pixels,layers[0].Pixels), "PinP chronology and reuse");
+        Console.WriteLine($"PASS PinP {times.Length} observations, first {initial} ms, loop {watch.ElapsedMilliseconds} ms");
+        await Until(() => seen.Count > times.Length + 1);
+        var second = layers.ToArray();
+        Check(!first[0].Pixels.SequenceEqual(second[0].Pixels), "Different satellite frames");
+        TestPinpComposite(first, second);
+        // With an active camera track a center change must not rewind the timeline.
+        var previous = player.VisibleTime;
+        var count = seen.Count;
+        player.Follow(settings, 43.06, 141.35);
+        Check(player.VisibleTime == previous, "No blank during continuous follow");
+        await Until(() => seen.Count > count);
+        Check(player.VisibleTime == times[(Array.IndexOf(times,previous!.Value) + 1) % times.Length],
+            "PinP moving target chronology");
+        settings.DisplaySeconds = 2;
+        watch.Restart();
+        seen.Clear();
+        player.Start(settings, 43.06,141.35);
+        player.Start(settings, 33.59,130.4);
+        Check(layers.Count == 0, "Stale view");
+        await Until(() => seen.Count > 0, 3000);
+        Check(seen[0] == times[0] && !first[0].Pixels.SequenceEqual(layers[0].Pixels), "Recentered PinP");
+        Console.WriteLine($"PASS PinP moving timeline, changed location first frame {watch.ElapsedMilliseconds} ms");
+        player.Follow(settings, 34.7,135.5);
+        await Until(() => !player.Active, 3000);
+        Check(watch.ElapsedMilliseconds is >= 1980 and < 2700, "PinP follow must not extend expiry");
+        Check(layers.Count == 0, "Expired PinP");
+        player.Start(settings, 33.59,130.4);
+        await Until(() => layers.Count > 0);
+        settings.EnableBit = false;
+        player.Start(settings, 33.59,130.4);
+        await Task.Delay(300);
+        Check(!player.Active && layers.Count == 0, "PinP disabled");
+        Console.WriteLine("PASS PinP empty folder, recenter, cancellation, expiry, restart and disable");
+    }
+
+    private static void TestPinpComposite(ScreenOverlay[] first, ScreenOverlay[] second)
+    {
+        using var surface = new HwndSource(new HwndSourceParameters("PinPCheck",640,360) { WindowStyle=0 });
+        using var renderer = new TileRenderer();
+        renderer.Initialize(surface.Handle,640,360);
+        renderer.SolarTime = DateTimeOffset.UnixEpoch;
+        const int width = TerrainExtent.Width;
+        var mesh = TerrainMesh.Build(new TerrainView(139.78,35.55,14),new float[width*width],width,default);
+        renderer.Upload(mesh,Enumerable.Repeat((byte)125,width*width*4).ToArray());
+        uint Draw(ScreenOverlay[] overlays)
+        {
+            renderer.ScreenOverlays = overlays;
+            return renderer.CaptureResolved(.28f,.8f,4800,1);
+        }
+        var original = Draw([]);
+        var a = Draw(first);
+        var b = Draw(second);
+        Check(original != a && a != b && a == Draw(first) && original == Draw([]), "PinP DX11 composition");
+        Console.WriteLine("PASS PinP DX11 overlay changes and restores the original image");
+    }
+}

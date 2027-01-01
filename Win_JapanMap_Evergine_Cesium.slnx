@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="PinpEngine/PinpEngine.csproj" />
   <Project Path="Desktop/Desktop.csproj" />
   <Project Path="Himawari.Link/Himawari.Link.csproj" />
   <Project Path="CommonGeoRenderer.Abstractions/CommonGeoRenderer.Abstractions.csproj" />

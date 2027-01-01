@@ -23,6 +23,18 @@ Desktop 以下の bin/Release/net10.0-windows10.0.17763/Win_JapanMap_Evergine_Ce
 - 海の色と陸水境界は [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/) の Blue Marble Shaded Relief and Bathymetry と MODIS/SRTM 陸水マスク（2015年）を加工しています。静的な境界のため、最近の埋め立て地や小さな島では写真とずれる場合があります。再生成手順は `tools/BuildSeaAtlas.cs` にあります。
 - 主要都市は [Geolonia 住所データ v2](https://github.com/geolonia/japanese-addresses-v2)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）から代表点を抜粋し、名称を地図用に短縮しています。
 
+## ひまわりPinP
+
+**操作 → 航空機・地図設定 → ひまわりPinP** で「画面の右下で雲の動きを再生する」をオンにします。初期状態はオフです。設定を閉じると `AirMap\settings.json` の `HimaPinp` に保存します。主画面に雲を重ねる設定とは独立しています。
+
+- 空港や保存視点、表示モードを切り替えると、右下に北を上にした立体地図が表示されます。3画面では右端の地図を使います。移動中は毎秒中心を確認し、設定距離の1.5%を超える移動で追従します。
+- 初期値は480×270 px、俯角35°、中心まで1,200 km、過去180分、毎秒4コマです。表示時間は切替から15秒で、読み込み時間も含みます。0秒にすると常時表示し、表示中は約1分ごとに保存済み観測を再確認します。
+- Win Hima Air が記録した `frames` と `history` のあるフォルダーを参照します。空欄なら `D:\_codex\Win_Hima_Air` を使います。配信機能や同時起動は不要です。日別ZIPの直接再生には対応していません。観測がなければ小窓は表示されず、設定タブで状態を確認できます。
+- 航空機の再生日時に関係なく、保存先の最新の完成観測を基準に、古い順にループします。時刻は日本時間です。欠測は飛ばし、1枚だけの場合は静止表示します。60枚または画像合計64 MiBを超える場合は両端を残して均等に間引きます。
+- 全国の地図・雲を縮小して `D:\_codex\Win_JapanMap_Evergine_Cesium\HimaPinpCache` に最大2 GiB保存します。地点別の事前登録は不要です。小窓用の完成画像はメモリだけに保持し、コマ送りには同じ画像を再利用します。拡大用の高精細可視画像は展開しません。
+
+雲は気象庁ひまわり・NOAA/NESDIS、地表は NASA GIBS Blue Marble / MODIS-SRTM・Natural Earth の加工表示です。参照先に[国土地理院の標高タイル](https://maps.gsi.go.jp/development/ichiran.html)がキャッシュされている範囲では起伏を再現し、ほかは地球曲面に地図を表示します。地名は [Geolonia 住所データ v2](https://github.com/geolonia/japanese-addresses-v2)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）の抜粋・加工です。
+
 ## ひまわり雲
 
 1. 同じPC、同じWindowsユーザーで対応版 Win Hima Air のメイン画面を開き、**地図アプリへ雲を配信** をオンにします。別PCの観測を利用する場合は Win Hima Air の参照先に 観測フォルダーまたは日別ZIPの共有フォルダーを指定し、配信元で **上の参照先** を選びます。
