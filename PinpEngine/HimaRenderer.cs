@@ -81,8 +81,9 @@ public sealed class HimaRenderer : IDisposable
 
     // Same Earth-centred orbit and fixed studio light as Win_Hima_Air.
     // The centre ray intersects the requested location, with east to the right.
-    private Vector4[] Camera(double latitude, double longitude, double depression, float distance,
-        int width, int height, float[] region, int cloudWidth)
+    private const float HalfFovTangent = .39391f;
+    private static (Vector3 Vertical, Vector3 East, Vector3 North, Vector3 Forward) Axes(
+        double latitude, double longitude, double depression)
     {
         const float rad = MathF.PI / 180;
         float lat = (float)latitude*rad, lon = (float)longitude*rad, pitch = (float)depression*rad;
@@ -90,10 +91,32 @@ public sealed class HimaRenderer : IDisposable
         var east = new Vector3(-MathF.Sin(lon), MathF.Cos(lon), 0);
         var north = Vector3.Cross(vertical, east);
         var forward = north*MathF.Cos(pitch) - vertical*MathF.Sin(pitch);
+        return (vertical, east, north, forward);
+    }
+
+    // Pixel position in the original frame, before the inset is scaled for the viewport.
+    public static Vector2? ProjectGround(double latitude, double longitude, double depression,
+        double distanceKm, int width, int height, double targetLat, double targetLon)
+    {
+        var center = new Vector2(width * .5f, height * .5f);
+        if (latitude == targetLat && longitude == targetLon) return center;
+        var (vertical, east, _, forward) = Axes(latitude, longitude, depression);
+        var point = Axes(targetLat, targetLon, 0).Vertical;
+        var delta = (point - vertical) * 6371 + forward * (float)distanceKm;
+        float z = Vector3.Dot(delta, forward);
+        if (!(z > 0) || Vector3.Dot(point, delta) >= 0) return null;
+        float focal = height / (2 * HalfFovTangent);
+        return center + new Vector2(Vector3.Dot(delta, east), -Vector3.Dot(delta, Vector3.Cross(east, forward))) * (focal / z);
+    }
+
+    private Vector4[] Camera(double latitude, double longitude, double depression, float distance,
+        int width, int height, float[] region, int cloudWidth)
+    {
+        var (vertical, east, north, forward) = Axes(latitude, longitude, depression);
         var sun = Vector3.Normalize(vertical*0.95f - east*0.74f - north*0.42f);
         return
         [
-            new(vertical * 6371 - forward * distance, 3), new(forward, 0.39391f),
+            new(vertical * 6371 - forward * distance, 3), new(forward, HalfFovTangent),
             new(east, width), new(Vector3.Cross(east, forward), height), new(sun, 1),
             new(region[0], region[3], 1/(region[2]-region[0]), 1/(region[3]-region[1])),
             new(0.97f, 48, 1, cloudWidth), terrain != null ? Terrain.Bounds : Vector4.Zero, new(1, 3, 1, 1)

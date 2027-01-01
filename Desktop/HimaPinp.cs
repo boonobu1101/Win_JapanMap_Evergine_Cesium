@@ -15,12 +15,13 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
 {
     internal readonly record struct View(string Root, double Lat, double Lon, double Depression,
         double Distance, int Width, int Height);
-    private sealed record Frame(DateTimeOffset Time, ScreenOverlay Image, ScreenOverlay Stamp);
+    private sealed record Frame(DateTimeOffset Time, View Camera, ScreenOverlay Image, ScreenOverlay Stamp);
     private readonly DispatcherTimer clock = new(DispatcherPriority.Background);
     private readonly SemaphoreSlim worker = new(1);
     private readonly List<Frame> frames = [];
     private CancellationTokenSource? loading;
     private View? current;
+    private (double Lat, double Lon) target;
     private Frame? shown;
     private ScreenOverlay? credit;
     private double deadline, nextFrame, nextScan, period;
@@ -48,6 +49,7 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
             lat, lon, settings.Depression, settings.DistanceKm, settings.Width, settings.Height);
         if (current != view) frames.Clear();
         current = view;
+        target = (lat, lon);
         minutes = settings.Minutes;
         period = 1 / settings.Fps;
         clock.Tick -= Tick;
@@ -63,7 +65,9 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
     // Camera motion must never extend the display timeout.
     internal void Follow(HimaPinpSettings settings, double lat, double lon)
     {
-        if (!Active || current is not {} view || frames.Count == 0) return;
+        if (!Active || current is not {} view) return;
+        target = (lat, lon);
+        if (frames.Count == 0) return;
         double north = (lat - view.Lat) * 111, east = (lon - view.Lon) * 111 * Math.Cos(lat * Math.PI / 180);
         if (north * north + east * east > Math.Pow(view.Distance * .015, 2))
             Start(settings, lat, lon, false);
@@ -175,7 +179,7 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
                             {
                                 token.ThrowIfCancellationRequested();
                                 var stamp = Label($"ひまわり   {JapanTime(time)} JST", 14);
-                                var frame = new Frame(time, new(pixels, view.Width, view.Height, 0, 0, 1, 1), stamp);
+                                var frame = new Frame(time, view, new(pixels, view.Width, view.Height, 0, 0, 1, 1), stamp);
                                 int at = frames.FindIndex(f => f.Time > time);
                                 frames.Insert(at < 0 ? frames.Count : at, frame);
                                 if (shown == null || resume.HasValue && frames.Count == 1) Show(frame);
@@ -222,7 +226,7 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
             (int)Math.Ceiling(label.DesiredSize.Height));
     }
 
-    internal void Append(List<ScreenOverlay> overlays, double width, double height, double bottom)
+    internal void Append(List<ScreenOverlay> overlays, ScreenOverlay marker, double width, double height, double bottom)
     {
         if (shown is not {} frame || width < 40 || height < bottom + 24) return;
         credit ??= Label("気象庁・NOAA / NASA・Natural Earth・国土地理院 / Geolonia（加工）", 10);
@@ -238,6 +242,17 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
         Add(frame.Image, scale);
         Add(frame.Stamp, Math.Min(scale, w / frame.Stamp.Width));
         Add(credit, Math.Min(scale, w / credit.Width), true);
+
+        // During recentering the previous frame may still be visible. Project
+        // against its camera, never the pending request. Reuse the locator pixels.
+        var camera = frame.Camera;
+        if (HimaRenderer.ProjectGround(camera.Lat, camera.Lon, camera.Depression, camera.Distance,
+            camera.Width, camera.Height, target.Lat, target.Lon) is not {} point) return;
+        double diameter = Math.Min(marker.Width, Math.Min(w, h) / 8);
+        double left = point.X * scale - diameter / 2, top = point.Y * scale - diameter / 2;
+        if (left < 0 || top < 0 || left + diameter > w || top + diameter > h) return;
+        overlays.Add(marker with { X = (float)((x + left) / width), Y = (float)((y + top) / height),
+            W = (float)(diameter / width), H = (float)(diameter / height) });
     }
 
     public void Dispose()

@@ -19,7 +19,7 @@ public partial class SettingsWindow
         var enabled = new CheckBox { Content = "画面の右下で雲の動きを再生する" };
         enabled.SetBinding(CheckBox.IsCheckedProperty, new Binding(nameof(pinp.EnableBit)) { Source = pinp, Mode = BindingMode.TwoWay });
         panel.Children.Add(enabled);
-        note("画面が切り替わるたびに、表示中の地点を中心に北を上にして再生します。3画面では右端の地図が対象です。");
+        note("画面が切り替わるたびに、表示中の地点を中心に北を上にして再生します。白縁の赤い点が現在の表示地点です。3画面では右端の地図が対象です。");
         HimaPinpStatus.Style = labelStyle;
         panel.Children.Add(HimaPinpStatus);
 

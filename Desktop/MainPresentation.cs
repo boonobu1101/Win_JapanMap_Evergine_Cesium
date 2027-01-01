@@ -434,7 +434,7 @@ internal sealed partial class GeoPreview
                 if (pane != target && pane != inset) pane.SetScreenOverlays([]);
             if (target is null || target.ActualWidth < 1 || target.ActualHeight < 1) return;
             double width = target.ActualWidth, height = target.ActualHeight;
-            var overlays = new List<ScreenOverlay>(layers.Length+2);
+            var overlays = new List<ScreenOverlay>(layers.Length+2+(inset == target ? 4 : 0));
             var size = new Size(width,height);
             for (int i = 0; i < layers.Length; i++)
             {
@@ -463,9 +463,9 @@ internal sealed partial class GeoPreview
             if (inset != null)
             {
                 var pixels = inset.PinpSize;
-                var list = inset == target ? overlays : new List<ScreenOverlay>(3);
+                var list = inset == target ? overlays : new List<ScreenOverlay>(4);
                 double bottom = inset == target ? (cache[1].Image?.H ?? 0) * pixels.Height : 0;
-                pinp!.Append(list, pixels.Width, pixels.Height, bottom);
+                pinp!.Append(list, marker, pixels.Width, pixels.Height, bottom);
                 if (inset != target) inset.SetScreenOverlays(list);
             }
             // The rightmost pane can advance independently of the Wide clock.

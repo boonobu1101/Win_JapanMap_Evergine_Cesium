@@ -69,11 +69,12 @@ internal static partial class Program
         var settings = new HimaPinpSettings { EnableBit = true, DisplaySeconds = 0, Root = directory };
         var seen = new List<DateTimeOffset>();
         var layers = new List<ScreenOverlay>();
+        var marker = GeoPreview.CreateLocatorOverlays().Dot;
         HimaPinp? player = null;
         void OnFrame()
         {
             layers.Clear();
-            player!.Append(layers, 640,360,18);
+            player!.Append(layers, marker, 640,360,18);
             if (player.VisibleTime is {} t) seen.Add(t);
         }
         using var playback = player = new(OnFrame);
@@ -94,8 +95,25 @@ internal static partial class Program
         await Until(() => seen.Count == 1);
         var first = layers.ToArray();
         long initial = watch.ElapsedMilliseconds;
-        Check(first.Length == 3 && first[0].Width == 480 && first[0].Height == 270 &&
+        Check(first.Length == 4 && first[0].Width == 480 && first[0].Height == 270 &&
             Math.Abs(first[0].X*640 - 150) < .01 && Math.Abs(first[0].Y*360 - 62) < .01, "PinP bottom right");
+        static double CenterX(ScreenOverlay image) => image.X + image.W / 2;
+        static double CenterY(ScreenOverlay image) => image.Y + image.H / 2;
+        Check(ReferenceEquals(first[3].Pixels,marker.Pixels) &&
+            Math.Abs(CenterX(first[3])-CenterX(first[0]))<1e-6 &&
+            Math.Abs(CenterY(first[3])-CenterY(first[0]))<1e-6,"PinP locator centered");
+        var scaled = new List<ScreenOverlay>();
+        player.Append(scaled,marker,300,200,30);
+        Check(Math.Abs(CenterX(scaled[3])-CenterX(scaled[0]))<1e-6 &&
+            Math.Abs(CenterY(scaled[3])-CenterY(scaled[0]))<1e-6,"PinP scaled locator");
+        player.Follow(settings,35.62,139.86);
+        var moved = new List<ScreenOverlay>();
+        player.Append(moved,marker,640,360,18);
+        Check(moved.Count==4 && moved.Take(3).SequenceEqual(first.Take(3)) &&
+            ReferenceEquals(moved[3].Pixels,marker.Pixels) && moved[3].X>first[3].X && moved[3].Y<first[3].Y &&
+            seen.Count==1,"PinP marker moves northeast without replacing frame or resetting playback");
+        player.Follow(settings,35.55,139.78);
+        Console.WriteLine("PASS PinP center, resize and moving marker with unchanged frame and marker pixels");
         await Until(() => seen.Count > times.Length);
         Check(seen.Take(times.Length).SequenceEqual(times) && seen[times.Length] == times[0] &&
             ReferenceEquals(first[0].Pixels,layers[0].Pixels), "PinP chronology and reuse");
@@ -150,6 +168,7 @@ internal static partial class Program
         }
         var original = Draw([]);
         var a = Draw(first);
+        Check(a != Draw(first[..3]), "PinP marker visible in DX11 composite");
         var b = Draw(second);
         Check(original != a && a != b && a == Draw(first) && original == Draw([]), "PinP DX11 composition");
         Console.WriteLine("PASS PinP DX11 overlay changes and restores the original image");
