@@ -322,6 +322,9 @@ public sealed class AppSettings : ObservableObject
     [JsonIgnore]
     public string? RuntimeAircraftOrbitTrailKey { get; set; }
 
+    [JsonIgnore]
+    public string? RuntimePinpTrailKey { get; set; }
+
     // The independent Airport pane can still require its normal local trails.
     [JsonIgnore]
     public AircraftInterpolationFocus? RuntimeAirportPaneTrailArea { get; set; }

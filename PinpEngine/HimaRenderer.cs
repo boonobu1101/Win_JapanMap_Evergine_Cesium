@@ -126,6 +126,48 @@ public sealed class HimaRenderer : IDisposable
     public byte[] Render(string root, DateTimeOffset time, double latitude, double longitude, double depression,
         double distanceKm, int width, int height, CancellationToken token)
     {
+        Validate(latitude, longitude, depression, distanceKm, width, height, token);
+        var frame = Observation.At(root, time);
+        LoadMap(root, frame, token);
+        var volume = cache.Read(root, frame.CloudFile, frame.Width, frame.Height, true, token);
+        Replace(ref cloud, volume);
+        return Draw(latitude, longitude, depression, distanceKm, width, height, frame.Region, volume.Width, true, token);
+    }
+
+    // Use static map assets independently of the observation timeline and cloud textures.
+    public byte[] RenderMap(double lat, double lon, double depression, double distance, int width, int height,
+        CancellationToken token, string? root = null)
+    {
+        Validate(lat, lon, depression, distance, width, height, token);
+        root ??= DefaultRoot;
+        if (Observation.Map(root) is {} frame)
+        {
+            try
+            {
+                LoadMap(root, frame, token);
+                int lodWidth = RasterCache.Halve(frame.Width, frame.Height) ? frame.Width / 2 : frame.Width;
+                return Draw(lat, lon, depression, distance, width, height, frame.Region, lodWidth, false, token);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                // The recorder may replace the map between manifest lookup and decoding.
+            }
+        }
+
+        if (surface == null || mapKey != default) Replace(ref surface, OutlineMap.Image);
+        mapKey = default;
+        wide?.Dispose();
+        wide = null;
+        wideKey = default;
+        terrain?.Dispose();
+        terrain = null;
+        terrainRoot = null;
+        return Draw(lat, lon, depression, distance, width, height, OutlineMap.Region, OutlineMap.Image.Width, false, token);
+    }
+
+    private void Validate(double latitude, double longitude, double depression, double distanceKm,
+        int width, int height, CancellationToken token)
+    {
         ObjectDisposedException.ThrowIf(disposed, this);
         token.ThrowIfCancellationRequested();
         if (width is < 1 or > 4096 || height is < 1 or > 4096 ||
@@ -133,7 +175,10 @@ public sealed class HimaRenderer : IDisposable
             latitude is < -90 or > 90 || longitude is < -180 or > 180 ||
             depression is < 18 or > 90 || distanceKm is < 95 or > 4000)
             throw new ArgumentException("PinP のサイズまたはカメラ設定が範囲外です。");
-        var frame = Observation.At(root, time);
+    }
+
+    private void LoadMap(string root, Observation frame, CancellationToken token)
+    {
         var map = (root, frame.MapFile, frame.MapWidth, frame.MapHeight);
         if (map != mapKey)
         {
@@ -152,11 +197,15 @@ public sealed class HimaRenderer : IDisposable
             else { terrain?.Dispose(); terrain = null; }
             terrainRoot = root;
         }
-        var volume = cache.Read(root, frame.CloudFile, frame.Width, frame.Height, true, token);
-        var constants = Camera(latitude, longitude, depression, (float)distanceKm, width, height, frame.Region, volume.Width);
+    }
+
+    private byte[] Draw(double latitude, double longitude, double depression, double distanceKm,
+        int width, int height, float[] region, int textureWidth, bool clouds, CancellationToken token)
+    {
+        var constants = Camera(latitude, longitude, depression, (float)distanceKm, width, height, region, textureWidth);
+        if (!clouds) constants[6].X = 0; // Skip both volume integration and cloud shadows.
         var labels = PlaceLabels.Project((float)distanceKm, constants);
         token.ThrowIfCancellationRequested();
-        Replace(ref cloud, volume);
         if (size != (width, height)) Resize(width, height);
 
         context.UpdateSubresource(constants, camera);
@@ -167,7 +216,7 @@ public sealed class HimaRenderer : IDisposable
         context.RSSetViewport(0, 0, width, height);
         context.PSSetShader(pixel);
         context.PSSetConstantBuffer(0, camera);
-        context.PSSetShaderResource(0, cloud!);
+        if (clouds) context.PSSetShaderResource(0, cloud!);
         context.PSSetShaderResource(1, surface!);
         if (wide != null) context.PSSetShaderResource(2, wide);
         if (terrain != null) context.PSSetShaderResource(4, terrain);

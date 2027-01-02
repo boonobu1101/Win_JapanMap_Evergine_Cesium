@@ -11,22 +11,27 @@ internal sealed record Observation(int Schema, DateTimeOffset ObservedAt, string
     int MapWidth, int MapHeight, bool PendingNoaa, DateTimeOffset? PreviousCloudAt,
     bool FineVisible, string? DetailFile)
 {
-    private static Observation? Read(string root, string path)
+    internal static Observation? Map(string root) => Read(root, Path.Combine(root, "latest.json"), mapOnly: true);
+
+    private static Observation? Read(string root, string path, bool mapOnly = false)
     {
         try
         {
             using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             var m = JsonSerializer.Deserialize<Observation>(input, JsonSerializerOptions.Web);
-            if (m == null || m.Schema != 3 || m.PendingNoaa || m.PreviousCloudAt.HasValue ||
+            if (m == null || m.Schema != 3 ||
+                m.Region is not [var w, var s, var e, var n] || w < -180 || e > 180 || s < -90 || n > 90 || e <= w || n <= s ||
+                m.Width is < 1 or > 8192 || m.Height is < 1 or > 8192)
+                return null;
+            if (!mapOnly && (m.PendingNoaa || m.PreviousCloudAt.HasValue ||
                 m.HeightMode is not ("NOAA" or "IR") || m.ObservedAt == default ||
                 m.ObservedAt.Offset != TimeSpan.Zero || m.ObservedAt.Ticks % (TimeSpan.TicksPerMinute * 10) != 0 ||
-                m.Region is not [var w, var s, var e, var n] || w < -180 || e > 180 || s < -90 || n > 90 || e <= w || n <= s ||
-                m.Width is < 1 or > 8192 || m.Height is < 1 or > 8192 || (m.FineVisible && m.DetailFile == null))
+                (m.FineVisible && m.DetailFile == null) ||
+                !FrameTexture.Complete(root, m.CloudFile, m.Width, m.Height, 4) ||
+                (m.DetailFile != null && !FrameTexture.Complete(root, m.DetailFile, m.Width*2, m.Height*2, 1))))
                 return null;
             if (m.MapWidth == 0 && m.MapHeight == 0) m = m with { MapWidth = m.Width, MapHeight = m.Height };
             if (m.MapWidth is < 1 or > 8192 || m.MapHeight is < 1 or > 8192 ||
-                !FrameTexture.Complete(root, m.CloudFile, m.Width, m.Height, 4) ||
-                (m.DetailFile != null && !FrameTexture.Complete(root, m.DetailFile, m.Width*2, m.Height*2, 1)) ||
                 !FrameTexture.Complete(root, m.MapFile, m.MapWidth, m.MapHeight, 4) ||
                 (m.ContextFile != null && !FrameTexture.Complete(root, m.ContextFile, 2700, 1900, 4)))
                 return null;

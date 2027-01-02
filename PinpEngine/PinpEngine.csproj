@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Cloud.hlsl" />
+    <EmbeddedResource Include="../Desktop/Data/japan-outline.xaml" LogicalName="PinpEngine.Outline" />
     <Compile Include="../Desktop/JapanPlaces.cs" Link="JapanPlaces.cs" />
     <Using Include="System.IO" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />

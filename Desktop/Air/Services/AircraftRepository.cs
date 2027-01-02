@@ -2234,7 +2234,7 @@ public sealed partial class AircraftRepository
         {
             if (state.DisplayTrailFocus is not null) ClearDisplayTrail(state);
             RecordDisplayTrailPoint(state, display, effectiveIsGround, settings, now);
-            return settings.ShowTrails;
+            return settings.ShowTrails || state.Key == settings.RuntimePinpTrailKey;
         }
 
         if (!settings.ShowTrails || focus is null)

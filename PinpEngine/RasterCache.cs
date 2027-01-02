@@ -13,10 +13,12 @@ internal sealed class RasterCache(string directory)
 
     internal readonly record struct Raster(int Width, int Height, byte[] Data);
 
+    internal static bool Halve(int width, int height) => width >= 2048 && (width | height) % 2 == 0;
+
     internal Raster Read(string root, string name, int width, int height, bool cloud, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        bool halve = width >= 2048 && (width | height) % 2 == 0;
+        bool halve = Halve(width, height);
         int w = halve ? width / 2 : width, h = halve ? height / 2 : height;
         int bytes = checked(w * h * 4);
         var pixels = cloud && cloudBuffer?.Length == bytes ? cloudBuffer : GC.AllocateUninitializedArray<byte>(bytes);

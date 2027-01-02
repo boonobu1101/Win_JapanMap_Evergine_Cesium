@@ -11,7 +11,7 @@ namespace Win_JapanMap;
 
 // Dispatcher owns the timeline. Only an immutable request and the cancellation
 // token cross into the worker. Completed images can outlive a tour stop.
-internal sealed class HimaPinp(Action invalidate) : IDisposable
+internal sealed partial class HimaPinp(Action invalidate) : IDisposable
 {
     internal readonly record struct View(string Root, double Lat, double Lon, double Depression,
         double Distance, int Width, int Height);
@@ -28,7 +28,8 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
     private int minutes;
     private bool complete;
     internal string Status { get; private set; } = "オフ";
-    internal DateTimeOffset? VisibleTime => shown?.Time;
+    internal DateTimeOffset? VisibleTime => flight == null ? shown?.Time : null;
+    internal bool Visible => shown != null;
     internal bool Active => clock.IsEnabled;
 
     internal static DateTimeOffset[] Sample(DateTimeOffset[] times, int width, int height)
@@ -39,19 +40,24 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
             .Select(i => times[(int)Math.Round(i * (times.Length - 1d) / (limit - 1))]).ToArray();
     }
 
-    internal void Start(HimaPinpSettings settings, double lat, double lon, bool restart = true)
+    internal void Start(HimaPinpSettings settings, double lat, double lon, bool restart = true, RenderedAircraft? aircraft = null)
     {
         if (!settings.EnableBit) { Dispose(); return; }
         double now = GeoPane.Now;
         if (!restart && (!Active || now >= deadline)) return;
         if (restart) deadline = settings.DisplaySeconds == 0 ? double.PositiveInfinity : now + settings.DisplaySeconds;
+        if (restart)
+        {
+            flight = aircraft;
+            trail = null;
+        }
         var view = new View(settings.Root.Length == 0 ? HimaRenderer.DefaultRoot : settings.Root,
-            lat, lon, settings.Depression, settings.DistanceKm, settings.Width, settings.Height);
-        if (current != view) frames.Clear();
+            lat, lon, settings.Depression, flight == null ? settings.DistanceKm : 100, settings.Width, settings.Height);
+        if (current != view || flight != null) frames.Clear();
         current = view;
         target = (lat, lon);
         minutes = settings.Minutes;
-        period = 1 / settings.Fps;
+        period = flight == null ? 1 / settings.Fps : 1;
         clock.Tick -= Tick;
         clock.Tick += Tick;
         Schedule(now);
@@ -63,13 +69,20 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
 
     // Follow a moving target only once it has moved visibly on the regional map.
     // Camera motion must never extend the display timeout.
-    internal void Follow(HimaPinpSettings settings, double lat, double lon)
+    internal void Follow(HimaPinpSettings settings, double lat, double lon, RenderedAircraft? aircraft = null)
     {
         if (!Active || current is not {} view) return;
         target = (lat, lon);
-        if (frames.Count == 0) return;
+        if (flight != null && aircraft != null)
+        {
+            if (shown != null && (flight.Lat != lat || flight.Lon != lon ||
+                !ReferenceEquals(flight.GeoTrackPoints, aircraft.GeoTrackPoints)))
+                trail = DrawTrail(shown.Camera, aircraft);
+            flight = aircraft;
+        }
+        if (flight == null ? frames.Count == 0 : shown?.Camera != view) return;
         double north = (lat - view.Lat) * 111, east = (lon - view.Lon) * 111 * Math.Cos(lat * Math.PI / 180);
-        if (north * north + east * east > Math.Pow(view.Distance * .015, 2))
+        if (north * north + east * east > Math.Pow(view.Distance * (flight == null ? .015 : .07), 2))
             Start(settings, lat, lon, false);
     }
 
@@ -102,13 +115,15 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
         {
             clock.Stop();
             CancelLoad();
+            trail = null;
+            flight = null;
             Show(null);
             Status = "表示終了・次の画面切替を待っています。 " + Status;
             return;
         }
         if (now >= nextScan && loading == null) BeginLoad(false);
         Schedule(now);
-        if (now < nextFrame || frames.Count == 0) return;
+        if (flight != null || now < nextFrame || frames.Count == 0) return;
         int next = shown == null ? 0 : frames.IndexOf(shown) + 1;
         if (next < frames.Count) Show(frames[next]);
         else if (complete) Show(frames[0]);
@@ -124,7 +139,7 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
         var resume = restart ? shown?.Time : null;
         int spacing = (int)Math.Min(50, period * 400);
         complete = false;
-        if (restart) Status = "保存済みの観測を確認中…";
+        if (restart) Status = flight == null ? "保存済みの観測を確認中…" : "飛行軌跡の地図を準備中…";
         try
         {
             // Coalesce a burst of layout, camera and text-field changes.
@@ -132,6 +147,11 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
             await worker.WaitAsync(token);
             try
             {
+                if (flight != null)
+                {
+                    await LoadFlightMap(view, token);
+                    return;
+                }
                 var times = await Task.Run(() => Sample(HimaRenderer.Discover(view.Root, range),
                     view.Width, view.Height), token);
                 token.ThrowIfCancellationRequested();
@@ -200,7 +220,7 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
         {
             if (token.IsCancellationRequested) return;
             if (frames.Count == 0) Show(null);
-            Status = "観測の読み込みに失敗しました。 " + ex.Message;
+            Status = (flight == null ? "観測" : "飛行軌跡の地図") + "の読み込みに失敗しました。 " + ex.Message;
             try { DesktopApp.Log("HimaPinp " + ex); }
             catch (UnauthorizedAccessException) { }
         }
@@ -210,7 +230,8 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
             {
                 loading = null;
                 complete = true;
-                nextScan = GeoPane.Now + (frames.Count == 0 ? 10 : 60);
+                nextScan = flight != null && shown?.Camera == view
+                    ? double.PositiveInfinity : GeoPane.Now + (frames.Count == 0 ? 10 : 60);
             }
         }
     }
@@ -240,6 +261,7 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
                 Y = (float)((lower ? y + h - ih : y) / height), W = (float)(iw / width), H = (float)(ih / height) });
         }
         Add(frame.Image, scale);
+        if (trail != null) Add(trail, scale);
         Add(frame.Stamp, Math.Min(scale, w / frame.Stamp.Width));
         Add(credit, Math.Min(scale, w / credit.Width), true);
 
@@ -261,6 +283,8 @@ internal sealed class HimaPinp(Action invalidate) : IDisposable
         clock.Tick -= Tick;
         CancelLoad();
         frames.Clear();
+        flight = null;
+        trail = null;
         current = null;
         credit = null;
         Status = "オフ";
@@ -303,28 +327,43 @@ internal sealed partial class GeoPreview
         };
     }
 
+    private RenderedAircraft? PinpFlight()
+    {
+        var key = orbitKey ?? (airportStay is { Started: not null, Returning: null, Finished: false } stay ? stay.Target : null);
+        return key == null ? null : CurrentFlight(key);
+    }
+
     private void RestartPinp()
     {
         var settings = vm.Settings.HimaPinp;
         if (!settings.EnableBit || stopping)
         {
+            vm.Settings.RuntimePinpTrailKey = null;
             pinp?.Dispose();
             pinp = null;
             return;
         }
         if (!IsLoaded || PinpPane is not {} pane) return;
         pinp ??= new(() => { if (!closed) refreshScreenOverlays?.Invoke(); });
-        var (lat, lon) = pane.PinpCenter;
-        pinp.Start(settings, lat, lon);
+        var aircraft = PinpFlight();
+        vm.Settings.RuntimePinpTrailKey = aircraft?.Key;
+        var (lat, lon) = aircraft == null ? pane.PinpCenter : (aircraft.Lat, aircraft.Lon);
+        pinp.Start(settings, lat, lon, aircraft: aircraft);
     }
 
     private void UpdatePinp()
     {
         if (pinp is { Active: true } && PinpPane is {} pane)
         {
-            var (lat, lon) = pane.PinpCenter;
-            pinp.Follow(vm.Settings.HimaPinp, lat, lon);
+            var aircraft = PinpFlight();
+            if (vm.Settings.RuntimePinpTrailKey != aircraft?.Key) RestartPinp();
+            else
+            {
+                var (lat, lon) = aircraft == null ? pane.PinpCenter : (aircraft.Lat, aircraft.Lon);
+                pinp.Follow(vm.Settings.HimaPinp, lat, lon, aircraft);
+            }
         }
+        else vm.Settings.RuntimePinpTrailKey = null;
         if (settingsWindow is Win_AirMap.SettingsWindow w)
             w.HimaPinpStatus.Text = pinp?.Status ?? "オフ";
     }

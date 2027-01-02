@@ -427,7 +427,7 @@ internal sealed partial class GeoPreview
         void Place()
         {
             var target = views.Children.OfType<GeoPane>().FirstOrDefault(p => p.Visibility == Visibility.Visible && p.IsVisible);
-            var inset = pinp?.VisibleTime != null ? PinpPane : null;
+            var inset = pinp?.Visible == true ? PinpPane : null;
             foreach (var pane in views.Children.OfType<GeoPane>())
                 if (pane != target && pane != inset) pane.SetScreenOverlays([]);
             if (target is null || target.ActualWidth < 1 || target.ActualHeight < 1) return;

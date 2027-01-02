@@ -87,9 +87,48 @@ internal static partial class Program
         player.Start(settings,35.55,139.78);
         await Until(() => player.Status.Contains("ありません"), 3000);
         Check(layers.Count == 0, "PinP empty folder should be invisible");
+        var inbound = new RenderedAircraft { Key = "A", Lat = 35.55, Lon = 139.78,
+            GeoTrackPoints = [new(35.55,139.60,9000,false), new(35.55,139.70,8900,false)] };
+        player.Start(settings, inbound.Lat, inbound.Lon, aircraft: inbound);
+        await Until(() => layers.Count == 5);
+        var map = layers[0];
+        var line = layers[1];
+        static bool Red(ScreenOverlay layer, int x, int y)
+        {
+            int i = (y * layer.Width + x) * 4;
+            return layer.Pixels[i] == 0 && layer.Pixels[i+1] == 0 &&
+                layer.Pixels[i+2] > 220 && layer.Pixels[i+3] > 220;
+        }
+        Check(player.Visible && player.VisibleTime == null && Red(line,200,135) &&
+            !Red(line,280,135) && ReferenceEquals(marker.Pixels,layers[^1].Pixels),
+            "PinP incoming red trail and current marker without observations");
+        var advanced = new RenderedAircraft { Key = "A", Lat = 35.55, Lon = 139.83,
+            GeoTrackPoints = inbound.GeoTrackPoints };
+        player.Follow(settings,advanced.Lat,advanced.Lon,advanced);
+        OnFrame();
+        Check(ReferenceEquals(map.Pixels,layers[0].Pixels) && Red(layers[1],250,135),
+            "PinP extends trail to current position on cached map");
+        var other = new RenderedAircraft { Key = "B", Lat = 35.55, Lon = 139.78 };
+        player.Start(settings,other.Lat,other.Lon,aircraft: other);
+        Check(layers.Count == 0, "PinP previous aircraft cleared immediately");
+        await Until(() => layers.Count == 4);
+        Check(player.VisibleTime == null && ReferenceEquals(marker.Pixels,layers[^1].Pixels),
+            "PinP no fabricated history");
+        Console.WriteLine("PASS PinP cloud-free fallback, red track, movement and aircraft switch");
         settings.Root = "";
         var times = HimaRenderer.Discover(HimaRenderer.DefaultRoot,settings.Minutes);
         Check(times.Length > 1, "PinP needs local Win Hima Air observations");
+        player.Start(settings,inbound.Lat,inbound.Lon,aircraft: inbound);
+        await Until(() => layers.Count == 5);
+        Check(Red(layers[1],200,135) && player.VisibleTime == null, "PinP map with recorder present");
+        var aircraftLayers = layers.ToArray();
+        settings.DistanceKm = 100;
+        player.Start(settings,inbound.Lat,inbound.Lon);
+        await Until(() => seen.Count > 0);
+        Check(layers.Count == 4 && !layers[0].Pixels.SequenceEqual(aircraftLayers[0].Pixels),
+            "PinP weather returns at identical camera after selection");
+        seen.Clear();
+        settings.DistanceKm = 1200;
         var watch = Stopwatch.StartNew();
         player.Start(settings,35.55,139.78);
         await Until(() => seen.Count == 1);
@@ -121,7 +160,7 @@ internal static partial class Program
         await Until(() => seen.Count > times.Length + 1);
         var second = layers.ToArray();
         Check(!first[0].Pixels.SequenceEqual(second[0].Pixels), "Different satellite frames");
-        TestPinpComposite(first, second);
+        TestPinpComposite(first, second, aircraftLayers);
         // With an active camera track a center change must not rewind the timeline.
         var previous = player.VisibleTime;
         var count = seen.Count;
@@ -152,7 +191,7 @@ internal static partial class Program
         Console.WriteLine("PASS PinP empty folder, recenter, cancellation, expiry, restart and disable");
     }
 
-    private static void TestPinpComposite(ScreenOverlay[] first, ScreenOverlay[] second)
+    private static void TestPinpComposite(ScreenOverlay[] first, ScreenOverlay[] second, ScreenOverlay[] aircraftLayers)
     {
         using var surface = new HwndSource(new HwndSourceParameters("PinPCheck",640,360) { WindowStyle=0 });
         using var renderer = new TileRenderer();
@@ -167,6 +206,8 @@ internal static partial class Program
             return renderer.CaptureResolved(.28f,.8f,4800,1);
         }
         var original = Draw([]);
+        Check(Draw(aircraftLayers) != Draw([aircraftLayers[0], .. aircraftLayers[2..]]),
+            "PinP red trail visible in DX11 composite");
         var a = Draw(first);
         Check(a != Draw(first[..3]), "PinP marker visible in DX11 composite");
         var b = Draw(second);
