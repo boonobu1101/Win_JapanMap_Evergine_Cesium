@@ -16,7 +16,9 @@ internal static partial class Program
             c.GetBindingExpression(CheckBox.IsCheckedProperty)?.ParentBinding.Path.Path == nameof(tour.AircraftJapanLandEnableBit));
         var box = panel.Children.OfType<StackPanel>().SelectMany(p => p.Children.OfType<TextBox>()).Single(b =>
             b.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path.Path == nameof(tour.AircraftOffshoreKm));
-        Check(tour.AircraftLandLimitKm == null && tour.AircraftOffshoreKm == 20 && !box.IsEnabled, "Land filter defaults");
+        Check(toggle.IsChecked == true && tour.AircraftLandLimitKm == 20 && box.IsEnabled, "Land filter defaults on");
+        toggle.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+        Check(tour.AircraftLandLimitKm == null && !box.IsEnabled, "Land switch off");
         toggle.SetCurrentValue(CheckBox.IsCheckedProperty, true);
         Check(box.IsEnabled && tour.AircraftLandLimitKm == 20, "Land switch binding");
         box.SetCurrentValue(TextBox.TextProperty,"12");
@@ -30,7 +32,7 @@ internal static partial class Program
         saved.AircraftOffshoreKm = -3;
         Check(saved.AircraftLandLimitKm == 0,"Lower bound");
         File.WriteAllText(path,"{}");
-        Check(AirportTourSettings.Load(path).AircraftLandLimitKm == null, "Legacy profiles remain unrestricted");
+        Check(AirportTourSettings.Load(path).AircraftLandLimitKm == 20, "Legacy profiles default to Japan and 20 km");
         tour.AircraftOffshoreKm = 20;
 
         foreach (var (label,lat,lon) in new[] {
@@ -66,6 +68,9 @@ internal static partial class Program
         toggle.SetCurrentValue(CheckBox.IsCheckedProperty,false);
         Check(LargeAircraftSelector.Select([sea],120,null,rng,tour.AircraftLandLimitKm)==sea,
             "Disabled selection permits offshore candidates");
+        tour.Save(path);
+        Check(AirportTourSettings.Load(path).AircraftLandLimitKm == null, "Explicit OFF survives reload");
+        toggle.SetCurrentValue(CheckBox.IsCheckedProperty, true);
         Console.WriteLine($"PASS Japan land picker incl. islands, Tokyo Bay, overseas, manual override, UI, {AirportTourPlanner.Airports.Count} airports");
     }
 }

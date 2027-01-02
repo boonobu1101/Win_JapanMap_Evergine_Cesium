@@ -95,7 +95,7 @@ public sealed class AirportTourSettings : ObservableObject
         get => _airportOrbitWeight;
         set => SetProperty(ref _airportOrbitWeight, Math.Clamp(value, 1, MaximumWeight));
     }
-    private bool _aircraftJapanLandEnableBit;
+    private bool _aircraftJapanLandEnableBit = true;
     public bool AircraftJapanLandEnableBit
     {
         get => _aircraftJapanLandEnableBit;
