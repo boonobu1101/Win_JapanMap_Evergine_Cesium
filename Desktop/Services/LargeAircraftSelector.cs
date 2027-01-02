@@ -40,13 +40,14 @@ internal static class LargeAircraftSelector
         && IsWideBody(plane.TypeCode) && JapanAircraftClassifier.ShouldShow(plane);
 
     internal static RenderedAircraft? Select(IReadOnlyList<RenderedAircraft> aircraft,
-        double maxAgeSeconds, string? previousKey, Random random)
+        double maxAgeSeconds, string? previousKey, Random random, double? offshoreKm = null)
     {
         RenderedAircraft? selected = null, previous = null;
         int count = 0;
         foreach (var plane in aircraft)
         {
-            if (!plane.CanStartTracking || !IsEligible(plane, maxAgeSeconds)) continue;
+            if (!plane.CanStartTracking || !IsEligible(plane, maxAgeSeconds) ||
+                !JapanOutline.Allows(plane, offshoreKm)) continue;
             if (plane.Key == previousKey)
             {
                 previous = plane;

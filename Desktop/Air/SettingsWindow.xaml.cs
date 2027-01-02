@@ -29,7 +29,7 @@ public partial class SettingsWindow : Window
             panel=new StackPanel{Margin=new Thickness(18)};
         }
         void Heading(string title)=>panel.Children.Add(new TextBlock{Style=(Style)FindResource("PanelHeader"),Text=title,FontSize=18,Margin=new Thickness(0,14,0,6)});
-        void Field(object source,string key,string title)
+        void Field(object source,string key,string title, string? enabledBy=null)
         {
             var bind=new Binding(key){Source=source,Mode=BindingMode.TwoWay,ValidatesOnExceptions=true};
             if (key == nameof(Win_AirMap.Models.AppSettings.NightDistanceDimmingPercent))
@@ -43,6 +43,7 @@ public partial class SettingsWindow : Window
             else
             {
                 var line=new StackPanel{Orientation=Orientation.Horizontal};
+                if (enabledBy != null) line.SetBinding(IsEnabledProperty, new Binding(enabledBy) { Source=source });
                 line.Children.Add(new TextBlock{Style=(Style)FindResource("SettingLabel"),Text=title,Width=268,VerticalAlignment=VerticalAlignment.Center});
                 if(key is "EsriApiKey" or "CesiumIonToken"){
                     var prop=source.GetType().GetProperty(key)!;
@@ -515,6 +516,10 @@ public partial class SettingsWindow : Window
         panel.Children.Add(LinkToTab("← 空港と飛行機の割合に戻る","視点・空港巡回"));
         OrbitModeStatus.Style=(Style)FindResource("PanelHeader");
         panel.Children.Add(OrbitModeStatus);
+        Heading("飛行機の自動選択");
+        Field(tour, nameof(tour.AircraftJapanLandEnableBit), "日本の陸地・離島とその周辺を飛ぶ機体だけを選択する");
+        Field(tour, nameof(tour.AircraftOffshoreKm), "海岸からの距離（0～50 km）", nameof(tour.AircraftJapanLandEnableBit));
+        Note("0 kmで地図上の陸地のみ、初期値は海岸から20 kmまでです。地図の機体表示や便名指定、追尾中の機体には影響しません。");
         Heading("飛行機のカメラの重み");
         Note("「視点・空港巡回」で飛行機が選ばれたとき、有効で撮影できるカメラを重みに応じて選びます。離着陸機 Orbit 以外は飛行中の大型機が対象です。朝日・夕日追尾は日の出・日没の前後30分が対象です。");
         panel.Children.Add(shares.PeriodPicker());

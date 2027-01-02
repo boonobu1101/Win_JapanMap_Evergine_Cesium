@@ -364,8 +364,7 @@ internal sealed partial class GeoPreview
         double lon=key!=null ? tracked!.Lon : airport!.Longitude;
         double lat=key!=null ? tracked!.Lat : airport!.Latitude;
         if(!double.IsFinite(lon+lat) || Math.Abs(lon)>180 || Math.Abs(lat)>90)return null;
-        // Same projection as Data/japan-outline.xaml.
-        return new((lon-122.2)*9,(46.2-lat)*11);
+        return JapanOutline.Project(lat,lon);
     }
 
     internal static (ScreenOverlay Map, ScreenOverlay Dot) PositionLocator(
@@ -388,8 +387,7 @@ internal sealed partial class GeoPreview
     {
         const int width=296+2*LocatorMargin, height=252+2*LocatorMargin;
         var locator=new Canvas { Width=296, Height=252, Margin=new Thickness(LocatorMargin) };
-        var resource=new ResourceDictionary{Source=new Uri("/Win_JapanMap_Evergine_Cesium;component/Data/japan-outline.xaml",UriKind.Relative)};
-        locator.Children.Add(new WPath{Data=(Geometry)resource["JapanOutline"],Fill=Brushes.AliceBlue,Stroke=Brushes.DarkSlateGray,StrokeThickness=.8});
+        locator.Children.Add(new WPath{Data=JapanOutline.Shape,Fill=Brushes.AliceBlue,Stroke=Brushes.DarkSlateGray,StrokeThickness=.8});
         // Keep the outline and dot as separate immutable textures. A moving
         // aircraft only changes viewport coordinates, even outside the inset.
         var marker=new System.Windows.Shapes.Ellipse

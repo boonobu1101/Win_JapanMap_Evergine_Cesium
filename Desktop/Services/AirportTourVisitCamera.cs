@@ -27,9 +27,9 @@ internal sealed record AirportTourVisitCamera(
 {
     internal static IReadOnlyDictionary<string, RenderedAircraft> FindOrbitTargets(
         IReadOnlyList<RenderedAircraft> aircraft, bool showGround, double maxAgeSeconds, bool showUnrelatedFlights,
-        bool preferDeparture = false)
+        bool preferDeparture = false, double? offshoreKm = null)
     {
-        var candidates = Candidates(aircraft,showGround,maxAgeSeconds,showUnrelatedFlights);
+        var candidates = Candidates(aircraft,showGround,maxAgeSeconds,showUnrelatedFlights,offshoreKm);
         return candidates.OrderByDescending(item => preferDeparture ? !item.IsArrival : item.IsArrival)
             .ThenBy(item => item.RunwayDistance)
             .ThenBy(item => item.Aircraft.Key, StringComparer.OrdinalIgnoreCase)
@@ -38,10 +38,10 @@ internal sealed record AirportTourVisitCamera(
     }
 
     internal static (RenderedAircraft? Arrival, RenderedAircraft? Departure) AtAirport(
-        string code, IReadOnlyList<RenderedAircraft> aircraft, bool showGround, double maxAgeSeconds, bool showUnrelatedFlights)
+        string code, IReadOnlyList<RenderedAircraft> aircraft, bool showGround, double maxAgeSeconds, bool showUnrelatedFlights, double? offshoreKm = null)
     {
         RenderedAircraft? arrival=null, departure=null;
-        foreach(var item in Candidates(aircraft,showGround,maxAgeSeconds,showUnrelatedFlights)
+        foreach(var item in Candidates(aircraft,showGround,maxAgeSeconds,showUnrelatedFlights,offshoreKm)
             .Where(item=>item.Code==code).OrderBy(item=>item.RunwayDistance)
             .ThenBy(item=>item.Aircraft.Key,StringComparer.OrdinalIgnoreCase))
         {
@@ -52,7 +52,7 @@ internal sealed record AirportTourVisitCamera(
     }
 
     private static IEnumerable<(string Code, RenderedAircraft Aircraft, bool IsArrival, double RunwayDistance)> Candidates(
-        IReadOnlyList<RenderedAircraft> aircraft, bool showGround, double maxAgeSeconds, bool showUnrelatedFlights)
+        IReadOnlyList<RenderedAircraft> aircraft, bool showGround, double maxAgeSeconds, bool showUnrelatedFlights, double? offshoreKm)
     {
         foreach (var plane in aircraft)
         {
@@ -63,7 +63,8 @@ internal sealed record AirportTourVisitCamera(
                 || !plane.CanStartTracking || !plane.IsFresh(maxAgeSeconds)
                 || (plane.IsGround && !showGround)
                 || !JapanAircraftClassifier.ShouldShow(plane)
-                || !JapanFlightVisibility.ShouldShow(plane, showUnrelatedFlights)) continue;
+                || !JapanFlightVisibility.ShouldShow(plane, showUnrelatedFlights)
+                || !JapanOutline.Allows(plane, offshoreKm)) continue;
 
             // The repository classifies the phase relative to the nearest
             // reference airport. Use the same airport to avoid crossing tours.

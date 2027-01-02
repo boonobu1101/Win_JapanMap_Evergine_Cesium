@@ -89,6 +89,12 @@ internal sealed partial class GeoPreview
         CurrentFlight(key) is {} plane && LargeAircraftSelector.IsEligible(plane,vm.Settings.MaxAgeSeconds)
             ? plane : null;
 
+    // The aircraft may have left the selected area during terrain preload.
+    // Once the shot is running, keep tracking smoothly across the boundary.
+    private RenderedAircraft? LargeCandidate(string key) =>
+        CurrentLarge(key) is { CanStartTracking:true } plane && JapanOutline.Allows(plane,tour.AircraftLandLimitKm)
+            ? plane : null;
+
     private async Task ShowLargeOrbit(RenderedAircraft plannedPlane, LargeAircraftView camera, CancellationToken ct)
     {
         // Keep the airport itinerary and its five-visit cycle intact during this cut.
@@ -99,18 +105,18 @@ internal sealed partial class GeoPreview
             await wide.WaitPreload(ct);
         }
         ct.ThrowIfCancellationRequested();
-        if(CurrentLarge(plannedPlane.Key) is not { CanStartTracking:true }){ nextTour=DateTime.Now; return; }
+        if(LargeCandidate(plannedPlane.Key) == null){ nextTour=DateTime.Now; return; }
         tourCameraLocked=true;
         if(tour.FadeOutBeforeCameraChangeEnableBit) await wide.FadeTo(1,tour.FadeSeconds,ct);
         ct.ThrowIfCancellationRequested();
-        if(CurrentLarge(plannedPlane.Key) is not { CanStartTracking:true } plane){ nextTour=DateTime.Now; return; }
+        if(LargeCandidate(plannedPlane.Key) is not {} plane){ nextTour=DateTime.Now; return; }
         StopPlaneOrbit();
         previousLargeKey=plane.Key;
         BeginLargeView(plannedPlane,plane,camera);
         await wide.WaitDestination(ct);
         ct.ThrowIfCancellationRequested();
         if(!largeOrbitActive)return;
-        if(CurrentLarge(plane.Key) is not { CanStartTracking:true } live)
+        if(LargeCandidate(plane.Key) is not {} live)
         {
             StopPlaneOrbit();
             nextTour=DateTime.Now;
@@ -152,12 +158,13 @@ internal sealed partial class GeoPreview
             NormalizeTarget(a.ScheduleFlightNumber)==key || NormalizeTarget(a.Reg)==key || NormalizeTarget(a.ICAO)==key);
 
     internal static (RenderedAircraft? Plane, string? Error) FindPreviewTarget(
-        IReadOnlyList<RenderedAircraft> planes, string target, double maxAgeSeconds)
+        IReadOnlyList<RenderedAircraft> planes, string target, double maxAgeSeconds, double? offshoreKm = null)
     {
         var key=NormalizeTarget(target);
         if(key.Length==0)
         {
-            var selected=LargeAircraftSelector.Select(planes,maxAgeSeconds,null,Random.Shared);
+            var selected=LargeAircraftSelector.Select(planes,maxAgeSeconds,null,Random.Shared,offshoreKm);
+            if (selected == null && offshoreKm.HasValue) return (null,"日本の陸地・離島と指定した沿岸範囲に、選択できる大型機がありません。");
             return (selected,selected==null ? "飛行中の大型機がありません。ライブ受信またはデータ再生中にお試しください。" : null);
         }
         RenderedAircraft? match=null;
@@ -175,7 +182,7 @@ internal sealed partial class GeoPreview
         Window owner=settingsWindow??this;
         if(!wide.IsVisible){MessageBox.Show(owner,"Wide を表示してから実行してください。");return;}
         if(!options.Wide.ShowModelsEnableBit){MessageBox.Show(owner,"航空機表示で Wide の機体をオンにしてください。");return;}
-        var (plane,error)=FindPreviewTarget(latest,target,vm.Settings.MaxAgeSeconds);
+        var (plane,error)=FindPreviewTarget(latest,target,vm.Settings.MaxAgeSeconds,tour.AircraftLandLimitKm);
         if(plane==null){MessageBox.Show(owner,error!);return;}
         var now=vm.IsDataPlaying && vm.DataPlaybackTime is {} playback ? new DateTimeOffset(playback) : DateTimeOffset.UtcNow;
         var follow=preview.CreatePath(plane,now,tour.LargeAircraftOrbitDistanceMeters,Random.Shared);
@@ -204,7 +211,8 @@ internal sealed partial class GeoPreview
     private IReadOnlyDictionary<string,RenderedAircraft> GetOrbitTargets()
         => tour.AircraftGroup.EnableBit && tour.AircraftOrbitEnableBit && options.Wide.ShowModelsEnableBit
             ? AirportTourVisitCamera.FindOrbitTargets(latest,options.Wide.ShowGroundEnableBit,vm.Settings.MaxAgeSeconds,
-                options.ShowFlightsUnrelatedToJapanEnableBit,preferDeparture:(planeTourCount+1)%10==0)
+                options.ShowFlightsUnrelatedToJapanEnableBit,preferDeparture:(planeTourCount+1)%10==0,
+                offshoreKm:tour.AircraftLandLimitKm)
             : new Dictionary<string,RenderedAircraft>();
     private void StopManualPlaneOrbit()
     {

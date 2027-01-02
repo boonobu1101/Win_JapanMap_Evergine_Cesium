@@ -252,7 +252,7 @@ internal sealed partial class GeoPreview
         }
 
         var large = tour.AircraftGroup.EnableBit && options.Wide.ShowModelsEnableBit
-            ? LargeAircraftSelector.Select(latest,vm.Settings.MaxAgeSeconds,previousLargeKey,Random.Shared) : null;
+            ? LargeAircraftSelector.Select(latest,vm.Settings.MaxAgeSeconds,previousLargeKey,Random.Shared,tour.AircraftLandLimitKm) : null;
         var targets = GetOrbitTargets();
         bool local = targets.Count > 0 && (string.IsNullOrWhiteSpace(tour.AirportCodes) ||
             AirportTourPlanner.NextSpecifiedAirport(tour.AirportCodes,lastAirport,targets) != null);
@@ -319,7 +319,7 @@ internal sealed partial class GeoPreview
         if(tourTransition!=null)return;
         var stop=planned??PlanNext();
         planned=null;
-        if(stop?.Large is {} candidate && CurrentLarge(candidate.Key) is not { CanStartTracking:true } ||
+        if(stop?.Large is {} candidate && LargeCandidate(candidate.Key) == null ||
             stop?.Camera?.Mode==AirportTourCameraMode.AircraftOrbit &&
             !GetOrbitTargets().ContainsKey(stop.Shot!.Airport.Code)) stop=PlanNext();
         if(stop==null){nextTour=DateTime.Now.AddSeconds(3);return;}

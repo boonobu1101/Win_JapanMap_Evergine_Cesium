@@ -110,7 +110,7 @@ internal sealed partial class GeoPreview
 
     private (RenderedAircraft? Arrival, RenderedAircraft? Departure) AirportTraffic(TourAirport airport) =>
         AirportTourVisitCamera.AtAirport(airport.Code, latest, options.Wide.ShowGroundEnableBit,
-            vm.Settings.MaxAgeSeconds, options.ShowFlightsUnrelatedToJapanEnableBit);
+            vm.Settings.MaxAgeSeconds, options.ShowFlightsUnrelatedToJapanEnableBit, tour.AircraftLandLimitKm);
 
     private void BeginAirportStay(AirportTourShot shot, AirportTourVisitCamera? selected, AirportFilmMode? test, AirportFilmMode entry)
     {

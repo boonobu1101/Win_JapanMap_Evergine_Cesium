@@ -102,6 +102,7 @@ internal static partial class Program
         window.Configure(aircraft,airportTour,settings,new(),rendering,(target,_,_,_,mode)=>manual=(target,mode),()=>stopped++,fixedTour,["A1","A2","A3","C2"]);
         TestPinpSettings(window, vm.Settings, directory);
         TestFlightPredictionUi(window, vm.Settings, directory);
+        TestAircraftLandSelection(window,airportTour,directory);
         TestOrbitTiming(window,airportTour,directory);
         TestAircraftPreviewButtons(window);
         Check(manual==("flight-JA123A","通常旋回") && stopped==1,"Manual orbit and Stop buttons preserved");

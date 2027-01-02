@@ -95,6 +95,21 @@ public sealed class AirportTourSettings : ObservableObject
         get => _airportOrbitWeight;
         set => SetProperty(ref _airportOrbitWeight, Math.Clamp(value, 1, MaximumWeight));
     }
+    private bool _aircraftJapanLandEnableBit;
+    public bool AircraftJapanLandEnableBit
+    {
+        get => _aircraftJapanLandEnableBit;
+        set => SetProperty(ref _aircraftJapanLandEnableBit, value);
+    }
+
+    private double _aircraftOffshoreKm = 20;
+    public double AircraftOffshoreKm
+    {
+        get => _aircraftOffshoreKm;
+        set => SetProperty(ref _aircraftOffshoreKm, double.IsFinite(value) ? Math.Clamp(value, 0, 50) : 20);
+    }
+    internal double? AircraftLandLimitKm => AircraftJapanLandEnableBit ? AircraftOffshoreKm : null;
+
     private int _aircraftOrbitWeight = 1;
     public int AircraftOrbitWeight
     {
