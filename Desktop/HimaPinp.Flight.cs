@@ -1,4 +1,5 @@
 using System.Windows;
+using Vector2 = System.Numerics.Vector2;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CommonGeoRenderer.Native;
@@ -34,17 +35,26 @@ internal sealed partial class HimaPinp
         {
             if (airport != null) Include(airport.Latitude, airport.Longitude);
         }
-        foreach (var point in info.Track) Include(point.Lat, point.Lon);
+        double highest = 0;
+        foreach (var point in info.Track)
+        {
+            Include(point.Lat, point.Lon);
+            if (!point.IsGround && point.AltitudeFt is > 0 and < 100000)
+                highest = Math.Max(highest, point.AltitudeFt.Value);
+        }
         Airport(info.Origin);
         Airport(info.Destination);
         Airport(info.Alternate);
 
         static bool Inside(View view, System.Numerics.Vector2? point, int margin) =>
-            point is {} p && p.X >= 10 + margin && p.X <= view.Width - 10 - margin &&
+            point is {} p && p.X >= 15 + margin && p.X <= view.Width - 15 - margin &&
             p.Y >= 26 + margin && p.Y <= view.Height - 21 - margin;
         bool Fits(View view, int margin)
         {
             var camera = Projection(view);
+            if (highest > 0 && view.Height >= 160 &&
+                (!Inside(view, TrackPoint(camera,north,west,highest,false),margin) ||
+                 !Inside(view, TrackPoint(camera,north,east,highest,false),margin))) return false;
             return Inside(view, camera.Project(south, west), margin) && Inside(view, camera.Project(south, east), margin) &&
                    Inside(view, camera.Project(north, west), margin) && Inside(view, camera.Project(north, east), margin);
         }
@@ -79,24 +89,73 @@ internal sealed partial class HimaPinp
         Show(frame);
     }
 
-    // Both the line and the locator use the same camera, including while a new map loads.
-    private static System.Numerics.Vector2 FlightPoint(View view, HimaRenderer.GroundProjection camera,
-        RenderedAircraft plane, System.Numerics.Vector2 ground)
+    // Give the entire trail the same height scale as the aircraft, even on a wide map.
+    private static Vector2? TrackPoint(HimaRenderer.GroundProjection camera, double lat, double lon,
+        double? altitudeFt, bool ground)
     {
-        if (plane.IsGround || plane.AltitudeFt is not > 0 ||
-            camera.Project(plane.Lat, plane.Lon, plane.AltitudeFt.Value * .0003048) is not {} air)
-            return ground;
+        if (ground || altitudeFt is not (> 0 and < 100000)) return camera.Project(lat,lon);
+        double feet = altitudeFt.Value;
+        float lift = (float)(Math.Min(18,feet*.036) + Math.Max(0,feet-500)*.0004);
+        return camera.Project(lat,lon,feet*.0003048,lift);
+    }
 
-        // Keep the stem visible beyond the 11 px locator on regional and overhead maps.
-        if (ground.Y - air.Y < 18) air = ground - new System.Numerics.Vector2(0,18);
-        const float margin = 9;
+    // Both the line and the locator use the same camera, including while a new map loads.
+    private static Vector2 FlightPoint(View view, HimaRenderer.GroundProjection camera,
+        RenderedAircraft plane, Vector2 ground)
+    {
+        if (TrackPoint(camera,plane.Lat,plane.Lon,plane.AltitudeFt,plane.IsGround) is not {} air || air == ground)
+            return ground;
+        const float margin = 14;
         if (ground.Y <= margin || ground.X < margin || ground.X > view.Width - margin) return ground;
-        if (air.Y < margin) air = System.Numerics.Vector2.Lerp(ground,air,(ground.Y-margin)/(ground.Y-air.Y));
+        if (air.Y < margin) air = Vector2.Lerp(ground,air,(ground.Y-margin)/(ground.Y-air.Y));
         air.X = Math.Clamp(air.X,margin,view.Width-margin);
         return air;
     }
 
-    private static ScreenOverlay? DrawTrail(View view, RenderedAircraft plane, SpecialFlightInfo? special)
+    private readonly ScreenOverlay?[] aircraftIcons = new ScreenOverlay?[72];
+
+    private ScreenOverlay AircraftIcon(RenderedAircraft plane, HimaRenderer.GroundProjection camera)
+    {
+        // Project a short horizontal course into the tilted map, independent of climb rate.
+        double lat = plane.Lat, lon = plane.Lon;
+        if (plane.TrackDeg is {} course && double.IsFinite(course))
+        {
+            var (east,north) = Math.SinCos(course * Math.PI / 180);
+            lat += north * .05;
+            lon += east * .05 / Math.Max(.01,Math.Cos(plane.Lat * Math.PI / 180));
+        }
+        else
+        {
+            var points = focus?.Track ?? plane.GeoTrackPoints;
+            for (int i = points.Count-1; i >= 0; i--)
+            {
+                var p = points[i];
+                if (Math.Abs(p.Lat-plane.Lat)+Math.Abs(p.Lon-plane.Lon) < .0001) continue;
+                lat += plane.Lat-p.Lat;
+                lon += plane.Lon-p.Lon;
+                break;
+            }
+        }
+        int index = 0;
+        if (camera.Project(plane.Lat,plane.Lon) is {} a && camera.Project(lat,lon) is {} b && a != b)
+            index = ((int)Math.Round(Math.Atan2(b.X-a.X,a.Y-b.Y)*36/Math.PI)+72)%72;
+        if (aircraftIcons[index] is {} cached) return cached;
+
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.PushTransform(new RotateTransform(index*5,14,14));
+            var shape = Geometry.Parse("M14,2 Q15.6,2 15.6,6 L15.6,10 25,15 25,17 15.6,14.5 15,21 18,23 18,25 14,24 10,25 10,23 13,21 12.4,14.5 3,17 3,15 12.4,10 12.4,6 Q12.4,2 14,2 Z");
+            dc.DrawGeometry(null,new Pen(Brushes.Black,3.5){ LineJoin=PenLineJoin.Round },shape);
+            dc.DrawGeometry(Brushes.Crimson,new Pen(Brushes.White,1.5){ LineJoin=PenLineJoin.Round },shape);
+            dc.Pop();
+        }
+        return aircraftIcons[index] = Rasterize(visual,new RenderTargetBitmap(28,28,96,96,PixelFormats.Pbgra32));
+    }
+
+    // The dispatcher can reuse its scratch surface. Submitted overlay pixels stay immutable.
+    private RenderTargetBitmap? trailSurface;
+    internal ScreenOverlay? DrawTrail(View view, RenderedAircraft plane, SpecialFlightInfo? special)
     {
         var track = special?.Track ?? plane.GeoTrackPoints;
         var camera = Projection(view);
@@ -108,10 +167,9 @@ internal sealed partial class HimaPinp
         {
             bool connected = false;
             Point last = default;
-            void AppendPoint(double lat, double lon, bool endpoint = false)
+            void AppendPoint(Vector2? projected, bool endpoint = false)
             {
-                if (!double.IsFinite(lat) || !double.IsFinite(lon) ||
-                    camera.Project(lat, lon) is not {} point)
+                if (projected is not {} point)
                 {
                     connected = false;
                     return;
@@ -128,10 +186,10 @@ internal sealed partial class HimaPinp
             foreach (var sample in track)
             {
                 if (special != null && sample.Time - previousTime > TimeSpan.FromMinutes(1)) connected = false;
-                AppendPoint(sample.Lat, sample.Lon);
+                AppendPoint(TrackPoint(camera,sample.Lat,sample.Lon,sample.AltitudeFt,sample.IsGround));
                 previousTime = sample.Time;
             }
-            AppendPoint(plane.Lat, plane.Lon, endpoint: true);
+            AppendPoint(air, endpoint: true);
         }
         var visual = new DrawingVisual();
         using (var drawing = visual.RenderOpen())
@@ -160,10 +218,18 @@ internal sealed partial class HimaPinp
                 Mark(special.Alternate, Brushes.Yellow, 4);
             }
         }
-        var bitmap = new RenderTargetBitmap(view.Width, view.Height, 96, 96, PixelFormats.Pbgra32);
+        if (trailSurface?.PixelWidth != view.Width || trailSurface.PixelHeight != view.Height)
+            trailSurface = new RenderTargetBitmap(view.Width,view.Height,96,96,PixelFormats.Pbgra32);
+        else trailSurface.Clear();
+        return Rasterize(visual,trailSurface);
+    }
+
+    private static ScreenOverlay Rasterize(DrawingVisual visual, RenderTargetBitmap bitmap)
+    {
+        int width = bitmap.PixelWidth, height = bitmap.PixelHeight;
         bitmap.Render(visual);
-        var pixels = new byte[view.Width * view.Height * 4];
-        bitmap.CopyPixels(pixels, view.Width * 4, 0);
-        return new(pixels, view.Width, view.Height, 0, 0, 1, 1);
+        var pixels = new byte[width*height*4];
+        bitmap.CopyPixels(pixels,width*4,0);
+        return new(pixels,width,height,0,0,1,1);
     }
 }

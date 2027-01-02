@@ -111,17 +111,26 @@ public sealed class HimaRenderer : IDisposable
             focal = height / (2 * HalfFovTangent);
         }
 
-        public Vector2? Project(double latitude, double longitude, double altitudeKm = 0)
+        public Vector2? Project(double latitude, double longitude, double altitudeKm = 0, float minimumLift = 0)
         {
             const float rad = MathF.PI / 180;
             var (sinLat, cosLat) = MathF.SinCos((float)latitude * rad);
             var (sinLon, cosLon) = MathF.SinCos((float)longitude * rad);
             var point = new Vector3(cosLat * cosLon, cosLat * sinLon, sinLat);
             if (point == vertical && altitudeKm == 0) return center;
-            var delta = (point - vertical) * 6371 + offset + point * (float)altitudeKm;
+            var surface = (point - vertical) * 6371 + offset;
+            var delta = surface + point * (float)altitudeKm;
             float z = Vector3.Dot(delta, forward);
             if (!(z > 0) || Vector3.Dot(point, delta) >= 0) return null;
-            return center + new Vector2(Vector3.Dot(delta, east), -Vector3.Dot(delta, up)) * (focal / z);
+            var pixel = center + new Vector2(Vector3.Dot(delta, east), -Vector3.Dot(delta, up)) * (focal / z);
+            if (minimumLift > 0)
+            {
+                // Retain vertical separation at regional scales without projecting the coordinates twice.
+                float depth = Vector3.Dot(surface, forward);
+                if (depth > 0)
+                    pixel.Y = Math.Min(pixel.Y, center.Y - Vector3.Dot(surface, up) * (focal / depth) - minimumLift);
+            }
+            return pixel;
         }
     }
 

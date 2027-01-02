@@ -9,6 +9,7 @@ internal static partial class Program
     private static void TestPinpHistory(string root)
     {
         using var process = Process.GetCurrentProcess();
+        using var player = new HimaPinp(() => { });
         using var history = new PinpTrackHistory();
         Verify("BC177","4335193E",new(2027,1,1,22,0,0),35.82404,140.18373,180);
         Verify("7C1603","4337827C",new(2027,1,2,18,45,0),35.55634,140.55788,120);
@@ -31,7 +32,7 @@ internal static partial class Program
 
         void Verify(string flight,string id,DateTime now,double lat,double lon,int minutes)
         {
-            var plane = new RenderedAircraft { Key="FR24:"+id, Flight=flight, Lat=lat, Lon=lon,
+            var plane = new RenderedAircraft { Key="FR24:"+id, Flight=flight, Lat=lat, Lon=lon, AltitudeFt=5000,
                 GeoTrackPoints = [new(lat,lon,5000,false,Time:now)] };
             SpecialFlightInfo? Read() => history.Update(plane,null,root,true,now,20);
             int before = history.Reads;
@@ -50,6 +51,12 @@ internal static partial class Program
             var view = new HimaPinp.View("",lat,lon,75,100,640,360);
             var fit = HimaPinp.FitFlightMap(view,result);
             Check(fit.Distance>100 && HimaPinp.FitFlightMap(view,result,fit)==fit,"route fit");
+            Check(track.Count(p=>p.AltitudeFt>0) > track.Count/2,"recorded altitudes");
+            player.DrawTrail(fit,plane,result);
+            cpu = process.TotalProcessorTime;
+            watch.Restart();
+            for (int i=0;i<100;i++) player.DrawTrail(fit,plane,result);
+            Console.WriteLine($"100 trail rasterizations 640x360 wall={watch.ElapsedMilliseconds}ms CPU={(process.TotalProcessorTime-cpu).TotalMilliseconds:F1}ms");
             history.Stop();
             cpu = process.TotalProcessorTime;
             watch.Restart();

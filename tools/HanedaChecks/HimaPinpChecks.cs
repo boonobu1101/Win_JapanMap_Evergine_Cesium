@@ -100,9 +100,23 @@ internal static partial class Program
             return layer.Pixels[i] == 0 && layer.Pixels[i+1] == 0 &&
                 layer.Pixels[i+2] > 220 && layer.Pixels[i+3] > 220;
         }
-        Check(player.Visible && player.VisibleTime == null && Red(line,200,135) &&
-            !Red(line,280,135) && ReferenceEquals(marker.Pixels,layers[^1].Pixels),
-            "PinP incoming red trail and current marker without observations");
+        bool Raised(ScreenOverlay layer) => Red(layer,200,114) && !Red(layer,200,135);
+        var eastIcon = layers[^1];
+        Check(player.Visible && player.VisibleTime == null && Raised(line) &&
+            !Red(line,280,135) && eastIcon.Width == 28 && !ReferenceEquals(marker.Pixels,eastIcon.Pixels),
+            "PinP raised trail and aircraft icon without observations");
+        void Turn(double course)
+        {
+            var turned = new RenderedAircraft { Key = inbound.Key, Lat = inbound.Lat, Lon = inbound.Lon,
+                GeoTrackPoints = inbound.GeoTrackPoints, TrackDeg = course };
+            player.Follow(settings,turned.Lat,turned.Lon,turned);
+            OnFrame();
+        }
+        Turn(0);
+        Check(!layers[^1].Pixels.SequenceEqual(eastIcon.Pixels) && ReferenceEquals(line.Pixels,layers[1].Pixels),
+            "PinP turn rotates only the aircraft");
+        Turn(90);
+        Check(ReferenceEquals(eastIcon.Pixels,layers[^1].Pixels),"PinP heading cache and track fallback");
         var groundY = layers[^1].Y;
         void FollowAltitude(double feet, bool onGround = false)
         {
@@ -114,8 +128,8 @@ internal static partial class Program
         FollowAltitude(35000);
         int stem = (125 * layers[1].Width + 240) * 4;
         Check(ReferenceEquals(map.Pixels,layers[0].Pixels) && (groundY-layers[^1].Y)*360 > 25 &&
-            layers[1].Pixels.Skip(stem).Take(4).All(value=>value==255) && Red(layers[1],230,135),
-            "PinP white vertical line reaches ground track under airborne marker");
+            layers[1].Pixels.Skip(stem).Take(4).All(value=>value==255) && Raised(layers[1]),
+            "PinP white vertical line reaches ground under airborne marker");
         FollowAltitude(500);
         Check(Math.Abs((groundY-layers[^1].Y)*360-18)<.01,"PinP short line remains visible");
         FollowAltitude(500,true);
@@ -126,7 +140,7 @@ internal static partial class Program
             GeoTrackPoints = inbound.GeoTrackPoints };
         player.Follow(settings,advanced.Lat,advanced.Lon,advanced);
         OnFrame();
-        Check(ReferenceEquals(map.Pixels,layers[0].Pixels) && Red(layers[1],250,135),
+        Check(ReferenceEquals(map.Pixels,layers[0].Pixels) && (Red(layers[1],250,132) || Red(layers[1],250,133)),
             "PinP extends trail to current position on cached map");
         // The long path is unrelated to the short, ordinary history above.
         var route = new SpecialFlightInfo("目的地変更の可能性", 1, "test",
@@ -136,6 +150,14 @@ internal static partial class Program
             new("C","","","",34.8,138.1,0));
         var standard = new HimaPinp.View(directory,inbound.Lat,inbound.Lon,settings.Depression,100,
             settings.Width,settings.Height);
+        var climb = new RenderedAircraft { Lat = inbound.Lat, Lon = inbound.Lon, AltitudeFt = 9000,
+            GeoTrackPoints = [new(35.55,139.38,500,true), new(35.55,139.48,9000,false),
+                new(35.55,139.58,35000,false), new(35.55,139.68,9000,false)] };
+        var profile = player.DrawTrail(standard,climb,null)!;
+        bool NearRed(int x,int y) => Enumerable.Range(y-2,5).Any(row=>Red(profile,x,row));
+        Check(NearRed(115,135) && NearRed(146,114) && NearRed(175,102) && NearRed(208,114) &&
+            NearRed(235,114) && !NearRed(175,135),"PinP climb, cruise, descent and link to aircraft");
+        Console.WriteLine("PASS PinP raised climb and descent, aircraft rotation and icon reuse");
         var fitted = HimaPinp.FitFlightMap(standard, route);
         Check(fitted.Distance > 100 && HimaPinp.FitFlightMap(standard with { Lon = 139.81 }, route, fitted) == fitted,
             "PinP fits the long route and holds the background between fixes");
@@ -143,27 +165,27 @@ internal static partial class Program
         await Until(() => layers.Count == 5 && !ReferenceEquals(map.Pixels,layers[0].Pixels));
         var regional = layers[0];
         var longTrail = layers[1];
-        bool HasColor(double lat, double lon, byte r, byte g, byte b)
+        bool HasColor(double lat, double lon, byte r, byte g, byte b, int lift = 0)
         {
             if (HimaRenderer.ProjectGround(fitted.Lat, fitted.Lon, fitted.Depression, fitted.Distance,
                 fitted.Width, fitted.Height, lat, lon) is not {} p) return false;
-            int i = ((int)p.Y * fitted.Width + (int)p.X) * 4;
+            int i = (((int)p.Y-lift) * fitted.Width + (int)p.X) * 4;
             return i >= 0 && i + 3 < longTrail.Pixels.Length && longTrail.Pixels[i] == b &&
                 longTrail.Pixels[i + 1] == g && longTrail.Pixels[i + 2] == r && longTrail.Pixels[i + 3] == 255;
         }
-        Check(HasColor(35.55,135.5,255,0,0) && HasColor(35.55,134.78,30,144,255) &&
+        Check(HasColor(35.55,135.5,255,0,0,21) && !HasColor(35.55,135.5,255,0,0) && HasColor(35.55,134.78,30,144,255) &&
             HasColor(37.2,140.0,255,255,255) && HasColor(34.8,138.1,255,255,0),
             "PinP shows a 60-minute red path, origin, destination and alternate");
         player.Follow(settings,inbound.Lat,inbound.Lon,inbound);
         await Until(() => layers.Count == 5 && !ReferenceEquals(regional.Pixels,layers[0].Pixels));
-        Check(Red(layers[1],200,135) && layers[1].Pixels.SequenceEqual(line.Pixels),
+        Check(Raised(layers[1]) && layers[1].Pixels.SequenceEqual(line.Pixels),
             "PinP restores ordinary 100 km view and track after special status clears");
         Console.WriteLine("PASS PinP long track, fitted view, airport markers and return to standard view");
         var other = new RenderedAircraft { Key = "B", Lat = 35.55, Lon = 139.78 };
         player.Start(settings,other.Lat,other.Lon,aircraft: other);
         Check(layers.Count == 0, "PinP previous aircraft cleared immediately");
         await Until(() => layers.Count == 4);
-        Check(player.VisibleTime == null && ReferenceEquals(marker.Pixels,layers[^1].Pixels),
+        Check(player.VisibleTime == null && layers[^1].Width == 28,
             "PinP no fabricated history");
         Console.WriteLine("PASS PinP cloud-free fallback, red track, movement and aircraft switch");
         settings.Root = "";
@@ -171,7 +193,7 @@ internal static partial class Program
         Check(times.Length > 1, "PinP needs local Win Hima Air observations");
         player.Start(settings,inbound.Lat,inbound.Lon,aircraft: inbound);
         await Until(() => layers.Count == 5);
-        Check(Red(layers[1],200,135) && player.VisibleTime == null, "PinP map with recorder present");
+        Check(Raised(layers[1]) && player.VisibleTime == null, "PinP map with recorder present");
         var aircraftLayers = layers.ToArray();
         settings.DistanceKm = 100;
         player.Start(settings,inbound.Lat,inbound.Lon);

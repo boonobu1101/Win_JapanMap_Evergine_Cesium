@@ -20,7 +20,7 @@ public partial class SettingsWindow
         enabled.SetBinding(CheckBox.IsCheckedProperty, new Binding(nameof(pinp.EnableBit)) { Source = pinp, Mode = BindingMode.TwoWay });
         panel.Children.Add(enabled);
         note("画面が切り替わるたびに、表示中の地点を中心に北を上にして再生します。白縁の赤い点が現在の表示地点です。3画面では右端の地図が対象です。");
-        note("飛行機の追尾中は雲を消し、対象機の飛行軌跡を赤い線で表示します。録画から最大24時間分を補い、軌跡に合わせて地図の縮尺を調整します。");
+        note("飛行機の追尾中は雲を消し、飛行高度に合わせた赤い軌跡と飛行機マーク、地表までの白線を表示します。録画から最大24時間分を補い、軌跡に合わせて地図の縮尺を調整します。");
         HimaPinpStatus.Style = labelStyle;
         panel.Children.Add(HimaPinpStatus);
 

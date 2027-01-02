@@ -53,6 +53,7 @@ internal sealed partial class HimaPinp(Action invalidate) : IDisposable
             flight = aircraft;
             focus = aircraft == null ? null : special;
             trail = null;
+            if (aircraft == null) trailSurface = null;
         }
         var view = new View(settings.Root.Length == 0 ? HimaRenderer.DefaultRoot : settings.Root,
             lat, lon, settings.Depression, flight == null ? settings.DistanceKm : 100, settings.Width, settings.Height);
@@ -136,6 +137,7 @@ internal sealed partial class HimaPinp(Action invalidate) : IDisposable
             clock.Stop();
             CancelLoad();
             trail = null;
+            trailSurface = null;
             flight = null;
             focus = null;
             Show(null);
@@ -291,7 +293,11 @@ internal sealed partial class HimaPinp(Action invalidate) : IDisposable
         var camera = frame.Camera;
         var projection = Projection(camera);
         if (projection.Project(target.Lat, target.Lon) is not {} point) return;
-        if (flight != null) point = FlightPoint(camera,projection,flight,point);
+        if (flight != null)
+        {
+            point = FlightPoint(camera,projection,flight,point);
+            marker = AircraftIcon(flight,projection);
+        }
         double diameter = Math.Min(marker.Width, Math.Min(w, h) / 8);
         double left = point.X * scale - diameter / 2, top = point.Y * scale - diameter / 2;
         if (left < 0 || top < 0 || left + diameter > w || top + diameter > h) return;
@@ -308,6 +314,7 @@ internal sealed partial class HimaPinp(Action invalidate) : IDisposable
         flight = null;
         focus = null;
         trail = null;
+        trailSurface = null;
         current = null;
         credit = null;
         Status = "オフ";
