@@ -82,6 +82,7 @@ internal sealed partial class HimaPinp(Action invalidate) : IDisposable
         {
             bool changed = (focus == null) != (special == null);
             if (shown != null && (focus != special || flight.Lat != lat || flight.Lon != lon ||
+                flight.AltitudeFt != aircraft.AltitudeFt || flight.IsGround != aircraft.IsGround ||
                 !ReferenceEquals(flight.GeoTrackPoints, aircraft.GeoTrackPoints)))
                 trail = DrawTrail(shown.Camera, aircraft, special);
             flight = aircraft;
@@ -288,8 +289,9 @@ internal sealed partial class HimaPinp(Action invalidate) : IDisposable
         // During recentering the previous frame may still be visible. Project
         // against its camera, never the pending request. Reuse the locator pixels.
         var camera = frame.Camera;
-        if (HimaRenderer.ProjectGround(camera.Lat, camera.Lon, camera.Depression, camera.Distance,
-            camera.Width, camera.Height, target.Lat, target.Lon) is not {} point) return;
+        var projection = Projection(camera);
+        if (projection.Project(target.Lat, target.Lon) is not {} point) return;
+        if (flight != null) point = FlightPoint(camera,projection,flight,point);
         double diameter = Math.Min(marker.Width, Math.Min(w, h) / 8);
         double left = point.X * scale - diameter / 2, top = point.Y * scale - diameter / 2;
         if (left < 0 || top < 0 || left + diameter > w || top + diameter > h) return;
@@ -331,6 +333,25 @@ internal sealed partial class GeoPane
 internal sealed partial class GeoPreview
 {
     private HimaPinp? pinp;
+    private readonly PinpTrackHistory pinpHistory = new();
+
+    private SpecialFlightInfo? PinpRoute(RenderedAircraft? aircraft)
+    {
+        if (aircraft == null)
+        {
+            pinpHistory.Stop();
+            return null;
+        }
+        var info = SpecialInfo(aircraft);
+        bool playback = vm.IsDataPlaying;
+        var now = playback ? vm.DataPlaybackTime : DateTime.Now;
+        if (now == null) return info;
+        var settings = vm.Settings;
+        var root = PinpTrackHistory.RecordingRoot(settings.DataRecordingFolder, playback ? settings.DataPlaybackFile : "");
+        return pinpHistory.Update(aircraft, info, root, playback, now.Value,
+            settings.EnableInterpolation ? settings.DisplayDelaySeconds : 0);
+    }
+
     private GeoPane? PinpPane => views.Children.OfType<GeoPane>().LastOrDefault(p => p.IsVisible);
 
     private void SetupPinp()
@@ -344,6 +365,7 @@ internal sealed partial class GeoPreview
         Closed += (_, _) =>
         {
             settings.PropertyChanged -= Change;
+            pinpHistory.Dispose();
             pinp?.Dispose();
         };
     }
@@ -360,6 +382,7 @@ internal sealed partial class GeoPreview
         if (!settings.EnableBit || stopping)
         {
             vm.Settings.RuntimePinpTrailKey = null;
+            pinpHistory.Dispose();
             pinp?.Dispose();
             pinp = null;
             return;
@@ -369,7 +392,7 @@ internal sealed partial class GeoPreview
         var aircraft = PinpFlight();
         vm.Settings.RuntimePinpTrailKey = aircraft?.Key;
         var (lat, lon) = aircraft == null ? pane.PinpCenter : (aircraft.Lat, aircraft.Lon);
-        pinp.Start(settings, lat, lon, aircraft: aircraft, special: aircraft == null ? null : SpecialInfo(aircraft));
+        pinp.Start(settings, lat, lon, aircraft: aircraft, special: PinpRoute(aircraft));
     }
 
     private void UpdatePinp()
@@ -381,10 +404,14 @@ internal sealed partial class GeoPreview
             else
             {
                 var (lat, lon) = aircraft == null ? pane.PinpCenter : (aircraft.Lat, aircraft.Lon);
-                pinp.Follow(vm.Settings.HimaPinp, lat, lon, aircraft, aircraft == null ? null : SpecialInfo(aircraft));
+                pinp.Follow(vm.Settings.HimaPinp, lat, lon, aircraft, PinpRoute(aircraft));
             }
         }
-        else vm.Settings.RuntimePinpTrailKey = null;
+        else
+        {
+            pinpHistory.Stop();
+            vm.Settings.RuntimePinpTrailKey = null;
+        }
         if (settingsWindow is Win_AirMap.SettingsWindow w)
             w.HimaPinpStatus.Text = pinp?.Status ?? "オフ";
     }

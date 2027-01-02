@@ -39,6 +39,7 @@ internal static partial class Program
                 TestSpecialReplay(root,dest);
                 return;
             }
+            if (args is ["--pinp-history", var archiveRoot]) { TestPinpHistory(archiveRoot); return; }
             if (args is ["--hima-pinp"]) { TestSettings(folder.FullName); TestPinpPlayback(folder.FullName); return; }
             if (args is ["--puddle-preview", var closeUp]) { ExportRainPreview(closeUp,true); return; }
             if (args is ["--rain-preview", var output]) { ExportRainPreview(output); return; }

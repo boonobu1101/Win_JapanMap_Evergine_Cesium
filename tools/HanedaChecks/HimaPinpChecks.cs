@@ -103,6 +103,25 @@ internal static partial class Program
         Check(player.Visible && player.VisibleTime == null && Red(line,200,135) &&
             !Red(line,280,135) && ReferenceEquals(marker.Pixels,layers[^1].Pixels),
             "PinP incoming red trail and current marker without observations");
+        var groundY = layers[^1].Y;
+        void FollowAltitude(double feet, bool onGround = false)
+        {
+            var atHeight = new RenderedAircraft { Key = inbound.Key, Lat = inbound.Lat, Lon = inbound.Lon,
+                GeoTrackPoints = inbound.GeoTrackPoints, AltitudeFt = feet, IsGround = onGround };
+            player.Follow(settings,atHeight.Lat,atHeight.Lon,atHeight);
+            OnFrame();
+        }
+        FollowAltitude(35000);
+        int stem = (125 * layers[1].Width + 240) * 4;
+        Check(ReferenceEquals(map.Pixels,layers[0].Pixels) && (groundY-layers[^1].Y)*360 > 25 &&
+            layers[1].Pixels.Skip(stem).Take(4).All(value=>value==255) && Red(layers[1],230,135),
+            "PinP white vertical line reaches ground track under airborne marker");
+        FollowAltitude(500);
+        Check(Math.Abs((groundY-layers[^1].Y)*360-18)<.01,"PinP short line remains visible");
+        FollowAltitude(500,true);
+        Check(layers[^1].Y == groundY && layers[1].Pixels.SequenceEqual(line.Pixels),
+            "PinP ground contact clears line even at nonzero airport elevation");
+        Console.WriteLine("PASS PinP altitude marker, vertical line, low altitude and touchdown");
         var advanced = new RenderedAircraft { Key = "A", Lat = 35.55, Lon = 139.83,
             GeoTrackPoints = inbound.GeoTrackPoints };
         player.Follow(settings,advanced.Lat,advanced.Lon,advanced);

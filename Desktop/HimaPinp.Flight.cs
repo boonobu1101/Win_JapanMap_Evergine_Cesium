@@ -14,6 +14,9 @@ internal sealed partial class HimaPinp
     private ScreenOverlay? trail;
     private SpecialFlightInfo? focus;
 
+    private static HimaRenderer.GroundProjection Projection(View view) =>
+        new(view.Lat, view.Lon, view.Depression, view.Distance, view.Width, view.Height);
+
     // Leave room for the stamp, credit and locator at both ends of the route.
     // Use the renderer's projection because the tilted map foreshortens the far side.
     internal static View FitFlightMap(View aircraft, SpecialFlightInfo info, View? previous = null)
@@ -36,16 +39,15 @@ internal sealed partial class HimaPinp
         Airport(info.Destination);
         Airport(info.Alternate);
 
-        static bool Inside(View view, double lat, double lon, int margin)
+        static bool Inside(View view, System.Numerics.Vector2? point, int margin) =>
+            point is {} p && p.X >= 10 + margin && p.X <= view.Width - 10 - margin &&
+            p.Y >= 26 + margin && p.Y <= view.Height - 21 - margin;
+        bool Fits(View view, int margin)
         {
-            return HimaRenderer.ProjectGround(view.Lat, view.Lon, view.Depression, view.Distance,
-                view.Width, view.Height, lat, lon) is {} p &&
-                p.X >= 10 + margin && p.X <= view.Width - 10 - margin &&
-                p.Y >= 26 + margin && p.Y <= view.Height - 21 - margin;
+            var camera = Projection(view);
+            return Inside(view, camera.Project(south, west), margin) && Inside(view, camera.Project(south, east), margin) &&
+                   Inside(view, camera.Project(north, west), margin) && Inside(view, camera.Project(north, east), margin);
         }
-        bool Fits(View view, int margin) =>
-            Inside(view, south, west, margin) && Inside(view, south, east, margin) &&
-            Inside(view, north, west, margin) && Inside(view, north, east, margin);
 
         var route = aircraft with { Lat = (south + north) / 2, Lon = (west + east) / 2, Distance = 100 };
         while (route.Distance < 4000 && !Fits(route, 8))
@@ -53,9 +55,9 @@ internal sealed partial class HimaPinp
         // Reuse the background between fixes until the route reaches the inner
         // margin, or an old section of history expires and we can zoom in.
         if (previous is {} old && old.Distance <= route.Distance * 1.4 && Fits(old, 0)) return old;
-        if (Inside(route, aircraft.Lat, aircraft.Lon, 0)) return route;
+        if (Inside(route, Projection(route).Project(aircraft.Lat, aircraft.Lon), 0)) return route;
         // Very narrow insets may not fit the whole route even at maximum distance.
-        if (previous is { Distance: 4000 } wide && Inside(wide, aircraft.Lat, aircraft.Lon, 0)) return wide;
+        if (previous is { Distance: 4000 } wide && Inside(wide, Projection(wide).Project(aircraft.Lat, aircraft.Lon), 0)) return wide;
         return aircraft with { Distance = 4000 };
     }
 
@@ -77,24 +79,47 @@ internal sealed partial class HimaPinp
         Show(frame);
     }
 
+    // Both the line and the locator use the same camera, including while a new map loads.
+    private static System.Numerics.Vector2 FlightPoint(View view, HimaRenderer.GroundProjection camera,
+        RenderedAircraft plane, System.Numerics.Vector2 ground)
+    {
+        if (plane.IsGround || plane.AltitudeFt is not > 0 ||
+            camera.Project(plane.Lat, plane.Lon, plane.AltitudeFt.Value * .0003048) is not {} air)
+            return ground;
+
+        // Keep the stem visible beyond the 11 px locator on regional and overhead maps.
+        if (ground.Y - air.Y < 18) air = ground - new System.Numerics.Vector2(0,18);
+        const float margin = 9;
+        if (ground.Y <= margin || ground.X < margin || ground.X > view.Width - margin) return ground;
+        if (air.Y < margin) air = System.Numerics.Vector2.Lerp(ground,air,(ground.Y-margin)/(ground.Y-air.Y));
+        air.X = Math.Clamp(air.X,margin,view.Width-margin);
+        return air;
+    }
+
     private static ScreenOverlay? DrawTrail(View view, RenderedAircraft plane, SpecialFlightInfo? special)
     {
         var track = special?.Track ?? plane.GeoTrackPoints;
-        if (track.Count == 0 && special == null) return null;
+        var camera = Projection(view);
+        var ground = camera.Project(plane.Lat,plane.Lon);
+        var air = ground is {} foot ? FlightPoint(view,camera,plane,foot) : ground;
+        if (track.Count == 0 && special == null && air == ground) return null;
         var path = new StreamGeometry();
         using (var context = path.Open())
         {
             bool connected = false;
-            void AppendPoint(double lat, double lon)
+            Point last = default;
+            void AppendPoint(double lat, double lon, bool endpoint = false)
             {
                 if (!double.IsFinite(lat) || !double.IsFinite(lon) ||
-                    HimaRenderer.ProjectGround(view.Lat, view.Lon, view.Depression, view.Distance,
-                        view.Width, view.Height, lat, lon) is not {} point)
+                    camera.Project(lat, lon) is not {} point)
                 {
                     connected = false;
                     return;
                 }
                 var p = new Point(point.X, point.Y);
+                // Decimate in pixels so zoomed-in turns keep their shape.
+                if (connected && !endpoint && (p-last).LengthSquared < .5) return;
+                last = p;
                 if (connected) context.LineTo(p, true, true);
                 else context.BeginFigure(p, false, false);
                 connected = true;
@@ -106,7 +131,7 @@ internal sealed partial class HimaPinp
                 AppendPoint(sample.Lat, sample.Lon);
                 previousTime = sample.Time;
             }
-            AppendPoint(plane.Lat, plane.Lon);
+            AppendPoint(plane.Lat, plane.Lon, endpoint: true);
         }
         var visual = new DrawingVisual();
         using (var drawing = visual.RenderOpen())
@@ -114,13 +139,19 @@ internal sealed partial class HimaPinp
             var pen = new Pen(Brushes.Red, Math.Clamp(view.Height / 100d, 2, 5))
                 { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             drawing.DrawGeometry(null, pen, path);
+            if (ground is {} g && air is {} a && a != g)
+            {
+                var start = new Point(a.X,a.Y);
+                var end = new Point(g.X,g.Y);
+                drawing.DrawLine(new Pen(Brushes.Black,4),start,end);
+                drawing.DrawLine(new Pen(Brushes.White,2),start,end);
+            }
             if (special != null)
             {
                 var outline = new Pen(Brushes.Black, 1);
                 void Mark(TourAirport? airport, Brush color, double radius)
                 {
-                    if (airport != null && HimaRenderer.ProjectGround(view.Lat, view.Lon, view.Depression,
-                        view.Distance, view.Width, view.Height, airport.Latitude, airport.Longitude) is {} p)
+                    if (airport != null && camera.Project(airport.Latitude, airport.Longitude) is {} p)
                         drawing.DrawEllipse(color, outline, new Point(p.X, p.Y), radius, radius);
                 }
                 // A return to origin shows both colours as concentric circles.

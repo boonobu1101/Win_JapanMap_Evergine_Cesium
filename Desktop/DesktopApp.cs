@@ -138,6 +138,7 @@ internal sealed partial class GeoPreview
                 // Invalidate both the pending filter and any conversion of the final frame.
                 generation++;
                 ResetSpecial();
+                pinpHistory.Dispose();
                 latest=latestInput=[];
                 incoming=null;
                 if(planned?.Large!=null) planned=null;
@@ -241,6 +242,7 @@ internal sealed partial class GeoPreview
     {
         generation++;
         ResetSpecial();
+        pinpHistory.Dispose();
         await vm.StopAsync();
         await relay.StopAsync();
         latest=latestInput=[];

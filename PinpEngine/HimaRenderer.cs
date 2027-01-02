@@ -94,19 +94,44 @@ public sealed class HimaRenderer : IDisposable
         return (vertical, east, north, forward);
     }
 
+    // Reuse the camera basis across all points in one trail.
+    public readonly struct GroundProjection
+    {
+        private readonly Vector2 center;
+        private readonly Vector3 vertical, east, up, forward, offset;
+        private readonly float focal;
+
+        public GroundProjection(double latitude, double longitude, double depression, double distanceKm,
+            int width, int height)
+        {
+            center = new Vector2(width * .5f, height * .5f);
+            (vertical, east, _, forward) = Axes(latitude, longitude, depression);
+            up = Vector3.Cross(east, forward);
+            offset = forward * (float)distanceKm;
+            focal = height / (2 * HalfFovTangent);
+        }
+
+        public Vector2? Project(double latitude, double longitude, double altitudeKm = 0)
+        {
+            const float rad = MathF.PI / 180;
+            var (sinLat, cosLat) = MathF.SinCos((float)latitude * rad);
+            var (sinLon, cosLon) = MathF.SinCos((float)longitude * rad);
+            var point = new Vector3(cosLat * cosLon, cosLat * sinLon, sinLat);
+            if (point == vertical && altitudeKm == 0) return center;
+            var delta = (point - vertical) * 6371 + offset + point * (float)altitudeKm;
+            float z = Vector3.Dot(delta, forward);
+            if (!(z > 0) || Vector3.Dot(point, delta) >= 0) return null;
+            return center + new Vector2(Vector3.Dot(delta, east), -Vector3.Dot(delta, up)) * (focal / z);
+        }
+    }
+
     // Pixel position in the original frame, before the inset is scaled for the viewport.
     public static Vector2? ProjectGround(double latitude, double longitude, double depression,
         double distanceKm, int width, int height, double targetLat, double targetLon)
     {
-        var center = new Vector2(width * .5f, height * .5f);
-        if (latitude == targetLat && longitude == targetLon) return center;
-        var (vertical, east, _, forward) = Axes(latitude, longitude, depression);
-        var point = Axes(targetLat, targetLon, 0).Vertical;
-        var delta = (point - vertical) * 6371 + forward * (float)distanceKm;
-        float z = Vector3.Dot(delta, forward);
-        if (!(z > 0) || Vector3.Dot(point, delta) >= 0) return null;
-        float focal = height / (2 * HalfFovTangent);
-        return center + new Vector2(Vector3.Dot(delta, east), -Vector3.Dot(delta, Vector3.Cross(east, forward))) * (focal / z);
+        if (latitude == targetLat && longitude == targetLon) return new Vector2(width * .5f, height * .5f);
+        return new GroundProjection(latitude, longitude, depression, distanceKm, width, height)
+            .Project(targetLat, targetLon);
     }
 
     private Vector4[] Camera(double latitude, double longitude, double depression, float distance,

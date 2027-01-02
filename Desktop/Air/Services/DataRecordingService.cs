@@ -9,7 +9,7 @@ namespace Win_AirMap.Services;
 
 public sealed class DataRecordingService : IAsyncDisposable
 {
-    private const string DefaultFolder = @"D:\_codex\Win_AirMap\Data";
+    internal const string DefaultFolder = @"D:\_codex\Win_AirMap\Data";
     private const int QueueCapacity = 256;
     private const int MaximumBatchSize = 64;
     private readonly Channel<QueueItem> _writeQueue;
