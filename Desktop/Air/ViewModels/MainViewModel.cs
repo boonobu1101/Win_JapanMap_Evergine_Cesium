@@ -721,10 +721,10 @@ public sealed class MainViewModel : ObservableObject
         void Apply()
         {
             if (source == null || source != _dataPlaybackCts || source.IsCancellationRequested) return;
-            RenderedAircraftUpdated?.Invoke(this, frame.Aircraft);
             AircraftCount = frame.Aircraft.Count;
             var time = frame.DisplayTime;
             DataPlaybackTime = time.AddTicks(-(time.Ticks % TimeSpan.TicksPerSecond));
+            RenderedAircraftUpdated?.Invoke(this, frame.Aircraft);
             if (!updateList) return;
             AircraftRows.Clear();
             foreach (var aircraft in frame.Aircraft.Take(200))

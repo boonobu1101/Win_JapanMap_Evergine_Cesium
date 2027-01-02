@@ -25,6 +25,9 @@ internal enum AirportTourCameraMode { Airport, AircraftOrbit, LargeAircraftOrbit
 internal sealed record AirportTourVisitCamera(
     AirportTourCameraMode Mode, RenderedAircraft? Aircraft = null)
 {
+    // The local camera resolves its subject again on arrival. Keep the original draw.
+    internal bool ExcludeSpecial { get; init; }
+
     internal static IReadOnlyDictionary<string, RenderedAircraft> FindOrbitTargets(
         IReadOnlyList<RenderedAircraft> aircraft, bool showGround, double maxAgeSeconds, bool showUnrelatedFlights,
         bool preferDeparture = false, double? offshoreKm = null)

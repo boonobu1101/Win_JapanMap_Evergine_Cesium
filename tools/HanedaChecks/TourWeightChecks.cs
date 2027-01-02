@@ -56,6 +56,30 @@ internal static partial class Program
         Console.WriteLine($"PASS airport approach {count} major and regional shots, 3600 frames each");
     }
 
+    private static void TestSpecialFlightSettings(StackPanel panel, AirportTourSettings tour, string directory)
+    {
+        string path = Path.Combine(directory, "tour-special-flight.json");
+        var toggle = panel.Children.OfType<CheckBox>().Single(c =>
+            c.GetBindingExpression(CheckBox.IsCheckedProperty)?.ParentBinding.Path.Path == nameof(tour.SpecialFlightSelectionEnableBit));
+        Check(toggle.IsEnabled && toggle.IsChecked == false && !tour.SpecialFlightSelectionEnableBit &&
+            !AirportTourSettings.Load(path).SpecialFlightSelectionEnableBit, "Special flight defaults off");
+        File.WriteAllText(path, """{"AircraftJapanLandEnableBit":false}""");
+        Check(AirportTourSettings.Load(path) is { SpecialFlightSelectionEnableBit: false, AircraftJapanLandEnableBit: false },
+            "Legacy tour leaves special flight off and respects the saved land filter");
+        foreach (bool enabled in new[] { true, false })
+        {
+            toggle.SetCurrentValue(CheckBox.IsCheckedProperty, enabled);
+            Check(tour.SpecialFlightSelectionEnableBit == enabled && tour.AircraftLandLimitKm == 20,
+                "Special flight toggle is independent of the land filter");
+            tour.Save(path);
+            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            Check(json.RootElement.GetProperty(nameof(tour.SpecialFlightSelectionEnableBit)).GetBoolean() == enabled &&
+                AirportTourSettings.Load(path).SpecialFlightSelectionEnableBit == enabled,
+                "Explicit special flight selection survives reload " + enabled);
+        }
+        Console.WriteLine("PASS special flight settings, initial and legacy OFF, UI and explicit ON/OFF persistence");
+    }
+
     private static void TestTourWeights(SettingsWindow window, AirportTourSettings tour, string directory)
     {
         StackPanel Page(string title) => (StackPanel)((ScrollViewer)window.Tabs.Items.OfType<TabItem>()
@@ -69,6 +93,7 @@ internal static partial class Program
                 foreach(var item in Rows(child)) yield return item;
             }
         }
+        TestSpecialFlightSettings(Page("飛行機 Orbit"), tour, directory);
         var panel=Page("視点・空港巡回");
         var master=panel.Children.OfType<CheckBox>().Single(c=>
             c.GetBindingExpression(CheckBox.IsCheckedProperty)?.ParentBinding.Path.Path==nameof(tour.TourBalanceEnableBit));

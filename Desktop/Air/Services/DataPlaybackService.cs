@@ -258,7 +258,7 @@ public sealed class DataPlaybackService
                 Flight = Text("Flight"),
                 OriginAirportCode = Text("OriginAirportCode"),
                 DestinationAirportCode = Text("DestinationAirportCode"),
-                DivertedToAirportCode = NullIfBlank(Text("DivertedToAirportCode")),
+                DivertedToAirportCode = _fields.GetValueOrDefault("DivertedToAirportCode") is { ValueKind: JsonValueKind.String } change ? change.GetString() : null,
                 Reg = Text("Reg"),
                 TypeCode = Text("TypeCode"),
                 Category = Text("Category"),
@@ -318,8 +318,6 @@ public sealed class DataPlaybackService
             return keys;
         }
     }
-
-    private static string? NullIfBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private static RenderedAircraft? ToRenderedAircraft(JsonElement element, AppSettings? settings)
     {

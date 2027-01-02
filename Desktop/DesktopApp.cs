@@ -137,6 +137,7 @@ internal sealed partial class GeoPreview
             {
                 // Invalidate both the pending filter and any conversion of the final frame.
                 generation++;
+                ResetSpecial();
                 latest=latestInput=[];
                 incoming=null;
                 if(planned?.Large!=null) planned=null;
@@ -156,6 +157,7 @@ internal sealed partial class GeoPreview
         vm.DataRecordingFolderBrowseRequested+=(_,_)=>Folder(vm.SetDataRecordingFolder);
 
         SetupMain();
+        tour.PropertyChanged += SpecialSettingChanged;
         timer.Tick+=(_,_)=>{
             TickMain();
             info.Text=$"  {vm.StatusText}   {latest.Count}機   {vm.DataPlaybackStatus}";
@@ -203,8 +205,16 @@ internal sealed partial class GeoPreview
                 incoming=null;
                 int rev=generation;
                 var foreign=options.ShowFlightsUnrelatedToJapanEnableBit;
-                var result=await Task.Run(()=>visibility.Filter(input,foreign,rev));
+                var session = SpecialForFrame();
+                var time = session?.Time ?? default;
+                double age = vm.Settings.MaxAgeSeconds;
+                var (result,hits) = await Task.Run(() =>
+                {
+                    var visible = visibility.Filter(input,foreign,rev);
+                    return (visible,session?.Scan(visible,time,age));
+                });
                 if(rev!=generation || stopping)continue;
+                if (session != null && session == special && hits != null) session.Publish(hits);
                 latest=result;
                 RefreshScene();
             }
@@ -230,6 +240,7 @@ internal sealed partial class GeoPreview
     private async Task Stop()
     {
         generation++;
+        ResetSpecial();
         await vm.StopAsync();
         await relay.StopAsync();
         latest=latestInput=[];
@@ -242,24 +253,35 @@ internal sealed partial class GeoPreview
     {
         // The manual Next Airport button still works outside the automatic tour.
         if (!tour.EnableBit) return PlanAirport() is {} manual ? new(manual) : null;
+        bool canFilm = tour.AircraftGroup.EnableBit && options.Wide.ShowModelsEnableBit;
+        var priority = canFilm && tour.SpecialFlightSelectionEnableBit
+            ? special?.Select(latest,vm.Settings.MaxAgeSeconds,tour.AircraftLandLimitKm) : null;
+        var now = vm.IsDataPlaying && vm.DataPlaybackTime is {} playback
+            ? new DateTimeOffset(playback) : DateTimeOffset.UtcNow;
+        var specialCamera = priority == null ? null : TourSelection.Draw(tour,Random.Shared,false,false,priority,
+            wide.NearSunEvent(priority,now),tourHistory);
+        bool excludeSpecial = specialCamera != null;
+        var traffic = TourTraffic(excludeSpecial);
         var shot = tour.AirportGroup.EnableBit ? PlanAirport() : null;
         if (shot != null && !tour.FixedAirportEnableBit && !tour.AirportOrbitEnableBit)
         {
-            var (landing,departure) = AirportTraffic(shot.Airport);
+            var (landing,departure) = AirportTraffic(shot.Airport,traffic);
             bool models = options.Wide.ShowModelsEnableBit;
             if (!AirportFilmSelection.HasStay(tour,Conditions(shot.Airport),
                 models && (landing ?? departure) != null,models && departure != null)) shot = null;
         }
 
-        var large = tour.AircraftGroup.EnableBit && options.Wide.ShowModelsEnableBit
-            ? LargeAircraftSelector.Select(latest,vm.Settings.MaxAgeSeconds,previousLargeKey,Random.Shared,tour.AircraftLandLimitKm) : null;
-        var targets = GetOrbitTargets();
+        var large = canFilm
+            ? LargeAircraftSelector.Select(traffic,vm.Settings.MaxAgeSeconds,previousLargeKey,Random.Shared,tour.AircraftLandLimitKm) : null;
+        var targets = GetOrbitTargets(traffic);
         bool local = targets.Count > 0 && (string.IsNullOrWhiteSpace(tour.AirportCodes) ||
             AirportTourPlanner.NextSpecifiedAirport(tour.AirportCodes,lastAirport,targets) != null);
-        var now = vm.IsDataPlaying && vm.DataPlaybackTime is {} playback
-            ? new DateTimeOffset(playback) : DateTimeOffset.UtcNow;
         var choice = TourSelection.Draw(tour,Random.Shared,shot != null,local,large,
             large == null ? null : wide.NearSunEvent(large,now),tourHistory);
+        if (specialCamera is {} camera && priority != null &&
+            TourSelection.ChooseSpecial(tour,Random.Shared,tourHistory,shot != null,choice,specialCamera))
+            return new(null,new(camera.Mode,priority),new(tour,camera.Follow,Random.Shared))
+                { SpecialEvent = SpecialInfo(priority)!.EventId };
         if (choice is not {} selected)
         {
             upcoming.Text="巡回できるカメラ・対象機がありません";
@@ -272,9 +294,9 @@ internal sealed partial class GeoPreview
             var visit = PlanAirport(targets);
             if (visit == null || !targets.TryGetValue(visit.Airport.Code,out var target)) return null;
             // A local flight is an aircraft cut. Never replace it with an airport film.
-            return new(visit,new(selected.Mode,target)) { Entry=ChooseEntry(visit,AirportFilmMode.Direct) };
+            return new(visit,new(selected.Mode,target) { ExcludeSpecial=excludeSpecial }) { Entry=ChooseEntry(visit,AirportFilmMode.Direct) };
         }
-        return new(shot,new(selected.Mode)) { Entry=AirportEntry.RegionalDirect(shot!,tour,Random.Shared) };
+        return new(shot,new(selected.Mode) { ExcludeSpecial=excludeSpecial }) { Entry=AirportEntry.RegionalDirect(shot!,tour,Random.Shared) };
     }
 
     private async void PrepareNextStop(TourStop stop)
@@ -319,9 +341,9 @@ internal sealed partial class GeoPreview
         if(tourTransition!=null)return;
         var stop=planned??PlanNext();
         planned=null;
-        if(stop?.Large is {} candidate && LargeCandidate(candidate.Key) == null ||
+        if(stop?.Large is {} candidate && LargeCandidate(candidate,stop.SpecialEvent) == null ||
             stop?.Camera?.Mode==AirportTourCameraMode.AircraftOrbit &&
-            !GetOrbitTargets().ContainsKey(stop.Shot!.Airport.Code)) stop=PlanNext();
+            !GetOrbitTargets(TourTraffic(stop.Camera.ExcludeSpecial)).ContainsKey(stop.Shot!.Airport.Code)) stop=PlanNext();
         if(stop==null){nextTour=DateTime.Now.AddSeconds(3);return;}
         using var transition=new CancellationTokenSource();
         tourTransition=transition;
@@ -329,7 +351,7 @@ internal sealed partial class GeoPreview
         {
             if(stop.Large is {} large)
             {
-                await ShowLargeOrbit(large,stop.View!,transition.Token);
+                await ShowLargeOrbit(large,stop.View!,transition.Token,stop.SpecialEvent);
                 return;
             }
             var shot=stop.Shot!;

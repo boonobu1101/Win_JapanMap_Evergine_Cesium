@@ -27,6 +27,18 @@ internal static partial class Program
             if (args is ["--landing-prediction-replay",var day,var hourText]) { TestLandingPredictionReplay(folder.FullName,day,int.Parse(hourText)); return; }
             if (args is ["--train-landing",var cache,var split,var models]) { TrainLanding(cache,split,models); return; }
             if (args is ["--flight-prediction-replay",var recordingRoot]) { TestFlightPredictionReplay(folder.FullName,recordingRoot); return; }
+            if (args is ["--special-scan",var dataRoot, var cachePath])
+            {
+                ScanSpecialFlights(dataRoot,cachePath);
+                return;
+            }
+            if (args is ["--special-replay",var root, var dest])
+            {
+                _ = Application.Current ?? new Application();
+                TestSpecialFlights(folder.FullName);
+                TestSpecialReplay(root,dest);
+                return;
+            }
             if (args is ["--hima-pinp"]) { TestSettings(folder.FullName); TestPinpPlayback(folder.FullName); return; }
             if (args is ["--puddle-preview", var closeUp]) { ExportRainPreview(closeUp,true); return; }
             if (args is ["--rain-preview", var output]) { ExportRainPreview(output); return; }
@@ -100,6 +112,7 @@ internal static partial class Program
         int stopped=0;
         (string Target,string Mode) manual=default;
         window.Configure(aircraft,airportTour,settings,new(),rendering,(target,_,_,_,mode)=>manual=(target,mode),()=>stopped++,fixedTour,["A1","A2","A3","C2"]);
+        TestSpecialFlights(directory);
         TestPinpSettings(window, vm.Settings, directory);
         TestFlightPredictionUi(window, vm.Settings, directory);
         TestAircraftLandSelection(window,airportTour,directory);

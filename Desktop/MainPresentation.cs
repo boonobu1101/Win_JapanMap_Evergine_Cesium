@@ -109,6 +109,7 @@ internal sealed partial class GeoPreview
     internal sealed record TourStop(AirportTourShot? Shot, AirportTourVisitCamera? Camera = null, LargeAircraftView? View = null)
     {
         // Shared by speculative terrain loading, deferred visits, and the first visible frame.
+        internal string? SpecialEvent { get; init; }
         internal AirportEntry? Entry { get; set; }
         public RenderedAircraft? Large => Camera?.Mode==AirportTourCameraMode.LargeAircraftOrbit ? Camera.Aircraft : null;
     }
@@ -419,7 +420,12 @@ internal sealed partial class GeoPreview
     {
         var (outline,marker)=CreateLocatorOverlays();
         english.TextAlignment=TextAlignment.Right;
-        var caption=new StackPanel{Margin=new Thickness(0,40,48,0),VerticalAlignment=VerticalAlignment.Top,Children={clockText,airportName,english}};
+        flightStatus.Foreground = new SolidColorBrush(Color.FromRgb(255,221,132));
+        flightStatus.Background = new SolidColorBrush(Color.FromArgb(205,19,27,40));
+        flightStatus.TextWrapping = TextWrapping.Wrap;
+        flightStatus.TextAlignment = TextAlignment.Right;
+        flightStatus.Visibility = Visibility.Collapsed;
+        var caption=new StackPanel{Margin=new Thickness(0,40,48,0),VerticalAlignment=VerticalAlignment.Top,Children={clockText,airportName,english,flightStatus}};
         var layers = new FrameworkElement[] { new Grid { Children = { caption } }, CreditLayer(credit) };
         // An overlay can outlive the UI tick on the render worker. Reuse immutable pixels,
         // never write into a buffer already handed to the renderer.
@@ -432,6 +438,7 @@ internal sealed partial class GeoPreview
                 if (pane != target && pane != inset) pane.SetScreenOverlays([]);
             if (target is null || target.ActualWidth < 1 || target.ActualHeight < 1) return;
             double width = target.ActualWidth, height = target.ActualHeight;
+            if (flightStatus.Visibility == Visibility.Visible) flightStatus.MaxWidth = Math.Max(100,width-60);
             var overlays = new List<ScreenOverlay>(layers.Length+2+(inset == target ? 4 : 0));
             var size = new Size(width,height);
             for (int i = 0; i < layers.Length; i++)
@@ -439,6 +446,7 @@ internal sealed partial class GeoPreview
                 var layer = layers[i];
                 string text=i==0 ? clockText.Text : credit.Text;
                 string title=i==0 ? airportName.Text : "", detail=i==0 ? english.Text : "";
+                if (i==0 && flightStatus.Text.Length != 0) detail += "\n" + flightStatus.Text;
                 ref var entry=ref cache[i];
                 if(entry.Size!=size || entry.Text!=text || entry.Title!=title || entry.Detail!=detail)
                 {
@@ -478,20 +486,29 @@ internal sealed partial class GeoPreview
         }
     }
     private Action? refreshScreenOverlays;
+    private readonly TextBlock flightStatus = Caption(19);
     private void TickLabels(){
         var tracked=orbitKey==null ? null : CurrentFlight(orbitKey);
+        var subject = tour.SpecialFlightSelectionEnableBit ? tracked ?? PinpFlight() : null;
+        var status = subject == null ? null : SpecialInfo(subject);
         if(largeOrbitActive && tracked!=null)
         {
             airportName.Text=FlightName(tracked);
-            english.Text=LargeFlightCaption(tracked,vm.DestinationName(tracked));
+            var arrival = vm.DestinationName(tracked);
+            if (string.IsNullOrWhiteSpace(arrival) && status?.Destination is {} usual)
+                arrival = usual.Name + "（推定）";
+            english.Text=LargeFlightCaption(tracked,arrival);
         }
+        flightStatus.Text = status == null ? "" :
+            $"  {(largeOrbitActive ? "" : FlightName(subject!) + "　")}{status.Caption}  ";
+        flightStatus.Visibility = status == null ? Visibility.Collapsed : Visibility.Visible;
         clockText.Text=DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss");
         locatorPoint=options.AirportLocationMapEnableBit && fixedRun==null
             ? LocatorPoint(lastAirport,orbitKey,tracked) : null;
         UpdateFixedStatus();
         UpdateOrbitMode();
         metrics.Text=wide.Metrics;
-        upcoming.Text=planned?.Large is {} large ? "  次の大型機 "+FlightName(large) :
+        upcoming.Text=planned?.Large is {} large ? (planned.SpecialEvent != null ? "  次の注目機 " : "  次の大型機 ")+FlightName(large) :
             planned?.Camera is { Mode: AirportTourCameraMode.AircraftOrbit, Aircraft: {} local } ? "  次の離着陸機 "+FlightName(local) :
             planned?.Shot is {} shot ? "  次の空港 "+shot.Airport.Name :tour.EnableBit?"  次の撮影は切替約15秒前に選定":"";
         credit.Text=CreditLine(wide.Credit,CloudCredit(compact:true));

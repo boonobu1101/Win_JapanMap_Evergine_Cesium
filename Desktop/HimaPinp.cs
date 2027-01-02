@@ -6,6 +6,7 @@ using System.Windows.Threading;
 using CommonGeoRenderer.Native;
 using PinpEngine;
 using Win_AirMap.Models;
+using Win_JapanMap.Services;
 
 namespace Win_JapanMap;
 
@@ -40,7 +41,8 @@ internal sealed partial class HimaPinp(Action invalidate) : IDisposable
             .Select(i => times[(int)Math.Round(i * (times.Length - 1d) / (limit - 1))]).ToArray();
     }
 
-    internal void Start(HimaPinpSettings settings, double lat, double lon, bool restart = true, RenderedAircraft? aircraft = null)
+    internal void Start(HimaPinpSettings settings, double lat, double lon, bool restart = true,
+        RenderedAircraft? aircraft = null, SpecialFlightInfo? special = null)
     {
         if (!settings.EnableBit) { Dispose(); return; }
         double now = GeoPane.Now;
@@ -49,10 +51,12 @@ internal sealed partial class HimaPinp(Action invalidate) : IDisposable
         if (restart)
         {
             flight = aircraft;
+            focus = aircraft == null ? null : special;
             trail = null;
         }
         var view = new View(settings.Root.Length == 0 ? HimaRenderer.DefaultRoot : settings.Root,
             lat, lon, settings.Depression, flight == null ? settings.DistanceKm : 100, settings.Width, settings.Height);
+        if (focus != null) view = FitFlightMap(view, focus);
         if (current != view || flight != null) frames.Clear();
         current = view;
         target = (lat, lon);
@@ -69,16 +73,31 @@ internal sealed partial class HimaPinp(Action invalidate) : IDisposable
 
     // Follow a moving target only once it has moved visibly on the regional map.
     // Camera motion must never extend the display timeout.
-    internal void Follow(HimaPinpSettings settings, double lat, double lon, RenderedAircraft? aircraft = null)
+    internal void Follow(HimaPinpSettings settings, double lat, double lon, RenderedAircraft? aircraft = null,
+        SpecialFlightInfo? special = null)
     {
         if (!Active || current is not {} view) return;
         target = (lat, lon);
         if (flight != null && aircraft != null)
         {
-            if (shown != null && (flight.Lat != lat || flight.Lon != lon ||
+            bool changed = (focus == null) != (special == null);
+            if (shown != null && (focus != special || flight.Lat != lat || flight.Lon != lon ||
                 !ReferenceEquals(flight.GeoTrackPoints, aircraft.GeoTrackPoints)))
-                trail = DrawTrail(shown.Camera, aircraft);
+                trail = DrawTrail(shown.Camera, aircraft, special);
             flight = aircraft;
+            focus = special;
+            if (changed)
+            {
+                Start(settings, lat, lon, false);
+                return;
+            }
+            if (special != null)
+            {
+                // The regional view is centred on the route, not the aircraft.
+                if (shown?.Camera == view && FitFlightMap(view with { Lat = lat, Lon = lon }, special, view) != view)
+                    Start(settings, lat, lon, false);
+                return;
+            }
         }
         if (flight == null ? frames.Count == 0 : shown?.Camera != view) return;
         double north = (lat - view.Lat) * 111, east = (lon - view.Lon) * 111 * Math.Cos(lat * Math.PI / 180);
@@ -117,6 +136,7 @@ internal sealed partial class HimaPinp(Action invalidate) : IDisposable
             CancelLoad();
             trail = null;
             flight = null;
+            focus = null;
             Show(null);
             Status = "表示終了・次の画面切替を待っています。 " + Status;
             return;
@@ -284,6 +304,7 @@ internal sealed partial class HimaPinp(Action invalidate) : IDisposable
         CancelLoad();
         frames.Clear();
         flight = null;
+        focus = null;
         trail = null;
         current = null;
         credit = null;
@@ -348,7 +369,7 @@ internal sealed partial class GeoPreview
         var aircraft = PinpFlight();
         vm.Settings.RuntimePinpTrailKey = aircraft?.Key;
         var (lat, lon) = aircraft == null ? pane.PinpCenter : (aircraft.Lat, aircraft.Lon);
-        pinp.Start(settings, lat, lon, aircraft: aircraft);
+        pinp.Start(settings, lat, lon, aircraft: aircraft, special: aircraft == null ? null : SpecialInfo(aircraft));
     }
 
     private void UpdatePinp()
@@ -360,7 +381,7 @@ internal sealed partial class GeoPreview
             else
             {
                 var (lat, lon) = aircraft == null ? pane.PinpCenter : (aircraft.Lat, aircraft.Lon);
-                pinp.Follow(vm.Settings.HimaPinp, lat, lon, aircraft);
+                pinp.Follow(vm.Settings.HimaPinp, lat, lon, aircraft, aircraft == null ? null : SpecialInfo(aircraft));
             }
         }
         else vm.Settings.RuntimePinpTrailKey = null;

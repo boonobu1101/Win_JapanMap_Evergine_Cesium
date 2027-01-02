@@ -10,6 +10,7 @@ using Win_AirMap;
 using Win_AirMap.Models;
 using Win_AirMap.Services;
 using Win_JapanMap;
+using Win_JapanMap.Services;
 
 internal static partial class Program
 {
@@ -108,6 +109,37 @@ internal static partial class Program
         OnFrame();
         Check(ReferenceEquals(map.Pixels,layers[0].Pixels) && Red(layers[1],250,135),
             "PinP extends trail to current position on cached map");
+        // The long path is unrelated to the short, ordinary history above.
+        var route = new SpecialFlightInfo("目的地変更の可能性", 1, "test",
+            Enumerable.Range(0,361).Select(i => new RenderedTrackPoint(35.55, 134.78 + i / 72d,
+                9000, false, Time: DateTime.UnixEpoch.AddSeconds(i * 10))).ToArray(),
+            new("A","","","",35.55,134.78,0), new("B","","","",37.2,140.0,0),
+            new("C","","","",34.8,138.1,0));
+        var standard = new HimaPinp.View(directory,inbound.Lat,inbound.Lon,settings.Depression,100,
+            settings.Width,settings.Height);
+        var fitted = HimaPinp.FitFlightMap(standard, route);
+        Check(fitted.Distance > 100 && HimaPinp.FitFlightMap(standard with { Lon = 139.81 }, route, fitted) == fitted,
+            "PinP fits the long route and holds the background between fixes");
+        player.Follow(settings,inbound.Lat,inbound.Lon,inbound,route);
+        await Until(() => layers.Count == 5 && !ReferenceEquals(map.Pixels,layers[0].Pixels));
+        var regional = layers[0];
+        var longTrail = layers[1];
+        bool HasColor(double lat, double lon, byte r, byte g, byte b)
+        {
+            if (HimaRenderer.ProjectGround(fitted.Lat, fitted.Lon, fitted.Depression, fitted.Distance,
+                fitted.Width, fitted.Height, lat, lon) is not {} p) return false;
+            int i = ((int)p.Y * fitted.Width + (int)p.X) * 4;
+            return i >= 0 && i + 3 < longTrail.Pixels.Length && longTrail.Pixels[i] == b &&
+                longTrail.Pixels[i + 1] == g && longTrail.Pixels[i + 2] == r && longTrail.Pixels[i + 3] == 255;
+        }
+        Check(HasColor(35.55,135.5,255,0,0) && HasColor(35.55,134.78,30,144,255) &&
+            HasColor(37.2,140.0,255,255,255) && HasColor(34.8,138.1,255,255,0),
+            "PinP shows a 60-minute red path, origin, destination and alternate");
+        player.Follow(settings,inbound.Lat,inbound.Lon,inbound);
+        await Until(() => layers.Count == 5 && !ReferenceEquals(regional.Pixels,layers[0].Pixels));
+        Check(Red(layers[1],200,135) && layers[1].Pixels.SequenceEqual(line.Pixels),
+            "PinP restores ordinary 100 km view and track after special status clears");
+        Console.WriteLine("PASS PinP long track, fitted view, airport markers and return to standard view");
         var other = new RenderedAircraft { Key = "B", Lat = 35.55, Lon = 139.78 };
         player.Start(settings,other.Lat,other.Lon,aircraft: other);
         Check(layers.Count == 0, "PinP previous aircraft cleared immediately");
@@ -176,7 +208,10 @@ internal static partial class Program
         player.Start(settings, 33.59,130.4);
         Check(layers.Count == 0, "Stale view");
         await Until(() => seen.Count > 0, 3000);
-        Check(seen[0] == times[0] && !first[0].Pixels.SequenceEqual(layers[0].Pixels), "Recentered PinP");
+        // The active recorder may have added an observation during the previous loop.
+        var refreshed = HimaRenderer.Discover(HimaRenderer.DefaultRoot,settings.Minutes);
+        Check((seen[0] == times[0] || seen[0] == refreshed[0]) && !first[0].Pixels.SequenceEqual(layers[0].Pixels),
+            $"Recentered PinP {seen[0]:O} expected {times[0]:O} or {refreshed[0]:O}");
         Console.WriteLine($"PASS PinP moving timeline, changed location first frame {watch.ElapsedMilliseconds} ms");
         player.Follow(settings, 34.7,135.5);
         await Until(() => !player.Active, 3000);

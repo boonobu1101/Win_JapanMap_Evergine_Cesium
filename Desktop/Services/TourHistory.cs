@@ -33,11 +33,14 @@ internal sealed class TourHistory
             settings.MaxConsecutiveAirports / (1d + settings.MaxConsecutiveAirports));
     }
 
+    internal bool AtAircraftLimit(AirportTourSettings settings) => run <= -settings.MaxConsecutiveAircraft;
+    internal bool AtAirportLimit(AirportTourSettings settings) => run >= settings.MaxConsecutiveAirports;
+
     internal bool PickAirport(AirportTourSettings settings, Random random, int airport, int aircraft)
     {
         if (airport == 0 || aircraft == 0) return airport > 0;
-        if (run >= settings.MaxConsecutiveAirports) return false;
-        if (run <= -settings.MaxConsecutiveAircraft) return true;
+        if (AtAirportLimit(settings)) return false;
+        if (AtAircraftLimit(settings)) return true;
         if (!settings.CorrectTourRatioEnableBit) return random.Next(airport + aircraft) < airport;
         double target = Target(settings);
         double correction = previousTarget == target ? deficit : 0;

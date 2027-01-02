@@ -108,8 +108,8 @@ internal sealed partial class GeoPreview
         BeginAirportStay(entry.Shot,active.Camera,active.Test,entry.Mode);
     }
 
-    private (RenderedAircraft? Arrival, RenderedAircraft? Departure) AirportTraffic(TourAirport airport) =>
-        AirportTourVisitCamera.AtAirport(airport.Code, latest, options.Wide.ShowGroundEnableBit,
+    private (RenderedAircraft? Arrival, RenderedAircraft? Departure) AirportTraffic(TourAirport airport, IReadOnlyList<RenderedAircraft>? traffic = null) =>
+        AirportTourVisitCamera.AtAirport(airport.Code, traffic ?? latest, options.Wide.ShowGroundEnableBit,
             vm.Settings.MaxAgeSeconds, options.ShowFlightsUnrelatedToJapanEnableBit, tour.AircraftLandLimitKm);
 
     private void BeginAirportStay(AirportTourShot shot, AirportTourVisitCamera? selected, AirportFilmMode? test, AirportFilmMode entry)
@@ -123,7 +123,7 @@ internal sealed partial class GeoPreview
         nextTour=DateTime.Now.AddSeconds(Math.Max(1,AirportTourPlanner.StayDurationSeconds(tour.StaySeconds,shot)));
         if (!test.HasValue && !tour.EnableBit) return;
 
-        var (landing,departure)=AirportTraffic(shot.Airport);
+        var (landing,departure)=AirportTraffic(shot.Airport,TourTraffic(selected?.ExcludeSpecial == true));
         var tower=landing ?? departure;
         if (selected?.Mode == AirportTourCameraMode.AircraftOrbit)
         {

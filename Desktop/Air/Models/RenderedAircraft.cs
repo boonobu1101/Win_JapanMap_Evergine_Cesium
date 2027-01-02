@@ -10,6 +10,11 @@ public sealed class RenderedAircraft
     public string Flight { get; init; } = "";
     public string OriginAirportCode { get; init; } = "";
     public string DestinationAirportCode { get; init; } = "";
+    // Separate received route from schedule and label enrichment.
+    internal string? ReceivedFlight { get; init; }
+    internal string RouteFlight => string.IsNullOrWhiteSpace(ReceivedFlight) ? Flight : ReceivedFlight;
+    internal string ReceivedDestination { get; init; } = "";
+    internal string ReceivedOrigin { get; init; } = "";
     public string DivertedToAirportCode { get; init; } = "";
     public string Reg { get; init; } = "";
     public string TypeCode { get; init; } = "";

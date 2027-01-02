@@ -28,7 +28,7 @@ internal static class LargeAircraftSelector
         return view == view.Clamp();
     }
 
-    internal static bool IsEligible(RenderedAircraft plane, double maxAgeSeconds) =>
+    internal static bool IsEligible(RenderedAircraft plane, double maxAgeSeconds, bool allowAnySize = false) =>
         !plane.IsGround && !string.IsNullOrWhiteSpace(plane.Key)
         && plane.PositionOpacity > 0 && double.IsFinite(plane.PositionOpacity)
         && plane.DisplayOpacity > 0 && double.IsFinite(plane.DisplayOpacity)
@@ -37,7 +37,8 @@ internal static class LargeAircraftSelector
         && plane.AltitudeFt is > 0 and < double.PositiveInfinity
         && plane.GroundSpeedKt is > 0 and < double.PositiveInfinity
         && plane.TrackDeg is double track && double.IsFinite(track)
-        && IsWideBody(plane.TypeCode) && JapanAircraftClassifier.ShouldShow(plane);
+        && (allowAnySize || IsWideBody(plane.TypeCode)) && JapanAircraftClassifier.ShouldShow(plane)
+        && (!allowAnySize || JapanAircraftClassifier.SurfaceKind(plane) != AircraftObjectClassification.AirportVehicle);
 
     internal static RenderedAircraft? Select(IReadOnlyList<RenderedAircraft> aircraft,
         double maxAgeSeconds, string? previousKey, Random random, double? offshoreKm = null)

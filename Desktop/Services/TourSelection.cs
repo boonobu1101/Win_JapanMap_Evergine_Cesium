@@ -3,12 +3,27 @@ using Win_JapanMap.Settings;
 
 namespace Win_JapanMap.Services;
 
-// Only the two group weights participate in the first draw. The airport's
+// The ordinary draw uses the two group weights. The airport's
 // actual stay camera is drawn on arrival, once local conditions are known.
 internal readonly record struct TourSelection(AirportTourCameraMode Mode, LargeAircraftFollowPath? Follow = null)
 {
     private static readonly AircraftShotKind[] Kinds = Enum.GetValues<AircraftShotKind>();
     private static int Tickets(AirportFilmOption option) => option.EnableBit ? option.Weight : 0;
+
+    // One coin toss per planned cut, independent of group weights and number of alerts.
+    // A camera must be available for each side; hard run limits still take precedence.
+    internal static bool ChooseSpecial(AirportTourSettings settings, Random random, TourHistory history,
+        bool airportAvailable, TourSelection? ordinary, TourSelection? special)
+    {
+        if (!settings.SpecialFlightSelectionEnableBit || !settings.AircraftGroup.EnableBit || special == null) return false;
+        if (ordinary == null) return true;
+        if (settings.TourBalanceEnableBit && settings.AirportGroup.EnableBit && airportAvailable)
+        {
+            if (history.AtAircraftLimit(settings)) return false;
+            if (ordinary.Value.Mode == AirportTourCameraMode.Airport && history.AtAirportLimit(settings)) return true;
+        }
+        return random.Next(2) == 0;
+    }
 
     internal static TourSelection? Draw(AirportTourSettings settings, Random random, bool airportAvailable,
         bool localAvailable, RenderedAircraft? large, SolarFollow? sun, TourHistory? history = null)

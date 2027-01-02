@@ -84,18 +84,21 @@ internal sealed partial class GeoPreview
         return plane.PositionOpacity > 0 && plane.IsFresh(vm.Settings.MaxAgeSeconds) ? plane : null;
     }
 
-    private RenderedAircraft? CurrentLarge(string key) =>
+    private RenderedAircraft? CurrentLarge(string key, bool anySize) =>
         (flightPreviewActive || (tour.EnableBit && tour.AircraftGroup.EnableBit)) &&
-        CurrentFlight(key) is {} plane && LargeAircraftSelector.IsEligible(plane,vm.Settings.MaxAgeSeconds)
+        CurrentFlight(key) is {} plane && LargeAircraftSelector.IsEligible(plane,vm.Settings.MaxAgeSeconds,anySize)
             ? plane : null;
 
     // The aircraft may have left the selected area during terrain preload.
     // Once the shot is running, keep tracking smoothly across the boundary.
-    private RenderedAircraft? LargeCandidate(string key) =>
-        CurrentLarge(key) is { CanStartTracking:true } plane && JapanOutline.Allows(plane,tour.AircraftLandLimitKm)
+    private RenderedAircraft? LargeCandidate(RenderedAircraft plannedPlane, string? specialEvent) =>
+        CurrentLarge(plannedPlane.Key,specialEvent != null) is { CanStartTracking:true } plane &&
+            (specialEvent == null || options.Wide.ShowModelsEnableBit && plannedPlane.RouteFlight == plane.RouteFlight &&
+                SpecialInfo(plane)?.EventId == specialEvent) &&
+            JapanOutline.Allows(plane,tour.AircraftLandLimitKm)
             ? plane : null;
 
-    private async Task ShowLargeOrbit(RenderedAircraft plannedPlane, LargeAircraftView camera, CancellationToken ct)
+    private async Task ShowLargeOrbit(RenderedAircraft plannedPlane, LargeAircraftView camera, CancellationToken ct, string? specialEvent)
     {
         // Keep the airport itinerary and its five-visit cycle intact during this cut.
         preloadCycle=-1;
@@ -105,18 +108,19 @@ internal sealed partial class GeoPreview
             await wide.WaitPreload(ct);
         }
         ct.ThrowIfCancellationRequested();
-        if(LargeCandidate(plannedPlane.Key) == null){ nextTour=DateTime.Now; return; }
+        if(LargeCandidate(plannedPlane,specialEvent) == null){ nextTour=DateTime.Now; return; }
         tourCameraLocked=true;
         if(tour.FadeOutBeforeCameraChangeEnableBit) await wide.FadeTo(1,tour.FadeSeconds,ct);
         ct.ThrowIfCancellationRequested();
-        if(LargeCandidate(plannedPlane.Key) is not {} plane){ nextTour=DateTime.Now; return; }
+        if(LargeCandidate(plannedPlane,specialEvent) is not {} plane){ nextTour=DateTime.Now; return; }
         StopPlaneOrbit();
         previousLargeKey=plane.Key;
+        specialOrbit = specialEvent != null;
         BeginLargeView(plannedPlane,plane,camera);
         await wide.WaitDestination(ct);
         ct.ThrowIfCancellationRequested();
         if(!largeOrbitActive)return;
-        if(LargeCandidate(plane.Key) is not {} live)
+        if(LargeCandidate(plannedPlane,specialEvent) is not {} live)
         {
             StopPlaneOrbit();
             nextTour=DateTime.Now;
@@ -126,6 +130,7 @@ internal sealed partial class GeoPreview
         wide.TrackFlight(live,orbitDistance,orbitPitch,orbitRate,0,0,orbitMode,true,GeoPane.Now,camera);
         if(tour.FadeOutBeforeCameraChangeEnableBit) await wide.FadeTo(0,tour.FadeSeconds,ct);
         orbitStarted=GeoPane.Now;
+        if (specialEvent != null) special?.Record(plane.Key,specialEvent);
         tourHistory.Record(tour,new(AirportTourCameraMode.LargeAircraftOrbit,camera.Follow));
         nextTour=DateTime.Now.AddSeconds(largeViewSeconds);
     }
@@ -208,9 +213,9 @@ internal sealed partial class GeoPreview
     }
 
     private bool resumeAirportTour;
-    private IReadOnlyDictionary<string,RenderedAircraft> GetOrbitTargets()
+    private IReadOnlyDictionary<string,RenderedAircraft> GetOrbitTargets(IReadOnlyList<RenderedAircraft> traffic)
         => tour.AircraftGroup.EnableBit && tour.AircraftOrbitEnableBit && options.Wide.ShowModelsEnableBit
-            ? AirportTourVisitCamera.FindOrbitTargets(latest,options.Wide.ShowGroundEnableBit,vm.Settings.MaxAgeSeconds,
+            ? AirportTourVisitCamera.FindOrbitTargets(traffic,options.Wide.ShowGroundEnableBit,vm.Settings.MaxAgeSeconds,
                 options.ShowFlightsUnrelatedToJapanEnableBit,preferDeparture:(planeTourCount+1)%10==0,
                 offshoreKm:tour.AircraftLandLimitKm)
             : new Dictionary<string,RenderedAircraft>();
@@ -261,6 +266,7 @@ internal sealed partial class GeoPreview
             airportName.Text=lastAirport?.Name??"";
             english.Text=lastAirport?.EnglishName??"";
         }
+        specialOrbit=false;
         largeView=null;
         orbitKey=null;
         wide.EndFlightOrbit();
@@ -284,7 +290,7 @@ internal sealed partial class GeoPreview
         if(orbitKey==null || !wide.IsVisible)return;
         if(flightPreviewActive && now-orbitStarted>=largeViewSeconds){FinishFlightPreview();return;}
         if(automaticOrbit && !flightPreviewActive && !tour.EnableBit){StopPlaneOrbit();return;}
-        var a=largeOrbitActive ? CurrentLarge(orbitKey) : CurrentFlight(orbitKey);
+        var a=largeOrbitActive ? CurrentLarge(orbitKey,specialOrbit) : CurrentFlight(orbitKey);
         if(a==null){EndMissingFlight();return;}
         wide.TrackFlight(a,orbitDistance,orbitPitch,orbitRate,delta,now-orbitStarted,orbitMode,automaticOrbit,now,largeView);
     }

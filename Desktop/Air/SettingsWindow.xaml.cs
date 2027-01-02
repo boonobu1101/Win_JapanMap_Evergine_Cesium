@@ -520,8 +520,10 @@ public partial class SettingsWindow : Window
         Field(tour, nameof(tour.AircraftJapanLandEnableBit), "日本の陸地・離島とその周辺を飛ぶ機体だけを選択する");
         Field(tour, nameof(tour.AircraftOffshoreKm), "海岸からの距離（0～50 km）", nameof(tour.AircraftJapanLandEnableBit));
         Note("0 kmで地図上の陸地のみ、初期値は海岸から20 kmまでです。地図の機体表示や便名指定、追尾中の機体には影響しません。");
+        Field(tour, nameof(tour.SpecialFlightSelectionEnableBit), "注目フライトを優先して選択する（初期値 OFF）");
+        Note("目的地変更（ダイバート）、引き返し、着陸のやり直し、上空待機（楕円旋回を含む）が対象です。注目機と通常巡回の両方を選べるときは、次の撮影をそれぞれ50％で抽選します。右上に状況を表示し、ひまわりPinPがオンの場合は右下に長時間の軌跡を赤い線で表示します。");
         Heading("飛行機のカメラの重み");
-        Note("「視点・空港巡回」で飛行機が選ばれたとき、有効で撮影できるカメラを重みに応じて選びます。離着陸機 Orbit 以外は飛行中の大型機が対象です。朝日・夕日追尾は日の出・日没の前後30分が対象です。");
+        Note("「視点・空港巡回」で飛行機が選ばれたとき、有効で撮影できるカメラを重みに応じて選びます。通常の自動選択では、離着陸機 Orbit 以外は飛行中の大型機が対象です。朝日・夕日追尾は日の出・日没の前後30分が対象です。");
         panel.Children.Add(shares.PeriodPicker());
         var bulk=new StackPanel { Orientation=Orientation.Horizontal };
         foreach (bool enabled in new[]{true,false})
