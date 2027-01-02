@@ -19,7 +19,7 @@ internal sealed partial class TerrainPass
             float4 atmosphereDisc;       // apparent sun direction, angular pixel size
             float4 atmosphereFactors;    // Mie density, haze illumination, solar glow, direct exposure
             float4 solarPalette;         // dawn fraction, apparent height above horizon, disc radius, reserved
-            float4 hazeRanges;           // terrain start, end and horizon distance in metres
+            float4 hazeRanges;           // terrain start, end and horizon distance in metres, coastline visibility
         }
 
         float3 AtmosphereSunDirection() { return atmosphereSun.xyz; }

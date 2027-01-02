@@ -58,6 +58,7 @@ internal sealed partial class TerrainPass
 
     private void BindAtmosphere(Matrix4x4 matrix, Vector3 eye)
     {
+        float coast = CoastVisibility(eye);
         drawSky = Style.Atmosphere;
         solarGlow = 0;
         if (!drawSky)
@@ -65,7 +66,7 @@ internal sealed partial class TerrainPass
             // Distance fading remains active when solar scattering is disabled.
             Span<Vector4> legacy = stackalloc Vector4[AtmosphereVectorCount];
             legacy.Clear();
-            legacy[^1] = new(Style.TerrainHaze, 0, 0);
+            legacy[^1] = new(Style.TerrainHaze, 0, coast);
             UploadAtmosphere(legacy);
             return;
         }
@@ -122,7 +123,7 @@ internal sealed partial class TerrainPass
             apparent,
             new(mieDensity, hazeIllumination, solarGlow, directExposure),
             palette,
-            new(Style.TerrainHaze, -localHorizon.W * (AtmosphereState.PlanetRadiusMetres + atmosphericHeight), 0)
+            new(Style.TerrainHaze, -localHorizon.W * (AtmosphereState.PlanetRadiusMetres + atmosphericHeight), coast)
         };
         UploadAtmosphere(next);
     }

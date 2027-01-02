@@ -216,12 +216,12 @@ float4 PS(Vertex v) : SV_Target {
     #endif
     #ifdef JAPAN_COAST
     // The terrain end point is independent of satellite parallax and cloud height.
-    if (sum.a > .001 && z != parameters.x) {
+    if (hazeRanges.w > 0 && sum.a > .001 && z != parameters.x) {
         float2 ll = (c-bounds.xy)/v.uvScaleAndRadius.xy * 57.2957795 + float2(meridian.w,0);
         float2 uv = JapanUv(ll);
         if (all(uv>0) && all(uv<1)) {
             float footprint = meridian.z*end/(factor*900*max(.1,abs(b+end)/R));
-            float keyline = Coast(uv,footprint,linearClamp).z;
+            float keyline = Coast(uv,footprint,linearClamp).z * hazeRanges.w;
             float luma = dot(sum.rgb,float3(.21,.72,.07))/sum.a;
             float3 ink = lerp(float3(.84,.95,1),float3(.06,.21,.32),smoothstep(.37,.62,luma));
             sum.rgb = lerp(sum.rgb,ink*sum.a,keyline*.70*sum.a*smoothstep(.04,.2,abs(b+end)/R));

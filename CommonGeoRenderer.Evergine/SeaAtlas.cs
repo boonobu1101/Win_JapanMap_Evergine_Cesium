@@ -28,6 +28,10 @@ internal sealed partial class TerrainPass
         if (data.ReadByte() != -1) throw new InvalidDataException("Sea atlas size");
     }
 
+    // Coastlines lie at sea level. Use the final eye position, including orbit and camera offsets.
+    internal static float CoastVisibility(System.Numerics.Vector3 eye) =>
+        FlightLighting.Smooth((TileRenderer.RadialHeight(eye) - 1500) / 1500);
+
     private const string CoastShader = """
         #define JAPAN_COAST 1
         Texture2D<float> landAtlas : register(t37);
@@ -125,8 +129,9 @@ internal sealed partial class TerrainPass
                 float3 water=(float3(7,27,62)+float3(.11,.48,.61)*d)/255;
                 surface=lerp(surface,water*min(1.08,tone.x)*balance.rgb,sea*fade);
             }
-            rim=coast.y*fade*(1-elevated);
-            ocean=sea*fade*(1-coast.y);
+            float edge=coast.y*hazeRanges.w;
+            rim=edge*fade*(1-elevated);
+            ocean=sea*fade*(1-edge);
             return surface;
         }
         """;
